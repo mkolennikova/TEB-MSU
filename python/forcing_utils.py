@@ -9,6 +9,43 @@ import pandas as pd
 import f90nml
 
 
+def shortwave_parts(total, centres, lat, lon):
+    """Split global horizontal irradiance using Erbs et al. (1982).
+
+    `total` gives interval-mean irradiance in W/m², one value per UTC
+    midpoint in the datetime array `centres`. `lat` and `lon` are in degrees
+    north and east. Return two NumPy arrays in W/m², first the direct beam
+    projected onto a horizontal surface, then the diffuse component.
+    Solar geometry is evaluated at the interval midpoint. The low-sun
+    rule assigns all positive irradiance to the diffuse term when the
+    horizontal extraterrestrial reference does not exceed 50 W/m².
+    """
+    total = np.maximum(np.asarray(total, dtype=float), 0.0)
+    times = pd.DatetimeIndex(centres)
+    day = times.dayofyear.to_numpy(dtype=float)
+    solar_hour = times.hour.to_numpy() + times.minute.to_numpy() / 60.0 + lon / 15.0
+    hour_angle = np.radians(15.0 * (solar_hour - 12.0))
+    declination = np.radians(23.45) * np.sin(2 * np.pi * (284.0 + day) / 365.0)
+    latitude = np.radians(float(lat))
+    cos_zenith = (np.sin(latitude) * np.sin(declination)
+                  + np.cos(latitude) * np.cos(declination) * np.cos(hour_angle))
+    normal_irradiance = 1361.0 * (1.0 + 0.033 * np.cos(2 * np.pi * day / 365.0))
+    extraterrestrial = normal_irradiance * np.maximum(cos_zenith, 0.0)
+
+    # At a low sun or in twilight the clearness index is unreliable. Assign
+    # all observed shortwave to diffuse radiation when the reference is ≤50 W/m².
+    clearness = np.where(extraterrestrial > 50.0, total / np.maximum(extraterrestrial, 1.0), 0.0)
+    fraction = np.ones_like(clearness)
+    low = clearness <= 0.22
+    mid = (clearness > 0.22) & (clearness <= 0.80)
+    fraction[low] = 1.0 - 0.09 * clearness[low]
+    k = clearness[mid]
+    fraction[mid] = 0.9511 - 0.1604 * k + 4.388 * k**2 - 16.638 * k**3 + 12.336 * k**4
+    fraction[clearness > 0.80] = 0.165
+    diffuse = np.clip(total * fraction, 0.0, total)
+    return total - diffuse, diffuse
+
+
 def to_forcing_nodes(instantaneous, interval_means, start, end, *, step,
                      interval_label, index_name=None):
     """Assemble a regularly spaced UTC time series at the offline TEB nodes.
