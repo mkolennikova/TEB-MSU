@@ -7,21 +7,41 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import numpy as np
 
-def read_output_txt(output_dir, namelist_path):
+def _output_columns(available, columns, path):
+  """Resolve requested variables in caller order; time is always the index."""
+  if columns is None:
+    return list(available)
+  if isinstance(columns, str):
+    columns = [columns]
+  selected = list(dict.fromkeys(c for c in columns if c != 'time'))
+  missing = [c for c in selected if c not in available]
+  if missing:
+    raise ValueError(f'{path}: unknown output column(s): {missing}')
+  return selected
+
+
+def read_output_txt(output_dir, namelist_path, *, columns=None):
   """Read the legacy model output: one <VARIABLE>.txt file per variable.
 
   The time index is reconstructed from the forcing namelist:
   output line i corresponds to t0 + (i - 1) * forc_step.
   """
   file_paths = glob.glob(f'{output_dir}/*.txt')
+  selected = None
+  if columns is not None:
+    by_name = {os.path.basename(path).split('.')[0]: path for path in file_paths}
+    selected = _output_columns(by_name, columns, output_dir)
+    file_paths = [by_name[c] for c in selected]
 
-  output_df = pd.DataFrame()
+  output_df = pd.DataFrame(columns=selected)
   for out_file in file_paths:
     var_name = os.path.basename(out_file).split('.')[0]
     try:
       # converters=float: the pandas fast float parser may lose 1 ULP on some values
       var_data = pd.read_csv(out_file, header=None, converters={0: float})
     except pd.errors.EmptyDataError:
+      if columns is not None:
+        raise ValueError(f'{out_file}: requested output column {var_name!r} is empty') from None
       print (f'{out_file} is empty, skipping')
       continue
 
@@ -52,7 +72,7 @@ def _find_csv (output_dir):
   return os.path.join(output_dir, 'TEB_output.csv')
 
 
-def read_output (output_path, namelist_path=None, fmt='auto', include_forcing=True):
+def read_output (output_path, namelist_path=None, fmt='auto', include_forcing=True, *, columns=None):
   """Read the output of a TEB-MSU offline run.
 
   Two formats are supported:
@@ -79,8 +99,12 @@ def read_output (output_path, namelist_path=None, fmt='auto', include_forcing=Tr
       'auto' (default) reads the CSV table when it is present, otherwise the
       legacy txt files.
   include_forcing : bool
-      For the CSV format only: if False, the ``Forc_*`` columns are dropped, so that
-      the returned DataFrame has the model variables of the legacy format.
+      Applies to CSV. False excludes all ``Forc_*`` fields. Explicitly requesting
+      a forcing field with this setting raises ValueError.
+  columns : str or iterable of str, optional
+      Read only these variables, in the requested order. Repeated names are
+      returned once. By default read all variables. The time index is always
+      included, so an empty selection returns only the index.
 
   Returns
   -------
@@ -114,21 +138,26 @@ def read_output (output_path, namelist_path=None, fmt='auto', include_forcing=Tr
                        'of <VARIABLE>.txt files - pass the directory instead')
     if namelist_path is None:
       raise ValueError('namelist_path is required to read the legacy txt output')
-    return read_output_txt(output_path, namelist_path)
+    return read_output_txt(output_path, namelist_path, columns=columns)
 
   if not os.path.isfile(csv_file):
     raise FileNotFoundError(f'no such file: {csv_file}')
 
-  columns = pd.read_csv(csv_file, sep=';', nrows=0).columns.tolist()
-  if 'time' not in columns:
-    raise ValueError(f'{csv_file}: no "time" column (found: {columns})')
-  values = [c for c in columns if c != 'time']
+  header = pd.read_csv(csv_file, sep=';', nrows=0).columns.tolist()
+  if 'time' not in header:
+    raise ValueError(f'{csv_file}: no "time" column (found: {header})')
+  values = _output_columns([c for c in header if c != 'time'], columns, csv_file)
+  if not include_forcing:
+    forcing = [c for c in values if c.startswith('Forc_')]
+    if forcing and columns is not None:
+      raise ValueError(f'{csv_file}: include_forcing=False excludes requested column(s): {forcing}')
+    values = [c for c in values if not c.startswith('Forc_')]
 
-  output_df = pd.read_csv(csv_file, sep=';', parse_dates=['time'],
+  output_df = pd.read_csv(csv_file, sep=';', usecols=['time', *values], parse_dates=['time'],
                           converters={c: float for c in values})
   output_df = output_df.set_index('time')
-  if not include_forcing:
-    output_df = output_df[[c for c in output_df.columns if not c.startswith('Forc_')]]
+  if list(output_df.columns) != values:
+    output_df = output_df[values]
   return output_df
 
 

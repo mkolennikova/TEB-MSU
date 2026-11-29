@@ -108,11 +108,11 @@ def to_forcing_nodes(instantaneous, interval_means, start, end, *, step,
     return pd.concat([point_values, current], axis=1)
 
 
-def write_forcing(df4point, save_dir, *, fmt='%.5f'):
+def write_forcing(df4point, save_dir, *, fmt='%.5f', quiet=False):
     """Write prepared TEB forcing columns as ASCII, with one value per line."""
     folder = Path(save_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    for var in tqdm(df4point.columns, desc='Saving forcing variables'):
+    for var in tqdm(df4point.columns, desc='Saving forcing variables', disable=quiet):
         if 'Forc_' in var:
             np.savetxt(folder / (var + '.txt'), df4point[var].to_numpy(), fmt=fmt)
 
