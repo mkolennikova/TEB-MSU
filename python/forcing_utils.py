@@ -9,12 +9,75 @@ import pandas as pd
 import f90nml
 
 
-def write_forcing(df4point, save_dir):
-    os.makedirs(save_dir, exist_ok=True)
+def to_forcing_nodes(instantaneous, interval_means, start, end, *, step,
+                     interval_label, index_name=None):
+    """Assemble a regularly spaced UTC time series at the offline TEB nodes.
 
-    for var in tqdm (df4point.columns, desc='Saving forcing variables'):
+    `instantaneous` holds values already at the nodes, or is None when all
+    inputs are interval means. `interval_means` holds rates or means in model
+    units, with one record per `step` and labels at the interval `start`,
+    `center` or `end`. Use timezone-naive UTC DatetimeIndexes in both frames.
+    `start` and `end` are inclusive node times, with the same spacing as the
+    input intervals. Supply a mean before the first node and after the last.
+
+    At each node, the returned DataFrame keeps instantaneous values and
+    centres interval means by averaging the adjacent intervals. `Forc_RAIN`
+    and `Forc_SNOW` are held over the interval starting at the node. When
+    winds are interval means, supply their vector components for averaging
+    and derive speed and direction from the returned components.
+    """
+    start, end = pd.Timestamp(start), pd.Timestamp(end)
+    step = pd.Timedelta(step)
+    if (pd.isna(step) or step <= pd.Timedelta(0) or pd.isna(start) or pd.isna(end)
+            or start.tz is not None or end.tz is not None or end <= start
+            or (end - start) % step):
+        raise ValueError('Use increasing timezone-naive UTC boundaries on the forcing grid.')
+    offsets = {'start': pd.Timedelta(0), 'center': step / 2, 'end': step}
+    if interval_label not in offsets:
+        raise ValueError('An interval label must be start, center or end.')
+    for frame in (interval_means, instantaneous):
+        if frame is None:
+            continue
+        index = frame.index
+        if (not isinstance(index, pd.DatetimeIndex) or index.tz is not None or index.hasnans
+                or not index.is_monotonic_increasing or not index.is_unique):
+            raise ValueError('Expected increasing, unique UTC timestamps without a timezone suffix.')
+        if not frame.columns.is_unique:
+            raise ValueError('Forcing fields must have unique names.')
+    if instantaneous is not None and not instantaneous.columns.intersection(interval_means.columns).empty:
+        raise ValueError('Supply each forcing field as instantaneous values or interval means.')
+
+    nodes = pd.date_range(start, end, freq=step, name=index_name)
+    intervals = interval_means.set_axis(interval_means.index - offsets[interval_label])
+    required = nodes.insert(0, start - step)
+    window = intervals.loc[required[0]:required[-1]]
+    if not window.index.equals(required):
+        raise ValueError(f'Expected complete {step} intervals from {start - step} to {end + step} UTC.')
+    if not np.isfinite(window.to_numpy()).all():
+        raise ValueError('Forcing interval means must be finite.')
+    current = window.loc[nodes].set_axis(nodes)
+    centred = current.columns.difference(['Forc_RAIN', 'Forc_SNOW'], sort=False)
+    previous = window.loc[nodes - step, centred].set_axis(nodes)
+    current[centred] = (previous + current[centred]) / 2
+
+    if instantaneous is None:
+        return current
+    point_values = instantaneous.loc[start:end]
+    if not point_values.index.equals(nodes):
+        raise ValueError(f'Expected complete {step} forcing nodes from {start} to {end} UTC.')
+    point_values = point_values.set_axis(nodes)
+    if not np.isfinite(point_values.to_numpy()).all():
+        raise ValueError('Instantaneous forcing values must be finite.')
+    return pd.concat([point_values, current], axis=1)
+
+
+def write_forcing(df4point, save_dir, *, fmt='%.5f'):
+    """Write prepared TEB forcing columns as ASCII, with one value per line."""
+    folder = Path(save_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    for var in tqdm(df4point.columns, desc='Saving forcing variables'):
         if 'Forc_' in var:
-            np.savetxt(save_dir + var + '.txt', df4point[var].to_numpy(), '%.5f')
+            np.savetxt(folder / (var + '.txt'), df4point[var].to_numpy(), fmt=fmt)
 
 
 def read_forcing(namelist_path, forcing_path=None, drop_last=True):

@@ -8,12 +8,13 @@ import shutil
 import numpy as np
 import pandas as pd
 import xarray as xr
-from forcing_utils import plot_forcing_mpl, write_forcing, prepare_namelist
+from forcing_utils import plot_forcing_mpl, prepare_namelist, to_forcing_nodes, write_forcing
 
 
 from pathlib import Path
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from tempfile import TemporaryDirectory
 
 # Default set of 10 variables: t2m, d2m, sp, u10, v10, fdir, ssrd, strd, ptype, tp
 DEF_FORCING_VARIABLES = [
@@ -307,7 +308,17 @@ def convert_nc2df(
             raise ValueError("lat and lon must be provided when dataset contains multiple grid points.")
         point = ds
 
-    # Check required variables
+    df = _point_data_to_frame(point)
+    if output_file:
+        df.to_csv(output_file)
+        print(f"DataFrame saved to {output_file}")
+
+    ds.close()
+    return df
+
+
+def _point_data_to_frame(point):
+    """Convert ERA5 variables to model units on their source time labels."""
     required_vars = ['t2m', 'd2m', 'sp', 'u10', 'v10', 'fdir', 'ssrd', 'strd', 'tp']
     missing = [v for v in required_vars if v not in point.data_vars]
     if missing:
@@ -369,14 +380,84 @@ def convert_nc2df(
         if col in df.columns:
             df = df.drop(columns=[col])
 
-    if output_file:
-        df.to_csv(output_file)
-        print(f"DataFrame saved to {output_file}")
-
-    ds.close()
     return df
 
 
+
+
+def _hourly_window(start, end):
+    start, end = pd.Timestamp(start), pd.Timestamp(end)
+    if (any(pd.isna(t) or t.tz is not None or t != t.floor('h') for t in (start, end))
+            or end <= start):
+        raise ValueError('Choose increasing whole-hour boundaries in UTC (timezone-naive).')
+    return start, end + pd.Timedelta(hours=1)
+
+
+def download_point(cache, latitude, longitude, start, end):
+    """Return a cached hourly CDS NetCDF for inclusive UTC model nodes.
+
+    `cache` is the output folder. Coordinates are signed degrees. The request
+    includes the date of the extra hour needed after `end` by `point_forcing`.
+    """
+    first, last = _hourly_window(start, end)
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise ValueError('Use signed latitude and longitude in degrees.')
+    cache = Path(cache)
+    cache.mkdir(parents=True, exist_ok=True)
+    target = cache / f'ERA5_{latitude}_{longitude}_{first:%Y%m%d}_{last:%Y%m%d}.nc'
+    if not target.is_file():
+        with TemporaryDirectory(dir=cache) as tmp:
+            files = download(latitude, longitude, str(first.date()), str(last.date()),
+                             time='1h', output_dir=tmp, output_file=target.name, verbose=False)
+            Path(files[0]).replace(target)
+    return target
+
+
+def point_forcing(path, start, end, *, latitude, longitude):
+    """Return a DataFrame of ten TEB forcing fields from hourly ERA5 point data.
+
+    `path` is a NetCDF path or a sequence of paths for the same ERA5 grid point.
+    `start` and `end` are inclusive, whole-hour UTC nodes without a timezone.
+    Coverage must extend one hour beyond `end`. Latitude and longitude are in
+    signed degrees and are checked against the source location.
+    """
+    first, last = _hourly_window(start, end)
+    paths = [path] if isinstance(path, (str, os.PathLike)) else path
+    frames = []
+    location = None
+    for file in paths:
+        with xr.open_dataset(file, engine='netcdf4') as ds:
+            point = ds.sel(valid_time=slice(first, last))
+            if not point.sizes['valid_time']:
+                continue
+            coords = {}
+            for name in ('latitude', 'longitude'):
+                values = np.asarray(point[name].values, dtype=float).ravel()
+                if not np.isfinite(values).all() or not np.all(values == values[0]):
+                    raise ValueError('Select one ERA5 grid point before converting the data.')
+                coords[name] = values[0]
+            lat, lon = coords['latitude'], coords['longitude']
+            dlon = abs((lon - longitude + 180) % 360 - 180)
+            if abs(lat - latitude) > 0.12501 or dlon > 0.12501:
+                raise ValueError(f'ERA5 grid point ({lat}, {lon}) does not match the requested site.')
+            if location is not None and location != coords:
+                raise ValueError('The ERA5 files must describe the same grid point.')
+            location = coords
+            point = point.squeeze([dim for dim in point.dims if dim != 'valid_time'], drop=True)
+            frames.append(_point_data_to_frame(point.assign_coords(coords)))
+    expected = pd.date_range(first, last, freq='h')
+    raw = pd.concat(frames).sort_index() if frames else pd.DataFrame()
+    if not raw.index.equals(expected):
+        raise ValueError(f'Need uninterrupted hourly data from {first} through {last} UTC.')
+
+    sw = ['Forc_DIR_SW', 'Forc_SCA_SW']
+    if (raw[sw].min() < -0.1).any():
+        raise ValueError('Unexpected negative ERA5 shortwave flux.')
+    raw[sw] = raw[sw].clip(lower=0)
+    instantaneous = ['Forc_TA', 'Forc_QA', 'Forc_PS', 'Forc_WIND', 'Forc_DIR']
+    means = [*sw, 'Forc_LW', 'Forc_RAIN', 'Forc_SNOW']
+    return to_forcing_nodes(raw[instantaneous], raw[means], start, end,
+                            step='1h', interval_label='end')
 
 
 def prepare_forcing(
@@ -393,6 +474,7 @@ def prepare_forcing(
     force_reload=False,
     save_plot=True,
     plot_title=None,
+    offline_nodes=False,
 ):
     """
     Master function to download ERA5 data, prepare forcing, save files, and plot.
@@ -419,7 +501,17 @@ def prepare_forcing(
         Whether to save the plot.
     plot_title : str, optional
         Title for the plot. If None, uses location and date range.
+    offline_nodes : bool, optional
+        For hourly data, prepare inclusive UTC nodes from midnight on
+        `start_date` to midnight on `end_date` using `point_forcing`.
+        The default returns the historical source-time conversion.
     """
+    download_end = end_date
+    if offline_nodes:
+        if time != '1h':
+            raise ValueError('The ERA5 offline-node conversion requires time="1h".')
+        _, last = _hourly_window(start_date, end_date)
+        download_end = str(last.date())
     # ------------------------------------------------------------------
     # 1. Create directory structure
     # ------------------------------------------------------------------
@@ -444,7 +536,7 @@ def prepare_forcing(
     downloaded_files = download(lat=lat,
                                 lon=lon,
                                 start_date=start_date,
-                                end_date=end_date,
+                                end_date=download_end,
                                 variables=variables,
                                 output_file=str(netcdf_file),
                                 output_dir=None,   # we already gave full path in output_file
@@ -461,11 +553,11 @@ def prepare_forcing(
     # ------------------------------------------------------------------
     if verbose:
         print("📊 Preparing forcing DataFrame...")
-    df = convert_nc2df(
-        input_path=str(netcdf_dir),   # read all .nc files in the directory
-        lat=lat,
-        lon=lon,
-        output_file=str(csv_file))
+    if offline_nodes:
+        df = point_forcing(downloaded_files, start_date, end_date, latitude=lat, longitude=lon)
+        df.to_csv(csv_file)
+    else:
+        df = convert_nc2df(input_path=str(netcdf_dir), lat=lat, lon=lon, output_file=str(csv_file))
     if verbose:
         print(f"✅ DataFrame saved to {csv_file}")
 
@@ -476,7 +568,7 @@ def prepare_forcing(
         print("💾 Writing forcing text files...")
     # Ensure df is sorted by time
     df_sorted = df.sort_index()
-    write_forcing(df_sorted, str(forcing_dir) + '/')
+    write_forcing(df_sorted, forcing_dir, fmt='%.10f' if offline_nodes else '%.5f')
     if verbose:
         print(f"✅ Forcing files written to {forcing_dir}")
 
