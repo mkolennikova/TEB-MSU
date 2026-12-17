@@ -89,6 +89,12 @@ and other physical parameters go in `&tebparams`. `C0_control` explicitly
 sets `MASC95` and ratio `200` for the road and roof, ratio `200` for the
 town, and the default town rules and surface roughness lengths.
 
+The prepare stage copies the upstream `ZHC_*` and `ZTC_*` values for roof,
+road and wall into the control namelist as common `(:)` profiles. Each
+control run writes `materials.csv`. The run stage checks every resolved
+depth, heat capacity and conductivity against that case's upstream input,
+including the fixed floor profile, before comparing the model responses.
+
 | Case | Component | Control (`&tebopts` and `&tebparams`) | 2020 (`&parameters`) |
 | --- | --- | --- | --- |
 | `C0_control` | — | Original CAPITOUL namelist scenario: garden 0.11, roof 0.3, `teb_frac_gz=0.1`, natvent `'NONE'`, `teb_cap_sys_rat=100/7`, `teb_ti_bld_init=292.15`, `teb_dt_res/off=3`, `urb_emis_*` instead of legacy `urb_alb_*_th` | Pristine namelist + `XTSTEP_SURF=300`, `HZ0H='MASC95'`, `CCH_BEM=' '`; initial state from control-line cold start (292.15 K anchor) |

@@ -27,10 +27,13 @@
 !!      11/2026 -- OpenAI Codex
 !!        Derive omitted frontal area indices from each cell's wall area.
 !!        Retire the monolithic parameter group.
+!!      12/2026 -- OpenAI Codex
+!!        Resolve common and per-cell material layers from the existing keys.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
 USE TEB_HOST, ONLY: TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL, TEB_WALL_AREA_INDEX
+USE MODD_TEB_PARAMS_n, ONLY: TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_KEYS
 USE MODD_CSTS, ONLY: XPI
 USE MODD_SURF_PAR, ONLY: XUNDEF, teb_snow_check
 USE MODD_SNOW_PAR, ONLY: XZ0SN
@@ -49,6 +52,8 @@ TYPE NML_ASSIGNMENT
   CHARACTER(LEN=:), ALLOCATABLE :: value
   INTEGER :: line=0
   INTEGER :: count=0
+  ! -1 is an ordinary assignment, 0 a common profile, >0 an input cell.
+  INTEGER :: material_cell=-1
 END TYPE
 CONTAINS
 SUBROUTINE READ_OFFLINE_PARAMETERS(path,c,cfg)
@@ -381,6 +386,7 @@ CALL TEB_PARSE_TOWN_DYNCORR(teb_ctype_zd_town_dyncorr,zd_town_dyncorr,valid_town
 IF (.NOT. valid_town_dyncorr) &
   CALL fail(path,'teb_ctype_zd_town_dyncorr',0,'expected OFF or ZIL2008')
 DO j=1,SIZE(a)
+  IF(a(j)%material_cell>=0) CYCLE
   CALL check_string(a(j),path)
   SELECT CASE(a(j)%name)
   CASE('urb_h_bld','urb_fr_bld','fr_garden','urb_h2w','teb_road_dir','teb_ti_bld_init','teb_qi_bld_init', &
@@ -416,6 +422,7 @@ CALL check_z0_input(path,'urb_z0_rd',urb_z0_rd)
 CALL check_z0_input(path,'urb_z0_rf',urb_z0_rf)
 CALL check_z0_input(path,'urb_z0_snow',urb_z0_snow)
 DO j=1,SIZE(a)
+  IF(a(j)%material_cell>=0) CYCLE
   IF(a(j)%count/=1) CYCLE
   SELECT CASE(a(j)%name)
   CASE('urb_h_bld')
@@ -669,16 +676,22 @@ c%teb_ti_bld=teb_ti_bld_init
 c%teb_qi_bld=teb_qi_bld_init
 c%urb_alb_rf_so=urb_alb_rf_so
 c%urb_alb_rf_th=urb_alb_rf_th
-c%urb_hcap_rf=urb_hcap_rf
-c%urb_hcon_rf=urb_hcon_rf
+c%materials%hcap_rf=SPREAD(urb_hcap_rf,2,teb_nroof_layer)
+c%materials%hcon_rf=SPREAD(urb_hcon_rf,2,teb_nroof_layer)
 c%urb_alb_rd_so=urb_alb_rd_so
 c%urb_alb_rd_th=urb_alb_rd_th
-c%urb_hcap_rd=urb_hcap_rd
-c%urb_hcon_rd=urb_hcon_rd
+c%materials%hcap_rd=SPREAD(urb_hcap_rd,2,teb_nroad_layer)
+c%materials%hcon_rd=SPREAD(urb_hcon_rd,2,teb_nroad_layer)
 c%urb_alb_wl_so=urb_alb_wl_so
 c%urb_alb_wl_th=urb_alb_wl_th
-c%urb_hcap_wl=urb_hcap_wl
-c%urb_hcon_wl=urb_hcon_wl
+c%materials%hcap_wl=SPREAD(urb_hcap_wl,2,teb_nwall_layer)
+c%materials%hcon_wl=SPREAD(urb_hcon_wl,2,teb_nwall_layer)
+DO j=1,SIZE(a)
+  IF(a(j)%material_cell==0) CALL read_material_profile(a(j),c%materials,path)
+END DO
+DO j=1,SIZE(a)
+  IF(a(j)%material_cell>0) CALL read_material_profile(a(j),c%materials,path)
+END DO
 c%teb_itype_bem=teb_ctype_bem
 c%teb_lbem_ac=teb_lbem_ac
 c%teb_itype_natvent=teb_ctype_natvent
@@ -1017,9 +1030,16 @@ DO
     END SELECT
     CALL skip_space(text,p,line)
     IF(p>LEN(text)) CALL fail(path,entry%name,line,'missing equals sign')
+    entry%material_cell=-1
+    IF(text(p:p)=='(' .AND. group=='tebparams' .AND. ANY(entry%name==TEB_MATERIAL_KEYS)) &
+      CALL read_material_selector(text,p,line,path,entry)
+    IF(p>LEN(text)) CALL fail(path,entry%name,line,'missing equals sign')
     IF(text(p:p)/='=') CALL fail(path,entry%name,line,'expected =; indexed assignments are unsupported')
     DO j=1,SIZE(a)
-      IF(a(j)%name==entry%name) CALL fail(path,entry%name,line,'duplicate parameter')
+      IF(a(j)%name/=entry%name) CYCLE
+      IF(a(j)%material_cell==entry%material_cell) CALL fail(path,entry%name,line,'duplicate parameter')
+      IF(a(j)%material_cell<=0 .AND. entry%material_cell<=0) &
+        CALL fail(path,entry%name,line,'cannot combine an ordinary assignment with a common material profile')
     END DO
     p=p+1
     entry%value=''
@@ -1041,7 +1061,7 @@ DO
       IF(LEN(probe)>0) THEN
         CALL skip_space(text,q,ql)
         IF(q<=LEN(text)) THEN
-          IF(text(q:q)=='=') EXIT
+          IF(text(q:q)=='=' .OR. text(q:q)=='(') EXIT
         END IF
       END IF
       value=get_value(text,p,line,path,entry%name)
@@ -1055,6 +1075,81 @@ DO
   END DO
 END DO
 END SUBROUTINE
+
+SUBROUTINE read_material_selector(text,p,line,path,entry)
+CHARACTER(LEN=*),INTENT(IN)::text,path
+INTEGER,INTENT(INOUT)::p,line
+TYPE(NML_ASSIGNMENT),INTENT(INOUT)::entry
+INTEGER::start,rc
+p=p+1
+CALL skip_space(text,p,line)
+IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'expected material selector (:) or (:, i)')
+IF(text(p:p)/=':') CALL fail(path,entry%name,entry%line,'expected material selector (:) or (:, i)')
+p=p+1
+CALL skip_space(text,p,line)
+IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'expected material selector (:) or (:, i)')
+entry%material_cell=0
+IF(text(p:p)==',') THEN
+  p=p+1
+  CALL skip_space(text,p,line)
+  start=p
+  DO WHILE(p<=LEN(text))
+    IF(INDEX('0123456789',text(p:p))==0) EXIT
+    p=p+1
+  END DO
+  IF(p==start) CALL fail(path,entry%name,entry%line,'expected a positive material cell index')
+  READ(text(start:p-1),*,IOSTAT=rc) entry%material_cell
+  IF(rc/=0) CALL fail(path,entry%name,entry%line,'invalid material cell index')
+  IF(entry%material_cell<1) CALL fail(path,entry%name,entry%line,'expected a positive material cell index')
+  CALL skip_space(text,p,line)
+END IF
+IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'unclosed material selector')
+IF(text(p:p)/=')') CALL fail(path,entry%name,entry%line,'expected material selector (:) or (:, i)')
+p=p+1
+CALL skip_space(text,p,line)
+END SUBROUTINE read_material_selector
+
+SUBROUTINE read_material_profile(a,materials,path)
+TYPE(NML_ASSIGNMENT),INTENT(IN)::a
+TYPE(TEB_MATERIAL_PROFILES_t),INTENT(INOUT)::materials
+CHARACTER(LEN=*),INTENT(IN)::path
+SELECT CASE(a%name)
+CASE('urb_hcap_rf')
+  CALL set_material_profile(a,materials%hcap_rf,path)
+CASE('urb_hcon_rf')
+  CALL set_material_profile(a,materials%hcon_rf,path)
+CASE('urb_hcap_rd')
+  CALL set_material_profile(a,materials%hcap_rd,path)
+CASE('urb_hcon_rd')
+  CALL set_material_profile(a,materials%hcon_rd,path)
+CASE('urb_hcap_wl')
+  CALL set_material_profile(a,materials%hcap_wl,path)
+CASE('urb_hcon_wl')
+  CALL set_material_profile(a,materials%hcon_wl,path)
+END SELECT
+END SUBROUTINE read_material_profile
+
+SUBROUTINE set_material_profile(a,target,path)
+TYPE(NML_ASSIGNMENT),INTENT(IN)::a
+REAL,INTENT(INOUT)::target(:,:)
+CHARACTER(LEN=*),INTENT(IN)::path
+REAL::profile(SIZE(target,2))
+INTEGER::cell,rc
+cell=a%material_cell
+IF(cell>SIZE(target,1)) CALL fail(path,a%name,a%line,'material cell index out of range')
+CALL require_count(a,1,SIZE(profile),path)
+IF(VERIFY(a%value,'0123456789.eEdD+-, ')/=0) CALL fail(path,a%name,a%line,'expected finite positive material values')
+READ(a%value,*,IOSTAT=rc) profile(1:a%count)
+IF(rc/=0) CALL fail(path,a%name,a%line,'expected numeric material values')
+IF(a%count==1) profile=profile(1)
+IF(.NOT.ALL(IEEE_IS_FINITE(profile))) CALL fail(path,a%name,a%line,'expected finite positive material values')
+IF(ANY(profile<=0.)) CALL fail(path,a%name,a%line,'expected finite positive material values')
+IF(cell==0) THEN
+  target=SPREAD(profile,1,SIZE(target,1))
+ELSE
+  target(cell,:)=profile
+END IF
+END SUBROUTINE set_material_profile
 
 SUBROUTINE require_count(a,one,n,path)
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a
@@ -1073,6 +1168,7 @@ CHARACTER(LEN=:),ALLOCATABLE::text
 INTEGER::j
 text='&'//group//ACHAR(10)
 DO j=1,SIZE(a)
+  IF(a(j)%material_cell>=0) CYCLE
   text=text//TRIM(a(j)%name)//'='//a(j)%value//','//ACHAR(10)
 END DO
 text=text//'/'//ACHAR(10)

@@ -11,9 +11,12 @@
 !!      11/2026 -- OpenAI Codex
 !!        Report the named wind scheme in the parameter metadata.
 !!        Include the dynamic roughness and displacement settings.
+!!      12/2026 -- OpenAI Codex
+!!        Record the resolved thermal profiles under their original cell IDs.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_OUTPUT
 USE TEB_OFFLINE_HOST, ONLY: TEB_BLOCK, BLOCK_CONFIG, active
+USE TEB_HOST, ONLY: TEB_DEFAULT_D_FLOOR, TEB_DEFAULT_HCAP_FLOOR, TEB_DEFAULT_HCON_FLOOR
 USE MODD_PROXI_SVAT_PAR, ONLY: proxy_phu_gdn, proxy_phu_grf
 USE MODD_SURF_PAR, ONLY: teb_snow_check
 IMPLICIT NONE
@@ -232,18 +235,18 @@ DO b=1,SIZE(blocks)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rf_so;',blocks(b)%urb_alb_rf_so(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rf_th;',blocks(b)%urb_alb_rf_th(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_rf;',1.-blocks(b)%urb_alb_rf_th(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_rf;',blocks(b)%urb_hcap_rf(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_rf;',blocks(b)%urb_hcon_rf(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_rf;',blocks(b)%materials%hcap_rf(j,1)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_rf;',blocks(b)%materials%hcon_rf(j,1)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rd_so;',blocks(b)%urb_alb_rd_so(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rd_th;',blocks(b)%urb_alb_rd_th(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_rd;',1.-blocks(b)%urb_alb_rd_th(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_rd;',blocks(b)%urb_hcap_rd(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_rd;',blocks(b)%urb_hcon_rd(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_rd;',blocks(b)%materials%hcap_rd(j,1)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_rd;',blocks(b)%materials%hcon_rd(j,1)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_wl_so;',blocks(b)%urb_alb_wl_so(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_wl_th;',blocks(b)%urb_alb_wl_th(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_wl;',1.-blocks(b)%urb_alb_wl_th(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_wl;',blocks(b)%urb_hcap_wl(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_wl;',blocks(b)%urb_hcon_wl(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_wl;',blocks(b)%materials%hcap_wl(j,1)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_wl;',blocks(b)%materials%hcon_wl(j,1)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_itype_bem;',blocks(b)%teb_itype_bem
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lbem_ac;',blocks(b)%teb_lbem_ac
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_itype_natvent;',blocks(b)%teb_itype_natvent
@@ -307,7 +310,33 @@ DO b=1,SIZE(blocks)
   END DO
 END DO
 CLOSE(unit)
+OPEN(NEWUNIT=unit,FILE=prefix//'materials.csv',STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
+CALL check_write(rc)
+WRITE(unit,'(A)') 'block;cell;surface;layer;depth;hcap;hcon'
+DO b=1,SIZE(blocks)
+  DO j=1,blocks(b)%nvec
+    ASSOCIATE(materials=>blocks(b)%materials)
+      CALL write_material_profile(unit,b,ids(j,b),'rf',blocks(b)%urb_d_rf,materials%hcap_rf(j,:),materials%hcon_rf(j,:))
+      CALL write_material_profile(unit,b,ids(j,b),'rd',blocks(b)%urb_d_rd,materials%hcap_rd(j,:),materials%hcon_rd(j,:))
+      CALL write_material_profile(unit,b,ids(j,b),'wl',blocks(b)%urb_d_wl,materials%hcap_wl(j,:),materials%hcon_wl(j,:))
+    END ASSOCIATE
+    CALL write_material_profile(unit,b,ids(j,b),'fl',TEB_DEFAULT_D_FLOOR,TEB_DEFAULT_HCAP_FLOOR,TEB_DEFAULT_HCON_FLOOR)
+  END DO
+END DO
+CLOSE(unit)
 END SUBROUTINE
+
+SUBROUTINE write_material_profile(unit,block,cell,surface,d,hcap,hcon)
+INTEGER,INTENT(IN)::unit,block,cell
+CHARACTER(LEN=*),INTENT(IN)::surface
+REAL,INTENT(IN)::d(:),hcap(:),hcon(:)
+INTEGER::layer
+DO layer=1,SIZE(d)
+  WRITE(unit,'(I0,";",I0,";",A,";",I0,3(";",ES26.17E3))') &
+    block,cell,surface,layer,d(layer),hcap(layer),hcon(layer)
+END DO
+END SUBROUTINE write_material_profile
+
 SUBROUTINE CSV_ADD(header, line, ncol, names, name, value)
 !* One call defines a column completely - the name goes to the header line, the
 !* value goes to the data row - so the two cannot drift apart (the earlier code

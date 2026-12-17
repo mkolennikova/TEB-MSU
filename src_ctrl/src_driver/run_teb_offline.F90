@@ -22,10 +22,13 @@
 !!      11/2026 -- OpenAI Codex
 !!        Read thermal roughness rules and the external garden ratio.
 !!        Read the split parameter file through a single path.
+!!      12/2026 -- OpenAI Codex
+!!        Forward offline material profiles and record the applied layers.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
 USE sfc_teb,        ONLY : teb_interface
+USE MODD_TEB_n,     ONLY : TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
 USE MODI_OL_READ_ATM
 USE MODI_OL_TIME_INTERP_ATM
@@ -128,9 +131,9 @@ REAL,DIMENSION(nvec) :: swdir_s   !IN direct comp. of solar radiative flux at su
 REAL,DIMENSION(nvec) :: swdifd_s  !IN diffuse downward comp. of short wave rad. flux
 
 ! Input urban parameters
-INTEGER, PARAMETER :: teb_nwall_layer                = 5  !IN number of wall layers      
-INTEGER, PARAMETER :: teb_nroof_layer                = 5  !IN number of roof layers                           
-INTEGER, PARAMETER :: teb_nroad_layer                = 5  !IN number of road layers                   
+INTEGER, PARAMETER :: teb_nwall_layer                = TEB_MATERIAL_LAYERS
+INTEGER, PARAMETER :: teb_nroof_layer                = TEB_MATERIAL_LAYERS
+INTEGER, PARAMETER :: teb_nroad_layer                = TEB_MATERIAL_LAYERS
 INTEGER, PARAMETER :: teb_nfloor_layer               = 5  !IN number of floor layers      
 REAL ,DIMENSION(nvec) :: urb_fr_bld                       !IN Building area fraction with respect to urban tile    (  -  )
 REAL ,DIMENSION(nvec) :: fr_garden                        !IN Garden area fraction with respect to urban tile    (  -  )
@@ -401,6 +404,8 @@ CHARACTER(LEN=*), PARAMETER :: nml_forcing_value_items =                        
 CHARACTER(LEN=:),ALLOCATABLE :: nml_options_text,nml_parameters_text
 CHARACTER(LEN=1024) :: nml_message
 LOGICAL :: garden_z0_explicit
+TYPE(TEB_MATERIAL_PROFILES_t) :: material_profiles
+INTEGER :: material_unit
 REAL :: urb_z0_snow
 CHARACTER(LEN=3) :: teb_ctype_bem
 CHARACTER(LEN=4) :: teb_ctype_natvent
@@ -768,7 +773,7 @@ teb_ctype_z0_o_z0h_rf='200'
 teb_ctype_z0_o_z0h_town='200'
 urb_z0_snow=XZ0SN
 CALL CTRL_PREPARE_NAMELISTS(TRIM(namelist_path_local), &
-                            nml_options_text,nml_parameters_text,garden_z0_explicit)
+                            nml_options_text,nml_parameters_text,garden_z0_explicit,material_profiles)
 teb_ctype_bem=teb_itype_bem
 teb_ctype_natvent=teb_itype_natvent
 teb_ctype_bem_cool=teb_itype_bem_cool
@@ -991,6 +996,8 @@ IF (nout > nout_max) THEN
   STOP 1
 END IF
 ! Open the output CSV file (the header is written once, the file is replaced)
+OPEN(NEWUNIT=material_unit, FILE=TRIM(output_dir)//'materials.csv', STATUS='REPLACE', ACTION='WRITE')
+WRITE(material_unit,'(A)') 'block;cell;surface;layer;depth;hcap;hcon'
 output_csv = TRIM(output_dir)//'TEB_output.csv'
 OPEN(UNIT=fu_out, FILE = output_csv, STATUS = 'REPLACE', ACTION = 'WRITE', IOSTAT=rc)
 IF (rc /= 0) THEN
@@ -1150,7 +1157,8 @@ DO ntstep = 1, nsteps - 1
                         teb_rd_irrig_start_m, teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, &
                         teb_rd_irrig_sum, teb_solar_prod, teb_utc_hour, teb_lshade, &
                         teb_ctype_exch_road=teb_ctype_exch_rd, teb_ctype_exch_roof=teb_ctype_exch_rf, &
-                        teb_ctype_exch_canyon=teb_ctype_exch_canyon)
+                        teb_ctype_exch_canyon=teb_ctype_exch_canyon, &
+                        material_profiles=material_profiles, material_output_unit=material_unit)
     !* state and the fluxes of the garden / of the greenroof, which TEB reads
     !* back at the NEXT sub-step through its EXT interface (one sub-step lag)
     IF (teb_lgarden_ext)     CALL PCD_GARDEN
@@ -1231,6 +1239,7 @@ DEALLOCATE(ZDIR)
 
 CALL OPEN_CLOSE_BIN_ASC_FORC('CLOSE ','ASCII ',1,'R', forcing_path2)
 CLOSE(fu_out)
+CLOSE(material_unit)
 
 !
 WRITE(*,*) ' '

@@ -60,6 +60,8 @@ For roof, road and walls, `TEB_HOST` allocates arrays using the positive layer c
 
 `urb_d_rf`, `urb_d_rd`, `urb_d_wl` are optional one-dimensional thickness profiles shared by the entire API call. `TEB_CHECK_LAYER_DEPTHS` checks length, finiteness and positivity before calculation. Omitting a profile is allowed for five layers and selects standard depths. `TEB_FILL_DERIVED` writes profiles into `TPARAMS%XD_ROOF/XD_ROAD/XD_WALL` and applies input `urb_hcap_*` and `urb_hcon_*` to every layer of the corresponding surface. Initial temperatures use actual layer counts. Namelist parameters and defaults are in [§2.9 of the variable reference](TEB_MSU_variables_description.md#29-layer-configuration).
 
+The optional `material_profiles` argument to `teb_interface` has type `TEB_MATERIAL_PROFILES_t` from `MODD_TEB_PARAMS_n`. It supplies all six arrays of shape `(nvec, layer_count)` for the corresponding surfaces. For each active column these arrays replace the uniformly filled heat capacities and conductivities before physics. The offline driver resolves its namelist into this type and copies complete profiles with the column state.
+
 Containers are module variables of `TEB_HOST` in `src_api/teb_host.F90`:
 
 ```fortran
@@ -214,7 +216,7 @@ Six `_ATM` fields remain flat: `PAC_GREENROOF_ATM`, `PCD_GREENROOF_ATM`, `PCDN_G
 
 Schemes and flags: `CGARDEN`/`LGARDEN`, `LGREENROOF(_EXT)`, `CTYPE_GARDEN`/`CTYPE_GREENROOF`, `CBEM`, `CTYPE_WIND`, `LSOLAR_PANEL`, `LCBS_SCHEME`, `XTAU_HW_THRESH`/`XTAU_HW_WIDTH`, `NUTC_HOUR`, `XZ0_O_Z0H_GD/GR`, `CEXCH_ROAD/ROOF/CANYON`, `CTYPE_Z0_TOWN_DYNCORR`, `CTYPE_ZD_TOWN_DYNCORR` and `TZ0H`. `CALL_DRIVER` fills `work` fields `TTIME`, `XTSTEP` every step.
 
-`TZ0H` holds road, roof and town thermal-roughness rules. For each call, the offline host supplies shared `&tebopts` rules and current-column `XZ0_O_Z0H_GD/GR` ratios. On checkpoint loading, garden/greenroof ratios come from the namelist using saved column IDs. Checkpoint format 5 stores per-cell shared `1/L` history. Format 4 is accepted with matching configuration and both options `'OFF'`.
+`TZ0H` holds road, roof and town thermal-roughness rules. For each call, the offline host supplies shared `&tebopts` rules and current-column `XZ0_O_Z0H_GD/GR` ratios. On checkpoint loading, garden/greenroof ratios come from the namelist using saved column IDs. Checkpoint format 6 stores the complete live material profiles and the per-cell shared `1/L` history. Formats 4 and 5 restore the saved material scalars uniformly across layers. Format 4 requires both town stability options to be `'OFF'`.
 
 ### 5.3 `TPARAMS` — TEB parameters (`TEB_PARAMS_t`, 39 param + 4 flux)
 

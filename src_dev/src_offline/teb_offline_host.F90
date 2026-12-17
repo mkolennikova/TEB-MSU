@@ -22,12 +22,14 @@
 !!        Pass and checkpoint the named wind scheme as text.
 !!      11/2026 -- OpenAI Codex
 !!        Carry dynamic town roughness/displacement and per-cell stability.
+!!      12/2026 -- OpenAI Codex
+!!        Copy and checkpoint complete cell-dependent material profiles.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef
 USE TEB_HOST, ONLY: TEB_HOST_FINAL, TEB_BIND_Z0, TEB_BIND_Z0H, TEB_Z0H_BINDING_t, &
                    TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL
-USE MODD_TEB_PARAMS_n, ONLY: TEB_Z0_t
+USE MODD_TEB_PARAMS_n, ONLY: TEB_Z0_t, TEB_MATERIAL_PROFILES_t
 USE TEB_LOG, ONLY: TEB_LOG_INIT, TEB_LOG_FINAL
 USE MODD_SURF_PAR, ONLY: teb_snow_check
 USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, TEB_Z0H_t, CTEB_TOWN_DYNCORR_DEFAULT
@@ -136,12 +138,7 @@ TYPE TEB_BLOCK
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: fr_garden
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_h2w
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_h_bld
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_hcap_rd
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_hcap_rf
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_hcap_wl
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_hcon_rd
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_hcon_rf
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_hcon_wl
+  TYPE(TEB_MATERIAL_PROFILES_t) :: materials
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_alb_rd_so
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_alb_rf_so
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_alb_wl_so
@@ -567,12 +564,12 @@ ALLOCATE(c%fr_garden(knvec))
 ALLOCATE(c%urb_z0_o_z0h_gdn(knvec),c%urb_z0_o_z0h_grf(knvec))
 ALLOCATE(c%urb_h2w(knvec))
 ALLOCATE(c%urb_h_bld(knvec))
-ALLOCATE(c%urb_hcap_rd(knvec))
-ALLOCATE(c%urb_hcap_rf(knvec))
-ALLOCATE(c%urb_hcap_wl(knvec))
-ALLOCATE(c%urb_hcon_rd(knvec))
-ALLOCATE(c%urb_hcon_rf(knvec))
-ALLOCATE(c%urb_hcon_wl(knvec))
+ALLOCATE(c%materials%hcap_rd(knvec,nd))
+ALLOCATE(c%materials%hcap_rf(knvec,nr))
+ALLOCATE(c%materials%hcap_wl(knvec,nw))
+ALLOCATE(c%materials%hcon_rd(knvec,nd))
+ALLOCATE(c%materials%hcon_rf(knvec,nr))
+ALLOCATE(c%materials%hcon_wl(knvec,nw))
 ALLOCATE(c%urb_alb_rd_so(knvec))
 ALLOCATE(c%urb_alb_rf_so(knvec))
 ALLOCATE(c%urb_alb_wl_so(knvec))
@@ -746,12 +743,12 @@ c%urb_fr_bld=0.
 c%fr_garden=0.
 c%urb_h2w=0.
 c%urb_h_bld=0.
-c%urb_hcap_rd=0.
-c%urb_hcap_rf=0.
-c%urb_hcap_wl=0.
-c%urb_hcon_rd=0.
-c%urb_hcon_rf=0.
-c%urb_hcon_wl=0.
+c%materials%hcap_rd=0.
+c%materials%hcap_rf=0.
+c%materials%hcap_wl=0.
+c%materials%hcon_rd=0.
+c%materials%hcon_rf=0.
+c%materials%hcon_wl=0.
 c%urb_alb_rd_so=0.
 c%urb_alb_rf_so=0.
 c%urb_alb_wl_so=0.
@@ -1068,12 +1065,12 @@ d%urb_fr_bld(k:k)=s%urb_fr_bld(j:j)
 d%fr_garden(k:k)=s%fr_garden(j:j)
 d%urb_h2w(k:k)=s%urb_h2w(j:j)
 d%urb_h_bld(k:k)=s%urb_h_bld(j:j)
-d%urb_hcap_rd(k:k)=s%urb_hcap_rd(j:j)
-d%urb_hcap_rf(k:k)=s%urb_hcap_rf(j:j)
-d%urb_hcap_wl(k:k)=s%urb_hcap_wl(j:j)
-d%urb_hcon_rd(k:k)=s%urb_hcon_rd(j:j)
-d%urb_hcon_rf(k:k)=s%urb_hcon_rf(j:j)
-d%urb_hcon_wl(k:k)=s%urb_hcon_wl(j:j)
+d%materials%hcap_rd(k,:)=s%materials%hcap_rd(j,:)
+d%materials%hcap_rf(k,:)=s%materials%hcap_rf(j,:)
+d%materials%hcap_wl(k,:)=s%materials%hcap_wl(j,:)
+d%materials%hcon_rd(k,:)=s%materials%hcon_rd(j,:)
+d%materials%hcon_rf(k,:)=s%materials%hcon_rf(j,:)
+d%materials%hcon_wl(k,:)=s%materials%hcon_wl(j,:)
 d%urb_alb_rd_so(k:k)=s%urb_alb_rd_so(j:j)
 d%urb_alb_rf_so(k:k)=s%urb_alb_rf_so(j:j)
 d%urb_alb_wl_so(k:k)=s%urb_alb_wl_so(j:j)
@@ -1411,9 +1408,11 @@ CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_y
                    teb_nroad_layer=c%teb_nroad_layer, teb_nwall_layer=c%teb_nwall_layer, &
                    teb_nfloor_layer=c%teb_nfloor_layer, urb_fr_bld=c%urb_fr_bld, fr_garden=c%fr_garden, &
                    urb_h2w=c%urb_h2w, &
-                   urb_h_bld=c%urb_h_bld, urb_hcap_rd=c%urb_hcap_rd, urb_hcap_rf=c%urb_hcap_rf, &
-                   urb_hcap_wl=c%urb_hcap_wl, &
-                   urb_hcon_rd=c%urb_hcon_rd, urb_hcon_rf=c%urb_hcon_rf, urb_hcon_wl=c%urb_hcon_wl, &
+                   urb_h_bld=c%urb_h_bld, urb_hcap_rd=c%materials%hcap_rd(:,1), &
+                   urb_hcap_rf=c%materials%hcap_rf(:,1), &
+                   urb_hcap_wl=c%materials%hcap_wl(:,1), &
+                   urb_hcon_rd=c%materials%hcon_rd(:,1), urb_hcon_rf=c%materials%hcon_rf(:,1), &
+                   urb_hcon_wl=c%materials%hcon_wl(:,1), &
                    urb_alb_rd_so=c%urb_alb_rd_so, urb_alb_rf_so=c%urb_alb_rf_so, &
                    urb_alb_wl_so=c%urb_alb_wl_so, &
                    urb_alb_rd_th=c%urb_alb_rd_th, urb_alb_rf_th=c%urb_alb_rf_th, &
@@ -1500,7 +1499,7 @@ CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_y
                    teb_ctype_exch_canyon=c%teb_ctype_exch_canyon, &
                    urb_d_rf=c%urb_d_rf, urb_d_rd=c%urb_d_rd, urb_d_wl=c%urb_d_wl, &
                    teb_ctype_z0_town_dyncorr=c%teb_ctype_z0_town_dyncorr, teb_inv_l_town_prev=c%teb_inv_l_town_prev, &
-                   teb_ctype_zd_town_dyncorr=c%teb_ctype_zd_town_dyncorr)
+                   teb_ctype_zd_town_dyncorr=c%teb_ctype_zd_town_dyncorr, material_profiles=c%materials)
 CALL TEB_BIND_Z0H(previous_z0h)
 CALL TEB_BIND_Z0(previous_z0)
 END SUBROUTINE
@@ -1556,12 +1555,12 @@ CALL add_value(c%urb_fr_bld(j))
 CALL add_value(c%fr_garden(j))
 CALL add_value(c%urb_h2w(j))
 CALL add_value(c%urb_h_bld(j))
-CALL add_value(c%urb_hcap_rd(j))
-CALL add_value(c%urb_hcap_rf(j))
-CALL add_value(c%urb_hcap_wl(j))
-CALL add_value(c%urb_hcon_rd(j))
-CALL add_value(c%urb_hcon_rf(j))
-CALL add_value(c%urb_hcon_wl(j))
+CALL add_value(c%materials%hcap_rd(j,1))
+CALL add_value(c%materials%hcap_rf(j,1))
+CALL add_value(c%materials%hcap_wl(j,1))
+CALL add_value(c%materials%hcon_rd(j,1))
+CALL add_value(c%materials%hcon_rf(j,1))
+CALL add_value(c%materials%hcon_wl(j,1))
 CALL add_value(c%urb_alb_rd_so(j))
 CALL add_value(c%urb_alb_rf_so(j))
 CALL add_value(c%urb_alb_wl_so(j))
@@ -2090,12 +2089,12 @@ WRITE(unit) c%urb_fr_bld
 WRITE(unit) c%fr_garden
 WRITE(unit) c%urb_h2w
 WRITE(unit) c%urb_h_bld
-WRITE(unit) c%urb_hcap_rd
-WRITE(unit) c%urb_hcap_rf
-WRITE(unit) c%urb_hcap_wl
-WRITE(unit) c%urb_hcon_rd
-WRITE(unit) c%urb_hcon_rf
-WRITE(unit) c%urb_hcon_wl
+WRITE(unit) c%materials%hcap_rd
+WRITE(unit) c%materials%hcap_rf
+WRITE(unit) c%materials%hcap_wl
+WRITE(unit) c%materials%hcon_rd
+WRITE(unit) c%materials%hcon_rf
+WRITE(unit) c%materials%hcon_wl
 WRITE(unit) c%urb_alb_rd_so
 WRITE(unit) c%urb_alb_rf_so
 WRITE(unit) c%urb_alb_wl_so
@@ -2311,10 +2310,10 @@ WRITE(unit) c%runoff_roof_acc
 WRITE(unit) c%output_count
 WRITE(unit) c%teb_inv_l_town_prev
 END SUBROUTINE
-SUBROUTINE read_packet(unit,c,has_town_stability)
+SUBROUTINE read_packet(unit,c,has_town_stability,has_material_profiles)
 INTEGER,INTENT(IN)::unit
 TYPE(TEB_BLOCK),INTENT(INOUT)::c
-LOGICAL,INTENT(IN)::has_town_stability
+LOGICAL,INTENT(IN)::has_town_stability,has_material_profiles
 INTEGER::rc
 READ(unit,IOSTAT=rc) c%ntstep
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2403,18 +2402,12 @@ READ(unit,IOSTAT=rc) c%urb_h2w
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%urb_h_bld
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%urb_hcap_rd
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%urb_hcap_rf
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%urb_hcap_wl
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%urb_hcon_rd
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%urb_hcon_rf
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%urb_hcon_wl
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
+CALL read_material_profile(unit,c%materials%hcap_rd,has_material_profiles)
+CALL read_material_profile(unit,c%materials%hcap_rf,has_material_profiles)
+CALL read_material_profile(unit,c%materials%hcap_wl,has_material_profiles)
+CALL read_material_profile(unit,c%materials%hcon_rd,has_material_profiles)
+CALL read_material_profile(unit,c%materials%hcon_rf,has_material_profiles)
+CALL read_material_profile(unit,c%materials%hcon_wl,has_material_profiles)
 READ(unit,IOSTAT=rc) c%urb_alb_rd_so
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%urb_alb_rf_so
@@ -2846,6 +2839,21 @@ ELSE
   c%teb_inv_l_town_prev=0.
 END IF
 END SUBROUTINE
+SUBROUTINE read_material_profile(unit,profile,has_material_profiles)
+INTEGER,INTENT(IN)::unit
+REAL(teb_real_kind),INTENT(OUT)::profile(:,:)
+LOGICAL,INTENT(IN)::has_material_profiles
+INTEGER::rc
+IF(has_material_profiles) THEN
+  READ(unit,IOSTAT=rc) profile
+ELSE
+  ! Older checkpoints carry the current scalar, including test perturbations.
+  READ(unit,IOSTAT=rc) profile(:,1)
+  IF(rc==0) profile=SPREAD(profile(:,1),2,SIZE(profile,2))
+END IF
+IF(rc/=0) ERROR STOP 'Incomplete checkpoint material profile'
+END SUBROUTINE read_material_profile
+
 LOGICAL FUNCTION same_config(a,b)
 TYPE(BLOCK_CONFIG),INTENT(IN)::a,b
 same_config=( (a%nvec==b%nvec) &
@@ -3173,8 +3181,8 @@ DO j=1,c%nvec
     c%urb_alb_rf_so(j)=c%urb_alb_rf_so(j)*mult+offset
     IF(c%urb_alb_rf_so(j)<0. .OR. c%urb_alb_rf_so(j)>1.) ERROR STOP 'Albedo outside 0:1'
   CASE('urb_hcap_rd')
-    c%urb_hcap_rd(j)=c%urb_hcap_rd(j)*mult+offset
-    IF(c%urb_hcap_rd(j)<=0.) ERROR STOP 'Nonpositive heat capacity'
+    c%materials%hcap_rd(j,:)=c%materials%hcap_rd(j,:)*mult+offset
+    IF(ANY(c%materials%hcap_rd(j,:)<=0.)) ERROR STOP 'Nonpositive heat capacity'
   CASE('urb_h2w')
     c%urb_h2w(j)=c%urb_h2w(j)*mult+offset
     IF(c%urb_h2w(j)<=0.) ERROR STOP 'Nonpositive aspect ratio'
@@ -3241,7 +3249,7 @@ TYPE(TEB_BLOCK),INTENT(IN)::blocks(:)
 INTEGER::unit,b,rc
 OPEN(NEWUNIT=unit,FILE=TRIM(path),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='REPLACE',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot create checkpoint'
-WRITE(unit) INT([1413825074,5,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%t)],INT32)
+WRITE(unit) INT([1413825074,6,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%t)],INT32)
 WRITE(unit) cfg,next_step,ids
 DO b=1,SIZE(blocks)
   CALL write_packet(unit,blocks(b))
@@ -3258,7 +3266,7 @@ TYPE(TEB_BLOCK),INTENT(INOUT)::blocks(:)
 TYPE(BLOCK_CONFIG)::saved_cfg
 INTEGER(INT32)::header(4)
 INTEGER::unit,b,rc,columns(SIZE(ids,1)),saved_field_count
-LOGICAL::has_town_stability
+LOGICAL::has_town_stability,has_material_profiles
 OPEN(NEWUNIT=unit,FILE=TRIM(path),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='OLD',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot open checkpoint'
 READ(unit,IOSTAT=rc) header
@@ -3271,12 +3279,13 @@ CASE (4)
     ERROR STOP 'Checkpoint lacks town stability history for ZIL2008'
   has_town_stability=.FALSE.
   saved_field_count=field_count(blocks(1))-1
-CASE (5)
+CASE (5,6)
   has_town_stability=.TRUE.
   saved_field_count=field_count(blocks(1))
 CASE DEFAULT
   ERROR STOP 'Checkpoint format mismatch'
 END SELECT
+has_material_profiles=header(2)>=6
 IF (ANY(header([1,3,4])/=INT([1413825074,saved_field_count,STORAGE_SIZE(blocks(1)%t)],INT32))) &
   ERROR STOP 'Checkpoint format mismatch'
 READ(unit,IOSTAT=rc) saved_cfg,next_step
@@ -3286,7 +3295,7 @@ IF(next_step<1 .OR. next_step>=cfg%nsteps) ERROR STOP 'Invalid checkpoint time'
 READ(unit,IOSTAT=rc) ids
 IF(rc/=0) ERROR STOP 'Incomplete checkpoint indices'
 DO b=1,SIZE(blocks)
-  CALL read_packet(unit,blocks(b),has_town_stability)
+  CALL read_packet(unit,blocks(b),has_town_stability,has_material_profiles)
   columns=ids(:,b)
   ! A scalar sample has its original diagnostic ID and one namelist slot.
   IF (cfg%sample_column>0) columns=1

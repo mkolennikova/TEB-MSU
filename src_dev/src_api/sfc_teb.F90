@@ -26,6 +26,8 @@
 !!      11/2026 -- OpenAI Codex
 !!        Expose dynamic town roughness and displacement height, sharing the
 !!        per-column stability history.
+!!      12/2026 -- OpenAI Codex
+!!        Accept optional full material arrays through the host adapter.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -125,10 +127,11 @@ SUBROUTINE teb_interface (ntstep, nvec, iblock, dt, teb_year, teb_month, teb_day
                           teb_ch_garden_atm, ahf_traffic_now, teb_snow_check, &
                           teb_ctype_exch_road, teb_ctype_exch_roof, teb_ctype_exch_canyon, &
                           urb_d_rf, urb_d_rd, urb_d_wl, &
-                          teb_ctype_z0_town_dyncorr, teb_inv_l_town_prev, teb_ctype_zd_town_dyncorr)
+                          teb_ctype_z0_town_dyncorr, teb_inv_l_town_prev, teb_ctype_zd_town_dyncorr, &
+                          material_profiles)
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_EXCH_METHOD, TEB_PARSE_TOWN_DYNCORR
-USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
+USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, TEB_MATERIAL_PROFILES_t
 USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 
@@ -149,6 +152,7 @@ CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_roof
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_canyon
 ! Layer depths in metres, shared by all columns; omitted profiles use defaults.
 REAL, OPTIONAL, INTENT(IN) :: urb_d_rf(:), urb_d_rd(:), urb_d_wl(:)
+TYPE(TEB_MATERIAL_PROFILES_t), OPTIONAL, INTENT(IN) :: material_profiles
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_z0_town_dyncorr
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_zd_town_dyncorr
 CHARACTER(LEN=6) :: HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON
@@ -453,6 +457,14 @@ DO i = ivstart, ivend
   CALL TEB_FILL_DERIVED (1, 1, urb_z0_town, urb_zd_town, urb_hcap_rd(i:i), urb_hcap_rf(i:i), &
                          urb_hcap_wl(i:i), urb_hcon_rd(i:i), urb_hcon_rf(i:i), urb_hcon_wl(i:i), ahf_traffic(i:i), &
                          teb_fai(i:i,:), urb_d_rf, urb_d_rd, urb_d_wl)
+  IF (PRESENT(material_profiles)) THEN
+    CALL COPY_MATERIAL_PROFILE(TPARAMS%XHC_ROOF(1,:),material_profiles%hcap_rf,nvec,i,'urb_hcap_rf')
+    CALL COPY_MATERIAL_PROFILE(TPARAMS%XTC_ROOF(1,:),material_profiles%hcon_rf,nvec,i,'urb_hcon_rf')
+    CALL COPY_MATERIAL_PROFILE(TPARAMS%XHC_ROAD(1,:),material_profiles%hcap_rd,nvec,i,'urb_hcap_rd')
+    CALL COPY_MATERIAL_PROFILE(TPARAMS%XTC_ROAD(1,:),material_profiles%hcon_rd,nvec,i,'urb_hcon_rd')
+    CALL COPY_MATERIAL_PROFILE(TPARAMS%XHC_WALL(1,:),material_profiles%hcap_wl,nvec,i,'urb_hcap_wl')
+    CALL COPY_MATERIAL_PROFILE(TPARAMS%XTC_WALL(1,:),material_profiles%hcon_wl,nvec,i,'urb_hcon_wl')
+  END IF
   !* Recompute pressure/Exner, density, wind and solar quantities for this
   !* host column in the single-column workspace.
   CALL TEB_FILL_FORCING (1, 1, teb_year, teb_month, teb_day, teb_hour_seconds(1), lon_teb(i:i), lat_teb(i:i), &
@@ -610,5 +622,20 @@ DO i = ivstart, ivend
   END IF
 END DO
 END SUBROUTINE teb_interface
+
+SUBROUTINE COPY_MATERIAL_PROFILE(destination,profiles,nvec,cell,key)
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+REAL, INTENT(OUT) :: destination(:)
+REAL, ALLOCATABLE, INTENT(IN) :: profiles(:,:)
+INTEGER, INTENT(IN) :: nvec,cell
+CHARACTER(LEN=*), INTENT(IN) :: key
+IF (.NOT.ALLOCATED(profiles)) ERROR STOP 'TEB_INTERFACE: missing profile for '//key
+IF (SIZE(profiles,1)/=nvec .OR. SIZE(profiles,2)/=SIZE(destination)) &
+  ERROR STOP 'TEB_INTERFACE: incorrect profile dimensions for '//key
+IF (.NOT.ALL(IEEE_IS_FINITE(profiles(cell,:)))) &
+  ERROR STOP 'TEB_INTERFACE: expected finite positive material values for '//key
+IF (ANY(profiles(cell,:)<=0.)) ERROR STOP 'TEB_INTERFACE: expected finite positive material values for '//key
+destination=profiles(cell,:)
+END SUBROUTINE COPY_MATERIAL_PROFILE
 
 END MODULE sfc_teb

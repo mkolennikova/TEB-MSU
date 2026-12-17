@@ -137,15 +137,22 @@ def prepare(layout: bc.Layout, args) -> int:
         spec = case_set.CASES[case]
         ctrl_tpl, forcing_tpl, upstream_tpl = base_templates(layout, spec)
 
+        utext = bc.render_namelist(upstream_tpl, bc.GROUP_UPSTREAM,
+                                   spec.get('upstream_param_overrides') or {})
+        profiles = bc.material_profile_overrides(bc.upstream_materials(utext))
+
         # -- control parameter namelist -------------------------------------
         overrides = spec.get('ctrl_param_overrides') or {}
         options = {name: value for name, value in overrides.items() if name in OPTION_NAMES}
         params = {name: value for name, value in overrides.items() if name not in OPTION_NAMES}
         text = bc.render_namelist(ctrl_tpl, bc.GROUP_CTRL_OPTS, options)
-        text = bc.apply_namelist_overrides(text, bc.GROUP_CTRL_PARAMS, params)
-        removals = spec.get('ctrl_param_removals') or []
+        existing = bc.group_values(text, bc.GROUP_CTRL_PARAMS)
+        material_scalars = [key[:-3] for key in profiles if key[:-3] in existing]
+        removals = list(spec.get('ctrl_param_removals') or ()) + material_scalars
         if removals:
             text = bc.remove_namelist_items(text, bc.GROUP_CTRL_PARAMS, removals)
+        params.update(profiles)
+        text = bc.apply_namelist_overrides(text, bc.GROUP_CTRL_PARAMS, params)
         bc.write_text(layout.param_nml(case, bc.VERSION_CTRL), text)
         bc.assert_overrides(text, bc.GROUP_CTRL_OPTS, options, f'{case}/ctrl')
         bc.assert_overrides(text, bc.GROUP_CTRL_PARAMS, params, f'{case}/ctrl')
@@ -159,8 +166,6 @@ def prepare(layout: bc.Layout, args) -> int:
         bc.write_text(layout.forcing_nml(case, bc.VERSION_CTRL), ftext)
 
         # -- upstream namelist ----------------------------------------------
-        utext = bc.render_namelist(upstream_tpl, bc.GROUP_UPSTREAM,
-                                   spec.get('upstream_param_overrides') or {})
         anchor = spec.get('init_anchor')
         if anchor is not None:
             utext = bc.apply_initial_state(utext, layout.data_input, float(anchor))
@@ -251,6 +256,11 @@ def run_stage(layout: bc.Layout, args) -> int:
                 raise SystemExit(f'ERROR: run failed (rc={rc}), see {log}')
             rows, nonfinite = validate_run(layout, case, version)
             print(f'  {rows} rows, nonfinite={nonfinite}')
+            if version == bc.VERSION_CTRL:
+                up_nml = layout.param_nml(case, bc.VERSION_UPSTREAM)
+                expected = bc.upstream_materials(up_nml.read_text(encoding='utf-8'))
+                count = bc.check_materials(layout.output_dir(case, version) / 'materials.csv', expected)
+                print(f'  {count} layer material and depth values match upstream exactly')
     return 0
 
 
@@ -465,6 +475,8 @@ def write_summary(rows: list, cases: list, layout: bc.Layout, path: Path) -> Non
     lines.append(f'Forcing: CAPITOUL, {bc.FORCING_STEPS} steps of '
                  f'{bc.FORCING_STEP_SECONDS} s.')
     lines.append(f'Base case: `{case_set.BASE_CASE}`.')
+    lines.append('The run stage checks the resolved layer depths, volumetric heat '
+                 'capacities and conductivities against each upstream input.')
     lines.append('')
     lines.append(f'- control executable: {_exe_line(layout, bc.VERSION_CTRL)}')
     lines.append(f'- upstream executable: {_exe_line(layout, bc.VERSION_UPSTREAM)}')

@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from teb_namelist import (AERODYNAMIC_DEFAULTS, OPTION_NAMES, apply_model_overrides,
                           apply_namelist_overrides, group_values)  # noqa: E402
+from upstream_cons_test import common as upstream  # noqa: E402
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -77,6 +78,7 @@ ACTIVITY = {
     "wang_zd": ((), ("U_CANYON",)),
     "no_bem": ((), ("TI_BLD",)),
     "shade": ((), ("TI_BLD", "HVAC_COOL", "HVAC_HEAT")),
+    "upstream_materials": ((), ("T_ROOF1", "T_ROAD1", "T_WALLA1")),
 }
 
 
@@ -109,7 +111,7 @@ def external(path: Path) -> Path:
 
 def prepare_namelists(out: Path, smoke_steps: int, forcing_source: Path,
                       forcing_dir: Path | None, irrigation_months: tuple[int, int] | None,
-                      replacement_wind: Path | None) -> dict:
+                      replacement_wind: Path | None, upstream_nml: Path | None) -> dict:
     param = read_template(PARAM_TEMPLATE)
     options = group_values(param, "tebopts")
     parameters = group_values(param, "tebparams")
@@ -132,13 +134,21 @@ def prepare_namelists(out: Path, smoke_steps: int, forcing_source: Path,
         raise ValueError("base namelist already sets teb_lshade; review the test configuration")
     common = {"teb_lshade": ".FALSE.", "teb_lcbs_scheme": ".FALSE."}
     case_overrides = {case: dict(overrides) for case, overrides in CASE_OVERRIDES.items()}
+    materials = None
+    if upstream_nml is not None:
+        materials = upstream.upstream_materials(read_template(upstream_nml))
+        case_overrides["upstream_materials"] = upstream.material_profile_overrides(materials)
     if irrigation_months is not None:
         start, end = irrigation_months
         case_overrides["irrigation"].update({"teb_rd_irrig_start_m": str(start),
                                              "teb_rd_irrig_end_m": str(end)})
     param_paths = {}
     for case, overrides in case_overrides.items():
-        case_param = apply_model_overrides(param, {**common, **overrides}, defaults=AERODYNAMIC_DEFAULTS)
+        template = param
+        if case == "upstream_materials":
+            template = upstream.remove_namelist_items(
+                template, "tebparams", [name[:-3] for name in overrides if name[:-3] in parameters])
+        case_param = apply_model_overrides(template, {**common, **overrides}, defaults=AERODYNAMIC_DEFAULTS)
         param_path = out / "config" / case / "namelist.nml"
         write_template(param_path, case_param)
         param_paths[case] = param_path
@@ -178,7 +188,8 @@ def prepare_namelists(out: Path, smoke_steps: int, forcing_source: Path,
     return {"params": param_paths, "smoke": smoke_path, "full": full_path,
             "full_steps": full_steps, "forcing_source": forcing_source,
             "forcing_dir": forcing_dir, "source_forcing_dir": source_forcing_dir,
-            "replacement_wind": replacement_wind, "case_overrides": case_overrides}
+            "replacement_wind": replacement_wind, "case_overrides": case_overrides,
+            "upstream_materials": materials}
 
 
 def environment(toolchain_dir: Path | None) -> dict[str, str]:
@@ -449,6 +460,9 @@ def report_markdown(report: dict) -> str:
             if stage not in data:
                 continue
             item = data[stage]
+            if "matched_upstream_values" in item:
+                counts = ", ".join(f"{tree} = {count}" for tree, count in item["matched_upstream_values"].items())
+                lines.extend(["", f"Resolved material values matching upstream in {stage}: {counts}."])
             lines.extend(["", f"### {stage}: {item['status']} ({item['rows']}/{item['expected_rows']} rows)",
                       "", f"Forcing rows with rain: {item['rain_rows']}; with snow: {item['snow_rows']}.",
                       f"Dev rows with road snow: {item['road_snow_rows']}; with roof snow: {item['roof_snow_rows']}.",
@@ -475,6 +489,8 @@ def main() -> int:
                         help="source forcing namelist (default: CAPITOUL)")
     parser.add_argument("--forcing-dir", type=Path,
                         help="forcing data directory; inferred from a custom namelist's forcing_txt/")
+    parser.add_argument("--upstream-nml", type=Path,
+                        help="upstream CAPITOUL input.nml for the shared-profile case")
     parser.add_argument("--replacement-wind", type=Path,
                         help="replace Forc_WIND.txt in a generated copy of the forcing directory")
     parser.add_argument("--irrigation-months", nargs=2, type=int, metavar=("START", "END"),
@@ -506,11 +522,12 @@ def main() -> int:
         replacement_wind = args.replacement_wind.resolve() if args.replacement_wind else None
         paths = prepare_namelists(out, args.smoke_steps, forcing_source, forcing_dir,
                                   tuple(args.irrigation_months) if args.irrigation_months else None,
-                                  replacement_wind)
+                                  replacement_wind, args.upstream_nml)
         binaries = get_binaries(build_root) if args.skip_build else build_binaries(out, build_root, env, args.jobs)
         report = {"status": "pass", "comparison_status": "pass", "activity_status": "pass",
-                  "cases": {case: {} for case in CASE_OVERRIDES},
+                  "cases": {case: {} for case in paths["params"]},
                   "forcing_source": str(paths["forcing_source"]),
+                  "upstream_namelist": str(args.upstream_nml.resolve()) if args.upstream_nml else None,
                   "forcing_dir": str(paths["forcing_dir"]) if paths["forcing_dir"] else None,
                   "source_forcing_dir": str(paths["source_forcing_dir"])
                   if paths["source_forcing_dir"] else None,
@@ -526,6 +543,8 @@ def main() -> int:
         }}
         for case, param in paths["params"].items():
             report["sha256"][case + "_param_namelist"] = sha256(param)
+        if args.upstream_nml:
+            report["sha256"]["upstream_material_namelist"] = sha256(args.upstream_nml)
         if paths["forcing_dir"] is not None:
             if replacement_wind is not None:
                 report["sha256"]["source_Forc_WIND.txt"] = sha256(
@@ -543,6 +562,12 @@ def main() -> int:
                     outputs[label] = run_model(binaries[label], label, case, stage,
                                                paths[stage], param, out, env)
                 item = compare_outputs(outputs["dev_bugs"], outputs["ctrl"], steps - 1, case)
+                if case == "upstream_materials":
+                    item["matched_upstream_values"] = {
+                        label: upstream.check_materials(csv_path.with_name("materials.csv"),
+                                                        paths["upstream_materials"])
+                        for label, csv_path in outputs.items()
+                    }
                 report["cases"][case][stage] = item
                 if case == "base":
                     base_dev_csv = outputs["dev_bugs"]

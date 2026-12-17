@@ -39,6 +39,8 @@
 !!        routines, separate from prognostic state.
 !!      11/2026 -- OpenAI Codex
 !!        Carry the road, roof and snow momentum roughness with the parameters.
+!!      12/2026 -- OpenAI Codex
+!!        Define complete host material profiles indexed by cell and layer.
 !!------------------------------------------------------------------------------
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
 USE PARKIND1  ,ONLY : JPRB
@@ -51,6 +53,15 @@ TYPE TEB_Z0_t
   REAL :: XROOF = 0.15     ! Snow-free roof roughness (m).
   REAL :: XSNOW = 0.       ! Zero uses the roughness in MODD_SNOW_PAR.
 END TYPE TEB_Z0_t
+
+CHARACTER(LEN=11), PARAMETER :: TEB_MATERIAL_KEYS(6) = [ &
+  'urb_hcap_rf', 'urb_hcon_rf', 'urb_hcap_rd', 'urb_hcon_rd', 'urb_hcap_wl', 'urb_hcon_wl']
+
+TYPE TEB_MATERIAL_PROFILES_t
+  REAL, ALLOCATABLE :: HCAP_RF(:,:), HCON_RF(:,:)
+  REAL, ALLOCATABLE :: HCAP_RD(:,:), HCON_RD(:,:)
+  REAL, ALLOCATABLE :: HCAP_WL(:,:), HCON_WL(:,:)
+END TYPE TEB_MATERIAL_PROFILES_t
 
 TYPE TEB_PARAMS_t
 !* CONTRACT (checked by python_tests/container_fields_inventory.py):

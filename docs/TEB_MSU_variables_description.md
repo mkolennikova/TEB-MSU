@@ -495,14 +495,30 @@ surface towards the building interior or deep ground. Each profile is common
 to every cell; the `List` column refers to cell-specific inputs.
 
 With five layers, an omitted depth vector uses its table default. For any
-other layer count, supply the corresponding complete vector. Floor and
-internal-mass profiles retain five layers.
+other layer count, supply the corresponding complete vector. In `src_ctrl`,
+the roof, wall and road each keep their five reference layer depths. The
+floor and internal mass retain their five layers in both trees.
 
-The `urb_hcap_*` and `urb_hcon_*` values apply uniformly to **all** material
-layers of their surface in `src_dev`. They retain their scalar-or-`nvec`
-input rule, so cells may have different material properties while sharing the
-same depth profile. Layer-count and depth inputs described here apply to
-`src_dev`. Keep layer configuration unchanged when restarting a calculation.
+In both trees, the six `urb_hcap_*` and `urb_hcon_*` keys accept `(:)` in
+`&tebparams` to specify a common material profile. Use one finite positive
+value for every layer, or one value per layer in depth order. Heat capacity
+is volumetric and is given in J/(m³ K). Thermal conductivity is given in
+W/(m K).
+
+In `src_dev`, `(:, i)` replaces the complete profile of original input cell
+`i` (from `1` to `nvec`) for that property. Apply the same scalar-or-layer
+rule. Define at most one base assignment per property, either the
+unsubscripted form or `(:)`, and at most one override per cell. Cell profiles
+take precedence regardless of line order. In block tests that replicate a
+namelist across multiple blocks, the cell number is local to each copy.
+
+Unsubscripted keys keep their original interpretation. In `src_dev`, one
+number or an `nvec`-element list defines a material that is uniform through
+the layers of each cell. In `src_ctrl`, the scalar sets layers 1–3 of the
+roof or wall and layers 1–2 of the road. The inner reference layers keep their
+fixed properties. Omitted base assignments retain the existing profiles of
+the respective tree. Use `(:)` for a homogeneous section in either tree and
+keep the same material configuration when restarting a calculation.
 
 ```fortran
 &tebopts
@@ -515,6 +531,9 @@ same depth profile. Layer-count and depth inputs described here apply to
   urb_d_rf = 0.01, 0.18, 0.01,
   urb_d_wl = 0.01, 0.09, 0.09, 0.01,
   urb_d_rd = 0.01, 0.04, 0.10, 0.20, 0.30, 0.60,
+  urb_hcap_rf(:) = 1580000.,
+  urb_hcon_rf(:) = 1.15, 0.10, 0.03,
+  urb_hcon_rf(:, 2) = 1.15, 0.20, 0.03,
 /
 ```
 
@@ -533,10 +552,13 @@ diagnostic permutation; inactive cells produce no computed output.
 | `TEB_runoff_b<B>_c<C>.csv` | Interval-mean road/roof runoff. |
 | `cells.csv` | Cell IDs, storage positions and activity. |
 | `parameters.csv` | Expanded per-cell configuration at the start of a run segment. |
+| `materials.csv` | Roof (`rf`), road (`rd`), wall (`wl`) and floor (`fl`) layer depths and thermal properties by block and original cell ID. Written by both trees. |
 | `fields.csv` / `records.bin` | Optional schema and full-precision API before/after dump. |
 
 For one block with one cell, emulator/runoff files are `TEB_emu.csv` and
 `TEB_runoff.csv`. The main model file includes the block/cell suffix.
+The six scalar material entries in `parameters.csv` and the API dump show
+the outermost layer. Use `materials.csv` for the whole profile.
 
 All CSV streams use the forcing interval `forc_step`. The `time` column is
 the end of the interval in UTC: `t0 + k*forc_step`. A complete file-forcing

@@ -31,7 +31,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
                         LGREENROOF_EXT, HROAD_DIR, HWALL_OPT, ZROAD_DIR, ZRESIDENTIAL, ZDT_RES, ZDT_OFF, ZCAP_SYS_HEAT, &
                         LSOLAR_PANEL, ZFRAC_PANEL, LPAR_RD_IRRIG, ZRD_START_MONTH, ZRD_END_MONTH, ZRD_START_HOUR,        &
                         ZRD_END_HOUR, ZRD_24H_IRRIG, ZPROD_BLD, ZUTC_HOUR, LSHADE, &
-                        HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON)
+                        HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, MATERIALS, MATERIAL_UNIT)
 							
 ! ======================================================================
 ! 
@@ -77,6 +77,8 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !        inherited formulas.
 !      11/2026 -- OpenAI Codex
 !        Pass explicit exchange selections into the reference TEB options.
+!      12/2026 -- OpenAI Codex
+!        Accept full material profiles and report the resolved layer inputs.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -88,6 +90,7 @@ USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_TYPE_DATE_SURF
 USE MODE_THERMOS
 USE MODD_REPROD_OPER, ONLY : CQSAT
+USE MODD_TEB_n, ONLY : TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 !
 USE MODI_INIT_SURFCONSPHY
 USE MODI_SUNPOS
@@ -197,6 +200,8 @@ REAL,DIMENSION(1)                 :: ZHC_WALL_S     !IN Heat capacity of wall su
 REAL,DIMENSION(1)                 :: ZTC_ROAD_S     !IN Thermal conductivity of road surface
 REAL,DIMENSION(1)                 :: ZTC_ROOF_S     !IN Thermal conductivity of roof surface
 REAL,DIMENSION(1)                 :: ZTC_WALL_S     !IN Thermal conductivity of wall surface
+TYPE(TEB_MATERIAL_PROFILES_t), INTENT(IN) :: MATERIALS
+INTEGER, INTENT(IN) :: MATERIAL_UNIT
 REAL,DIMENSION(1)                 :: ZALB_WALL      !IN albedo of walls                             
 REAL,DIMENSION(1)                 :: ZEMIS_WALL     !IN emissivity of walls                         
 REAL,DIMENSION(1)                 :: ZALB_ROOF      !IN albedo of roofs                             
@@ -727,7 +732,7 @@ ENDIF
 ! Roof
 !============================================================
 !============================================================
-NROOF_LAYER = 5          ! number of roof layers
+NROOF_LAYER = TEB_MATERIAL_LAYERS
 ALLOCATE(ZHC_ROOF    (1,NROOF_LAYER)) 
 ALLOCATE(ZTC_ROOF    (1,NROOF_LAYER)) 
 ALLOCATE(ZD_ROOF     (1,NROOF_LAYER)) 
@@ -752,7 +757,7 @@ ZD_ROOF(1,5)  = 0.001      ! thickcness (m) (inner layer)
 ! Road
 !============================================================
 !============================================================
-NROAD_LAYER = 5          ! number of road layers
+NROAD_LAYER = TEB_MATERIAL_LAYERS
 ALLOCATE(ZHC_ROAD    (1,NROAD_LAYER)) 
 ALLOCATE(ZTC_ROAD    (1,NROAD_LAYER)) 
 ALLOCATE(ZD_ROAD     (1,NROAD_LAYER)) 
@@ -776,7 +781,7 @@ ZD_ROAD(1,5)  = 0.83333333  ! thickcness (m) (deep soil layer)
 ! Wall
 !============================================================
 !============================================================
-NWALL_LAYER = 5         ! number of wall layers
+NWALL_LAYER = TEB_MATERIAL_LAYERS
 ALLOCATE(ZHC_WALL    (1,NWALL_LAYER)) 
 ALLOCATE(ZTC_WALL    (1,NWALL_LAYER)) 
 ALLOCATE(ZD_WALL     (1,NWALL_LAYER)) 
@@ -819,6 +824,19 @@ ZD_FLOOR(1,2)  = 0.0064074074  ! thickcness (m)
 ZD_FLOOR(1,3)  = 0.014814815  ! thickcness (m)
 ZD_FLOOR(1,4)  = 0.044444444  ! thickcness (m)
 ZD_FLOOR(1,5)  = 0.13333333   ! thickcness (m) (lower layer)
+
+IF (MATERIALS%HCAP_RF(1)>0.) ZHC_ROOF(1,:) = MATERIALS%HCAP_RF
+IF (MATERIALS%HCON_RF(1)>0.) ZTC_ROOF(1,:) = MATERIALS%HCON_RF
+IF (MATERIALS%HCAP_RD(1)>0.) ZHC_ROAD(1,:) = MATERIALS%HCAP_RD
+IF (MATERIALS%HCON_RD(1)>0.) ZTC_ROAD(1,:) = MATERIALS%HCON_RD
+IF (MATERIALS%HCAP_WL(1)>0.) ZHC_WALL(1,:) = MATERIALS%HCAP_WL
+IF (MATERIALS%HCON_WL(1)>0.) ZTC_WALL(1,:) = MATERIALS%HCON_WL
+IF (ntstep==0 .AND. MATERIAL_UNIT/=0) THEN
+  CALL WRITE_MATERIAL_PROFILE('rf',ZD_ROOF(1,:),ZHC_ROOF(1,:),ZTC_ROOF(1,:))
+  CALL WRITE_MATERIAL_PROFILE('rd',ZD_ROAD(1,:),ZHC_ROAD(1,:),ZTC_ROAD(1,:))
+  CALL WRITE_MATERIAL_PROFILE('wl',ZD_WALL(1,:),ZHC_WALL(1,:),ZTC_WALL(1,:))
+  CALL WRITE_MATERIAL_PROFILE('fl',ZD_FLOOR(1,:),ZHC_FLOOR(1,:),ZTC_FLOOR(1,:))
+END IF
 
 ! 
 !============================================================
@@ -1529,6 +1547,16 @@ DEALLOCATE(ZD_FLOOR)
 ! --------------------------------------------------------------------------------------
 !
 CONTAINS
+
+SUBROUTINE WRITE_MATERIAL_PROFILE(surface,d,hcap,hcon)
+CHARACTER(LEN=*),INTENT(IN)::surface
+REAL,INTENT(IN)::d(:),hcap(:),hcon(:)
+INTEGER::layer
+DO layer=1,SIZE(d)
+  WRITE(MATERIAL_UNIT,'(I0,";",I0,";",A,";",I0,3(";",ES26.17E3))') &
+    iblock,icell,surface,layer,d(layer),hcap(layer),hcon(layer)
+END DO
+END SUBROUTINE WRITE_MATERIAL_PROFILE
 
 SUBROUTINE URB_AERO_PARAMS(CZ0, CZD, PBLD_HEIGHT, PZ0, PZD)
 ! Aerodynamic parameters of the urban surface: z0 of the town and the

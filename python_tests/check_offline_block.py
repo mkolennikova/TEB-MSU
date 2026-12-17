@@ -4,7 +4,8 @@
 All generated files belong to --out-root (outside the checkout). Uses the Python
 standard library and GNU Fortran/Make. --exe skips the regular build; memory
 instrumentation still requires its matching objects and compiler. Includes the
-full nvec=1,2,7,16,31 matrix, sensitivity, masks, restart and file forcing.
+full nvec=1,2,7,16,31 matrix, sensitivity, per-cell layer profiles, masks,
+restart and file forcing.
 No reference outputs or model sources are modified.
 """
 from __future__ import annotations
@@ -823,6 +824,87 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             self.comparisons += inactive_preserved(part)
         self.record('layer_restart', layers=[3, 7, 2], nvec=7, nblocks=2)
 
+    def material_profiles(self):
+        sizes = {'rf': 5, 'rd': 5, 'wl': 2}
+        common = {
+            'urb_hcap_rf': (1580000, 1700000, 1300000, 1127845.62, 52030),
+            'urb_hcon_rf': (1.15, 1.15, 1.15, .095454545, .03),
+            'urb_hcap_rd': (1740000,),
+            'urb_hcap_wl': (1580000, 1127845.6),
+            'urb_hcon_wl': (1.15, .095454545),
+        }
+        by_cell = (.72, .82, .92, 1.02, 1.12)
+        overrides = {
+            ('urb_hcon_rf', 2): (1.15, 1.15, 1.15, .20, .06),
+            ('urb_hcon_rd', 3): (.82, .82, 1.976584, .5915493, .4),
+            ('urb_hcap_rd', 4): (2100000,),
+        }
+        geometry = {'teb_nwall_layer': '2', 'urb_d_wl': '.1, .2'}
+
+        def values(profile):
+            return ', '.join(map(str, profile))
+
+        params = dict(geometry, **dict.fromkeys(common))
+        # Individual assignments precede the common ones to exercise precedence.
+        params.update({f'{name}(:, {i})': values(profile) for (name, i), profile in overrides.items()})
+        params.update({name + '(:)': values(profile) for name, profile in common.items()})
+        params['urb_hcon_rd'] = values(by_cell)
+        cfg = dict(nvec=5, nsteps=10, profile='BEM', parameters=params)
+        block = self.run(**cfg)
+
+        expected = {}
+        refs = {}
+        for i, conductivity in enumerate(by_cell, start=1):
+            profiles = dict(common, urb_hcon_rd=(conductivity,))
+            profiles.update({name: row for (name, cell), row in overrides.items() if cell == i})
+            scalar = dict(geometry, **dict.fromkeys(profiles))
+            for name, row in profiles.items():
+                scalar[name + '(:)'] = values(row)
+                surface = name[-2:]
+                if len(row) == 1:
+                    row *= sizes[surface]
+                for layer, value in enumerate(row, start=1):
+                    expected[i, surface, layer, name[4:8]] = value
+            refs[i] = self.run(profile='BEM', nsteps=10, parameters=scalar)
+        self.comparisons += compare_reference(block, refs)
+        roof = block.field('teb_troof[1]')
+        if all(refs[1].by_key[(step, 1, 1)].data[roof] == refs[2].by_key[(step, 1, 1)].data[roof]
+               for step in range(10)):
+            raise AssertionError('Changing only the deep roof layers did not affect the roof temperature')
+
+        def check_metadata(run):
+            actual = {}
+            with (run.directory / 'materials.csv').open(encoding='utf-8', newline='') as stream:
+                for row in csv.DictReader(stream, delimiter=';'):
+                    if row['surface'] in sizes:
+                        key = int(row['cell']), row['surface'], int(row['layer'])
+                        for prop in ('hcap', 'hcon'):
+                            actual[(*key, prop)] = float(row[prop])
+            if actual != expected:
+                raise AssertionError(f'Profile metadata differs by original cell ID: {run.directory}')
+
+        check_metadata(block)
+        serial = self.run(**cfg, layout='SERIAL')
+        self.comparisons += compare_reference(serial, refs)
+        cfg.update(mask_stride=3, permute_step=2, scenario='SINGLE', parameter='urb_hcap_rd',
+                   perturb_column=4, factor=2., from_step=4)
+        full = self.run(**cfg)
+        self.comparisons += inactive_preserved(full)
+        for row in full.before:
+            if row.meta[2] == 4 and row.meta[0] >= 4 and row.data[full.field('urb_hcap_rd')] != 4200000.:
+                raise AssertionError('The test perturbation did not reach the resolved road profile')
+        checkpoint = self.work / 'checks' / 'material_checkpoint.bin'
+        first = self.run(**cfg, stop_after=6, checkpoint_file=str(checkpoint))
+        resumed = self.run(**cfg, restart_file=str(checkpoint))
+        for part in (first, resumed):
+            self.comparisons += compare_reference(part, dict.fromkeys(range(1, 6), full))
+            self.comparisons += inactive_preserved(part)
+        for layer in range(1, sizes['rd'] + 1):
+            expected[4, 'rd', layer, 'hcap'] *= 2.
+        check_metadata(resumed)
+        self.record('common_and_cell_material_profiles', layers=list(sizes.values()), nvec=5,
+                    separate_processes=True, permutation=True, masks=True, restart=True)
+
     def strict_namelists(self):
         root = self.work / 'runs' / 'invalid_namelists'
         forcing = self.work / 'runs' / 'file_inputs' / 'forcing.nml'
@@ -841,6 +923,20 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'depth_repeat': ("&tebopts / &tebparams urb_d_rf=5*.1 /", 'urb_d_rf'),
             'depth_null': ("&tebopts / &tebparams urb_d_rf=.1,.1,,.1,.1 /", 'urb_d_rf'),
             'depth_wrong_group': ("&tebopts urb_d_rf=.001,.1,.1,.1,.001 / &tebparams /", 'urb_d_rf'),
+            'material_short': ("&tebparams urb_hcon_rf(:)=.1,.2 /", 'expected 1 or 5'),
+            'material_out_of_range': ("&tebopts nvec=2 / &tebparams urb_hcap_wl(:,3)=1000000. /",
+                                      'material cell index out of range'),
+            'material_zero_index': ("&tebparams urb_hcon_rf(:,0)=.1 /", 'positive material cell index'),
+            'material_duplicate_override': ("&tebopts nvec=2 / &tebparams urb_hcon_rf(:,2)=.1 urb_hcon_rf(:,02)=.2 /",
+                                            'duplicate parameter'),
+            'material_duplicate_common': ("&tebparams urb_hcap_rf(:)=1000000. urb_hcap_rf(:)=2000000. /",
+                                          'duplicate parameter'),
+            'material_conflict': ("&tebparams urb_hcon_rd=.2 urb_hcon_rd(:)=.1 /", 'cannot combine'),
+            'material_zero': ("&tebparams urb_hcap_wl(:,1)=0. /", 'finite positive material'),
+            'material_negative': ("&tebparams urb_hcon_rf(:)=-1. /", 'finite positive material'),
+            'material_nan': ("&tebparams urb_hcon_rf(:)=NaN /", 'finite positive material'),
+            'material_inf': ("&tebparams urb_hcon_rf(:)=Inf /", 'finite positive material'),
+            'material_wrong_group': ("&tebopts urb_hcon_rf(:)=.1 / &tebparams /", 'indexed assignments'),
             'count_wrong_group': ("&tebopts / &tebparams teb_nroof_layer=5 /", 'teb_nroof_layer'),
             'short_list': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,20. /", 'urb_h_bld'),
             'long_list': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,20.,30.,40. /", 'urb_h_bld'),
@@ -1008,6 +1104,7 @@ def main():
     suite = Suite(work, exe, ordinary, env, options.quick)
     try:
         suite.layers()
+        suite.material_profiles()
         suite.uniform()
         suite.sensitivity()
         suite.memory()

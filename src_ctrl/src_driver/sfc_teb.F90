@@ -11,6 +11,8 @@
 !!        and diagnostics.
 !!      11/2026 -- OpenAI Codex
 !!        Pass optional per-surface exchange algorithms to reference physics.
+!!      12/2026 -- OpenAI Codex
+!!        Forward optional profiles to the reference material setup.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -66,7 +68,9 @@ SUBROUTINE teb_interface (ntstep, nvec, iblock, dt, teb_year, teb_month, teb_day
                           teb_cap_sys_heat, teb_lsolar_panel, teb_fr_panel, teb_lroad_irrig,                  &
                           teb_rd_irrig_start_m, teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, &
                           teb_rd_irrig_sum, teb_solar_prod, teb_utc_hour, teb_lshade, &
-                          teb_ctype_exch_road, teb_ctype_exch_roof, teb_ctype_exch_canyon)
+                          teb_ctype_exch_road, teb_ctype_exch_roof, teb_ctype_exch_canyon, &
+                          material_profiles, material_output_unit)
+USE MODD_TEB_n, ONLY : TEB_MATERIAL_PROFILES_t
 USE MODD_TEB_OPTION_n, ONLY : TEB_EXCH_METHOD
 
 !-------------------------------------------------------------------------------
@@ -82,6 +86,10 @@ CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_road
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_roof
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_canyon
 CHARACTER(LEN=6) :: HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON
+TYPE(TEB_MATERIAL_PROFILES_t), OPTIONAL, INTENT(IN) :: material_profiles
+INTEGER, OPTIONAL, INTENT(IN) :: material_output_unit
+TYPE(TEB_MATERIAL_PROFILES_t) :: materials
+INTEGER :: material_unit
 REAL,DIMENSION(1)  :: dt  !IN integration timestep
 	
 INTEGER                           :: &
@@ -311,6 +319,10 @@ REAL ,DIMENSION(nvec) :: teb_solar_prod
 HEXCH_ROAD = TEB_EXCH_METHOD(teb_ctype_exch_road, 'teb_ctype_exch_road')
 HEXCH_ROOF = TEB_EXCH_METHOD(teb_ctype_exch_roof, 'teb_ctype_exch_roof')
 HEXCH_CANYON = TEB_EXCH_METHOD(teb_ctype_exch_canyon, 'teb_ctype_exch_canyon')
+materials=TEB_MATERIAL_PROFILES_t()
+IF(PRESENT(material_profiles)) materials=material_profiles
+material_unit=0
+IF(PRESENT(material_output_unit)) material_unit=material_output_unit
 
 DO i = ivstart, ivend
   CALL CALL_DRIVER (ntstep, i, iblock, dt, teb_year, teb_month, teb_day, teb_hour,                                &
@@ -346,7 +358,7 @@ DO i = ivstart, ivend
                     teb_wall_opt, teb_road_dir(i), teb_zresidential(i), teb_dt_res(i), teb_dt_off(i), teb_cap_sys_heat(i),  &
                     teb_lsolar_panel, teb_fr_panel(i), teb_lroad_irrig, teb_rd_irrig_start_m(i), teb_rd_irrig_end_m(i),     &
                     teb_rd_irrig_start_h(i), teb_rd_irrig_end_h(i), teb_rd_irrig_sum(i), teb_solar_prod(i), teb_utc_hour,   &
-                    teb_lshade, HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON)
+                    teb_lshade, HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, materials, material_unit)
 END DO
 	
 END SUBROUTINE teb_interface

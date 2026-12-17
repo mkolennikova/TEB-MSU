@@ -29,6 +29,9 @@
 !!      Original       01/2004
 !!      A. Lemonsu      07/2012         Key for urban hydrology
 !!      V. Masson       06/2013         splits module in two
+!!      TEB-MSU development
+!!      12/2026 -- OpenAI Codex
+!!        Define optional reference material profiles for the offline host.
 !
 !*       0.   DECLARATIONS
 !             ------------
@@ -42,6 +45,17 @@ USE PARKIND1  ,ONLY : JPRB
 !
 IMPLICIT NONE
 !--------------------------------------------------------------------------
+
+INTEGER, PARAMETER :: TEB_MATERIAL_LAYERS = 5
+CHARACTER(LEN=11), PARAMETER :: TEB_MATERIAL_KEYS(6) = [ &
+  'urb_hcap_rf', 'urb_hcon_rf', 'urb_hcap_rd', 'urb_hcon_rd', 'urb_hcap_wl', 'urb_hcon_wl']
+
+! A zero first element leaves the corresponding reference profile in effect.
+TYPE TEB_MATERIAL_PROFILES_t
+  REAL :: HCAP_RF(TEB_MATERIAL_LAYERS) = 0., HCON_RF(TEB_MATERIAL_LAYERS) = 0.
+  REAL :: HCAP_RD(TEB_MATERIAL_LAYERS) = 0., HCON_RD(TEB_MATERIAL_LAYERS) = 0.
+  REAL :: HCAP_WL(TEB_MATERIAL_LAYERS) = 0., HCON_WL(TEB_MATERIAL_LAYERS) = 0.
+END TYPE TEB_MATERIAL_PROFILES_t
 
 TYPE TEB_t
 ! TEB scheme option

@@ -1,6 +1,6 @@
 # TEB-MSU change history
 
-Selected repository history through 2026-11-29.
+Selected repository history through 2026-12-17.
 
 | Commit | Date | Author | Files changed | Brief description |
 | --- | --- | --- | ---: | --- |
@@ -138,4 +138,5 @@ Selected repository history through 2026-11-29.
 | [`a80510c`](https://github.com/mkolennikova/TEB-MSU/commit/a80510c657bf012a30e76fefd599bec3e6390fe4) | 2026-11-28 | mvarentsov | 37 | Remove the monolithic tebparam group from both offline drivers with a migration hint. Migrate CAPITOUL, the notebook and test fixtures to split namelists and document the transition. |
 | [`ad08378`](https://github.com/mkolennikova/TEB-MSU/commit/ad08378fd9f0641b4dbdd597e52513813149321b) | 2026-11-29 | mvarentsov | 3 | Align interval-labelled weather with the offline TEB nodes. Add windowed hourly ERA5 point forcing and an opt-in mode for the ERA5 writer. |
 | [`2455c33`](https://github.com/mkolennikova/TEB-MSU/commit/2455c33e8faf057403241b6f297b661cc0bf946f) | 2026-11-29 | mvarentsov | 2 | Share the Erbs shortwave split for point forcing, including the diffuse-only rule for low sun. |
-| Uncommitted | 2026-11-29 | mvarentsov | 5 | Run offline commands with notebook progress or quiet logging, read selected diagnostics, and update the sandbox for external case paths and the current driver. |
+| [`137fb77`](https://github.com/mkolennikova/TEB-MSU/commit/137fb776225a8a4df9ce7e6e08b873dcd92a67d8) | 2026-11-29 | mvarentsov | 5 | Run offline commands with notebook progress or quiet logging, read selected diagnostics, and update the sandbox for external case paths and the current driver. |
+| Uncommitted | 2026-12-17 | mvarentsov | N/A | Accept shared layer profiles for the roof, road and wall in both trees and per-cell profiles in dev. Preserve legacy inputs and document material diagnostics, checkpoint handling and regression tests. |

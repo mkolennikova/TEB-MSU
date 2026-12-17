@@ -17,6 +17,7 @@ Nothing in this module writes outside the run directory given by the caller.
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import math
@@ -253,6 +254,49 @@ def layer_thicknesses(text: str, prefix: str, nlayers: int) -> List[float]:
             raise SystemExit(f'ERROR: {prefix}(1,{k}) not found in the namelist')
         out.append(value)
     return out
+
+
+def upstream_materials(text: str) -> dict:
+    """Return one CAPITOUL column's depth, heat capacity and conductivity by layer."""
+    materials = {}
+    for surface, name in (('rf', 'ROOF'), ('rd', 'ROAD'), ('wl', 'WALL'), ('fl', 'FLOOR')):
+        n = _int_item(text, f'N{name}_LAYER', 0)
+        if n < 1:
+            raise ValueError(f'No positive layer count for upstream {name}')
+        values = [layer_thicknesses(text, f'{prefix}_{name}', n)
+                  for prefix in ('ZD', 'ZHC', 'ZTC')]
+        for layer, row in enumerate(zip(*values), start=1):
+            materials[surface, layer] = row
+    return materials
+
+
+def material_profile_overrides(materials: dict) -> dict[str, str]:
+    """Produce TEB-MSU common profiles from the three exterior material tables."""
+    profiles = {}
+    for surface in ('rf', 'rd', 'wl'):
+        values = [row for (name, _), row in materials.items() if name == surface]
+        for prop, column in (('hcap', 1), ('hcon', 2)):
+            profiles[f'urb_{prop}_{surface}(:)'] = ', '.join(repr(row[column]) for row in values)
+    return profiles
+
+
+def check_materials(path: Path, expected: dict) -> int:
+    """Check all values written by a single-column driver's layer setup."""
+    actual = {}
+    with path.open(encoding='utf-8', newline='') as stream:
+        for row in csv.DictReader(stream, delimiter=';'):
+            if (row['block'], row['cell']) != ('1', '1'):
+                raise ValueError(f'{path}: expected one cell in block 1')
+            key = row['surface'], int(row['layer'])
+            if key in actual:
+                raise ValueError(f'{path}: duplicate material layer {key}')
+            actual[key] = tuple(float(row[name]) for name in ('depth', 'hcap', 'hcon'))
+    if actual.keys() != expected.keys():
+        raise ValueError(f'{path}: material layers differ from upstream CAPITOUL')
+    for (surface, layer), values in expected.items():
+        if actual[surface, layer] != values:
+            raise ValueError(f'{path}: material {surface}/{layer} = {actual[surface, layer]}, expected {values}')
+    return 3 * len(actual)
 
 
 def first_forcing_value(forcing_dir: Path, name: str) -> float:

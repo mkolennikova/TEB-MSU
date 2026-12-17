@@ -111,10 +111,10 @@ def group_values(text: str, group: str) -> dict[str, str]:
     duplicates = []
     for line in lines[start + 1:end]:
         code = line.partition('!')[0]
-        m = re.match(r'\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*,?\s*$', code)
+        m = re.match(r'\s*([A-Za-z0-9_]+(?:\s*\([\d,:\s]+\))?)\s*=\s*(.*?)\s*,?\s*$', code)
         if not m:
             continue
-        key = m.group(1).lower()
+        key = re.sub(r'\s+', '', m.group(1)).lower()
         if key in values:
             duplicates.append(key)
         values[key] = m.group(2).strip()

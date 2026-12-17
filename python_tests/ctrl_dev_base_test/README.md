@@ -30,6 +30,15 @@ parameter file is checked after copying to each case. Precision/FPE flags are
 preserved and bounds checks are enabled; ignored Make recipe errors also count
 as failure.
 
+`--upstream-nml <CAPITOUL input.nml>` adds the `upstream_materials` case.
+Use the CAPITOUL namelist from the TEB revision pinned by
+[upstream_cons_test](../upstream_cons_test/README.md). The bench writes
+the upstream roof, road and wall profiles through the shared `(:)` syntax
+and checks all layer depths, heat capacities and conductivities in each
+tree's `materials.csv` against the upstream input. The output comparison
+uses the same tolerances as the other cases, which retain their original
+material inputs.
+
 Ordinary `src_ctrl` reads one column and writes a merged `TEB_output.csv`.
 `nvec>1`, CBS and block dumps are explicitly rejected. Use the compatible
 output settings in `&tebopts` with the three CSV switches set to `.TRUE.` and
@@ -96,6 +105,7 @@ comparison criteria and exclusions are preserved.
 | `wang_zd` | `teb_ctype_wind = 'WANG'`, `teb_ctype_zd_town='0.4H'` |
 | `no_bem` | `teb_ctype_bem='DEF'`, `teb_frac_gz=0.0` |
 | `shade` | `teb_lshade=.TRUE.` with BEM enabled |
+| `upstream_materials` (optional) | Identical roof, road and wall properties from the upstream CAPITOUL input |
 
 `garden`, `greenroof` and their combination use the historical `PROXY_OLD`
 scheme shared by both trees. Garden and greenroof are disabled in all other

@@ -6,11 +6,15 @@
 !!        Validate split/legacy scalar namelists without owning model defaults.
 !!        Reuse dev's strict literal/group syntax while retaining ctrl physics.
 !!        Validate named common selectors while accepting legacy key lengths.
+!!      12/2026 -- OpenAI Codex
+!!        Decode common layer profiles while retaining scalar inputs.
 !!      11/2026 -- OpenAI Codex
 !!        Require the town roughness option under its new namelist key.
 !!        Retire the monolithic parameter group.
 !-------------------------------------------------------------------------------
 MODULE TEB_CTRL_NAMELIST_INPUT
+USE MODD_TEB_n, ONLY: TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_KEYS, TEB_MATERIAL_LAYERS
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: CTRL_PREPARE_NAMELISTS
@@ -19,16 +23,19 @@ TYPE NML_ASSIGNMENT
   CHARACTER(LEN=:),ALLOCATABLE :: value
   INTEGER :: line=0
   INTEGER :: count=0
+  LOGICAL :: layers=.FALSE.
 END TYPE
 CONTAINS
-SUBROUTINE CTRL_PREPARE_NAMELISTS(path,opts_text,param_text,garden_z0_explicit)
+SUBROUTINE CTRL_PREPARE_NAMELISTS(path,opts_text,param_text,garden_z0_explicit,materials)
 CHARACTER(LEN=*),INTENT(IN)::path
 CHARACTER(LEN=:),ALLOCATABLE,INTENT(OUT)::opts_text,param_text
 LOGICAL,INTENT(OUT)::garden_z0_explicit
+TYPE(TEB_MATERIAL_PROFILES_t),INTENT(OUT)::materials
 TYPE(NML_ASSIGNMENT),ALLOCATABLE::o(:),a(:),native_opts(:)
 CHARACTER(LEN=:),ALLOCATABLE::text
 LOGICAL::found
 INTEGER::j,n,rc
+REAL::profile(TEB_MATERIAL_LAYERS)
 CALL read_text(path,text)
 CALL scan_group(text,'tebopts',o,found,path)
 CALL scan_group(text,'tebparams',a,found,path)
@@ -47,7 +54,31 @@ DO j=1,SIZE(o)
 END DO
 DO j=1,SIZE(a)
   CALL check_string(a(j),path)
-  IF(a(j)%name=='teb_fai') THEN
+  IF(a(j)%layers) THEN
+    CALL require_count(a(j),1,TEB_MATERIAL_LAYERS,path)
+    IF(VERIFY(a(j)%value,'0123456789.eEdD+-, ')/=0) &
+      CALL fail(path,a(j)%name,a(j)%line,'expected finite positive material values')
+    READ(a(j)%value,*,IOSTAT=rc) profile(1:a(j)%count)
+    IF(rc/=0) CALL fail(path,a(j)%name,a(j)%line,'expected numeric material values')
+    IF(a(j)%count==1) profile=profile(1)
+    IF(.NOT.ALL(IEEE_IS_FINITE(profile))) &
+      CALL fail(path,a(j)%name,a(j)%line,'expected finite positive material values')
+    IF(ANY(profile<=0.)) CALL fail(path,a(j)%name,a(j)%line,'expected finite positive material values')
+    SELECT CASE(a(j)%name)
+    CASE('urb_hcap_rf')
+      materials%hcap_rf=profile
+    CASE('urb_hcon_rf')
+      materials%hcon_rf=profile
+    CASE('urb_hcap_rd')
+      materials%hcap_rd=profile
+    CASE('urb_hcon_rd')
+      materials%hcon_rd=profile
+    CASE('urb_hcap_wl')
+      materials%hcap_wl=profile
+    CASE('urb_hcon_wl')
+      materials%hcon_wl=profile
+    END SELECT
+  ELSE IF(a(j)%name=='teb_fai') THEN
     CALL require_count(a(j),8,8,path)
   ELSE
     CALL require_count(a(j),1,1,path)
@@ -266,6 +297,21 @@ DO
       CALL fail(path,group,line,'teb_ctype_exch_roof is deprecated. Use teb_ctype_exch_rf in &tebopts.')
     CALL skip_space(text,p,line)
     IF(p>LEN(text)) CALL fail(path,entry%name,line,'missing equals sign')
+    entry%layers=.FALSE.
+    IF(text(p:p)=='(' .AND. group=='tebparams' .AND. ANY(entry%name==TEB_MATERIAL_KEYS)) THEN
+      p=p+1
+      CALL skip_space(text,p,line)
+      IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'expected material selector (:)')
+      IF(text(p:p)/=':') CALL fail(path,entry%name,entry%line,'expected material selector (:)')
+      p=p+1
+      CALL skip_space(text,p,line)
+      IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'expected material selector (:)')
+      IF(text(p:p)/=')') CALL fail(path,entry%name,entry%line,'src_ctrl accepts only the material selector (:)')
+      p=p+1
+      CALL skip_space(text,p,line)
+      IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'missing equals sign')
+      entry%layers=.TRUE.
+    END IF
     IF(text(p:p)/='=') CALL fail(path,entry%name,line,'expected =; indexed assignments are unsupported')
     DO j=1,SIZE(a)
       IF(a(j)%name==entry%name) CALL fail(path,entry%name,line,'duplicate parameter')
@@ -290,7 +336,7 @@ DO
       IF(LEN(probe)>0) THEN
         CALL skip_space(text,q,ql)
         IF(q<=LEN(text)) THEN
-          IF(text(q:q)=='=') EXIT
+          IF(text(q:q)=='=' .OR. text(q:q)=='(') EXIT
         END IF
       END IF
       value=get_value(text,p,line,path,entry%name)
@@ -322,6 +368,7 @@ CHARACTER(LEN=:),ALLOCATABLE::text
 INTEGER::j
 text='&'//group//ACHAR(10)
 DO j=1,SIZE(a)
+  IF(a(j)%layers) CYCLE
   text=text//TRIM(a(j)%name)//'='//a(j)%value//','//ACHAR(10)
 END DO
 text=text//'/'//ACHAR(10)
