@@ -42,7 +42,8 @@ CHARACTER(LEN=32),PARAMETER :: options(*)=[CHARACTER(LEN=32) :: &
   'teb_ctype_greenroof', 'teb_hroad_dir', 'teb_wall_opt', 'teb_ctype_exch_rd', 'teb_ctype_exch_rf', &
   'teb_ctype_exch_canyon', 'teb_ctype_z0_town', 'teb_ctype_zd_town', 'teb_ctype_z0_town_dyncorr', &
   'teb_ctype_zd_town_dyncorr', 'teb_ctype_z0_o_z0h_rd', 'teb_ctype_z0_o_z0h_rf', &
-  'teb_ctype_z0_o_z0h_town', 'teb_lwrite_output', 'teb_lwrite_emu', 'teb_lwrite_runoff', &
+  'teb_ctype_z0_o_z0h_town', 'teb_ctype_z0_o_z0h_gdn', 'teb_ctype_z0_o_z0h_grf', &
+  'teb_lwrite_output', 'teb_lwrite_emu', 'teb_lwrite_runoff', &
   'teb_lwrite_test_dump']
 CHARACTER(LEN=32),PARAMETER :: parameters(*)=[CHARACTER(LEN=32) :: &
   'urb_d_rf', 'urb_d_rd', 'urb_d_wl', 'urb_h_bld', 'urb_fr_bld', 'fr_garden', 'urb_h2w', 'teb_road_dir', &
@@ -63,7 +64,7 @@ CHARACTER(LEN=32),PARAMETER :: material_keys(*)=[CHARACTER(LEN=32) :: &
 CHARACTER(LEN=32),PARAMETER :: dev_only(*)=[CHARACTER(LEN=32) :: &
   'teb_cbs_hw_thresh', 'teb_cbs_hw_width', 'teb_ctype_z0_town_dyncorr', 'teb_ctype_zd_town_dyncorr', &
   'teb_nroad_layer', 'teb_nroof_layer', 'teb_nwall_layer', 'proxy_phu_gdn', 'proxy_phu_grf', 'urb_d_rd', &
-  'urb_d_rf', 'urb_d_wl', 'urb_z0_o_z0h_grf']
+  'urb_d_rf', 'urb_d_wl', 'urb_z0_o_z0h_grf', 'teb_ctype_z0_o_z0h_gdn', 'teb_ctype_z0_o_z0h_grf']
 CHARACTER(LEN=32),PARAMETER :: forcing_required(*)=[CHARACTER(LEN=32) :: &
   'forcing_path', 'teb_year', 'teb_month', 'teb_day', 'teb_hour', 'teb_min']
 
@@ -460,7 +461,8 @@ CASE('teb_ctype_garden','teb_ctype_greenroof')
   limit=9
 CASE('teb_ctype_z0_town','teb_ctype_zd_town', &
      'teb_ctype_z0_town_dyncorr','teb_ctype_zd_town_dyncorr', &
-     'teb_ctype_z0_o_z0h_rd','teb_ctype_z0_o_z0h_rf','teb_ctype_z0_o_z0h_town')
+     'teb_ctype_z0_o_z0h_rd','teb_ctype_z0_o_z0h_rf','teb_ctype_z0_o_z0h_town', &
+     'teb_ctype_z0_o_z0h_gdn','teb_ctype_z0_o_z0h_grf')
   limit=16
 CASE DEFAULT
   RETURN

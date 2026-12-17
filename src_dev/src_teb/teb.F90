@@ -6,7 +6,8 @@
     SUBROUTINE TEB  (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TIR, DMT, HIMPLICIT_WIND, PBEM_AC, PTSUN,                   &
                      PT_CANYON, PQ_CANYON, PU_CANYON, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN,  &
                      PZ_LOWCAN, PPEW_A_COEF, PPEW_B_COEF, PPEW_A_COEF_LOWCAN,           &
-                     PPEW_B_COEF_LOWCAN, PZ0_GARDEN_EXT, PZ0_GR_EXT, PPS, PPA, PEXNS, PEXNA, PTA, PQA, PRHOA,       &
+                     PPEW_B_COEF_LOWCAN, PZ0_GARDEN_EXT, PZ0_GR_EXT, PZ0_O_Z0H_GD, PZ0_O_Z0H_GR, &
+                     PPS, PPA, PEXNS, PEXNA, PTA, PQA, PRHOA,       &
                      PLW_RAD, PRR, PSR, PZREF, PUREF, PVMOD, PH_TRAFFIC, PLE_TRAFFIC,   &
                      PTSTEP, PDF_RF, PDN_RF, PDF_RD, PDN_RD, PQSAT_RF, PQSAT_RD,        &
                      PDELT_RF, PDELT_RD, PTS_GARDEN, PQS_GARDEN, PLEW_RF, PUW_GR, PLEW_RD, PLE_WL_A,&
@@ -205,6 +206,8 @@
 !!        inherited formulas.
 !!      11/2026 -- OpenAI Codex
 !!        Pass the step's town roughness and displacement height to urban drag.
+!!      12/2026 -- OpenAI Codex
+!!        Pass resolved vegetation ratios to urban drag.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -383,6 +386,7 @@ REAL, DIMENSION(:), INTENT(IN)    :: PLW_S_TO_R      ! LW contrib. sky        ->
 REAL, DIMENSION(:), INTENT(IN)    :: PLW_S_TO_NR     ! LW contrib. sky        -> road(snow)
 REAL, DIMENSION(:), INTENT(IN)    :: PZ0_GARDEN_EXT  ! garden roughness length (external model)
 REAL, DIMENSION(:), INTENT(IN)    :: PZ0_GR_EXT      ! greenroof roughness length (external model)
+REAL, INTENT(IN)                  :: PZ0_O_Z0H_GD, PZ0_O_Z0H_GR  ! resolved z0/z0h (-)
 !
 ! new arguments after BEM
 !
@@ -657,6 +661,7 @@ CALL URBAN_DRAG(icell, iblock, TOPTS, TSTATE, BSTATE, HIMPLICIT_WIND, PTSTEP, PT
                 PEXNS, PEXNA, PTA, PQA, PPS, PRHOA, PZREF, PUREF,      &
                 PVMOD, ZWS_RF_MAX, ZWS_RD_MAX, PPEW_A_COEF,            &
                 PPEW_B_COEF, PPEW_A_COEF_LOWCAN, PPEW_B_COEF_LOWCAN, PZ0_GARDEN_EXT, PZ0_GR_EXT, &   
+                PZ0_O_Z0H_GD, PZ0_O_Z0H_GR, &
                 PTSRAD_GR, PRUNOFF_GR,&
                 PQSAT_RF, ZQSAT_RD_OLD, PDELT_RF, PDELT_RD, PCD, PCDN, &
                 PAC_RF, PAC_RF_WAT, PAC_WL, PAC_RD, PAC_RD_WAT,        &

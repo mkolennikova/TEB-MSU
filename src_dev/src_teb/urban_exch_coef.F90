@@ -3,7 +3,7 @@
 !SFX_LIC version 1. See LICENSE, CeCILL-C_V1-en.txt and CeCILL-C_V1-fr.txt  
 !SFX_LIC for details. version 1.
 !     #########
-SUBROUTINE URBAN_EXCH_COEF(HZ0H, PZ0_O_Z0H, PTG, PQS, PEXNS, PEXNA, PTA, PQA,   &
+SUBROUTINE URBAN_EXCH_COEF(YZ0H, PTG, PQS, PEXNS, PEXNA, PTA, PQA,   &
                            PZREF, PUREF, PVMOD, PZ0,                            &
                            PRI, PCD, PCDN, PAC, PRA, PCH, ZZ0H, ilmo, HEXCH)
 !          #######################################################################
@@ -49,9 +49,12 @@ SUBROUTINE URBAN_EXCH_COEF(HZ0H, PZ0_O_Z0H, PTG, PQS, PEXNS, PEXNA, PTA, PQA,   
 !!      TEB-MSU development
 !!      11/2026 -- OpenAI Codex
 !!        Select the exchange algorithm independently of thermal roughness.
+!!      12/2026 -- OpenAI Codex
+!!        Compute heat roughness separately from the required exchange method.
 !
 !-------------------------------------------------------------------------------
 
+USE MODD_TEB_OPTION_n, ONLY : TEB_Z0H_RULE_t
 USE MODI_SURFACE_RI
 USE MODI_SURFACE_CD
 USE MODI_SURFACE_AERO_COND
@@ -67,9 +70,8 @@ USE MODI_FLXSURF3BX
 !
 IMPLICIT NONE
 !
-CHARACTER(LEN=6),   INTENT(IN)    :: HZ0H        ! thermal roughness formulation
-CHARACTER(LEN=6),   INTENT(IN), OPTIONAL :: HEXCH ! exchange algorithm
-REAL,               INTENT(IN)    :: PZ0_O_Z0H  ! z0/z0h ratio used in Mascart (1995)
+TYPE(TEB_Z0H_RULE_t), INTENT(IN)  :: YZ0H  ! thermal roughness rule
+CHARACTER(LEN=6), INTENT(IN)      :: HEXCH ! exchange algorithm
 REAL, DIMENSION(:), INTENT(IN)    :: PTG        ! surface temperature
 REAL, DIMENSION(:), INTENT(IN)    :: PQS        ! surface specific humidity
 REAL, DIMENSION(:), INTENT(IN)    :: PEXNS      ! surface exner function
@@ -99,12 +101,10 @@ REAL, DIMENSION(:), INTENT(OUT)   :: ilmo  ! 1/length of Monin-Obukov
 !
 !* local variables
 !
-!REAL, DIMENSION(SIZE(PZ0))         :: ZZ0H     ! roughness length for heat
 REAL,DIMENSION(SIZE(PTA)) :: CMU, CTU, FTEMP, FVAP
 REAL,DIMENSION(SIZE(PTA)) :: UE, FCOR, HBL, LZZ0, LZZ0T, FM, FH
-REAL,DIMENSION(SIZE(PTA)) :: ZUSTAR, ZTA, ZTG, ZVMOD, ZDIRCOSZW
+REAL,DIMENSION(SIZE(PTA)) :: ZTA, ZTG, ZVMOD, ZDIRCOSZW
 INTEGER :: N
-CHARACTER(LEN=6) :: CMETHOD
 REAL(KIND=JPRB) :: ZHOOK_HANDLE
 !-------------------------------------------------------------------------------
 !
@@ -113,31 +113,15 @@ IF (LHOOK) CALL DR_HOOK('URBAN_EXCH_COEF',0,ZHOOK_HANDLE)
 !*      1.     Thermal roughness
 !              -----------------
 !
-SELECT CASE (HZ0H)
-CASE ('MASC95')
-  ZZ0H = PZ0 / PZ0_O_Z0H
-  CMETHOD = 'MASC95'
-CASE ('BRUT82','KAND07')
-  CMETHOD = 'DELAGE'
-  ZVMOD(:) = WIND_THRESHOLD(PVMOD(:),PUREF(:))
-  ! Neutral first guess of u* for the roughness Reynolds number.
-  ZUSTAR(:) = 0.4 * ZVMOD(:) / LOG( PUREF/PZ0(:) )
-  IF (HZ0H=='KAND07') THEN
-    ZZ0H(:)= PZ0(:) * 7.4 * EXP( - 1.29 *( PZ0(:)*ZUSTAR(:)/1.461e-5)**0.25)
-  ELSE
-    ZZ0H(:)= PZ0(:) * 7.4 * EXP( - 2.46 *( PZ0(:)*ZUSTAR(:)/1.461e-5)**0.25)
-  END IF
-CASE DEFAULT
-  ERROR STOP 'URBAN_EXCH_COEF: expected MASC95, BRUT82 or KAND07 for HZ0H'
-END SELECT
+! Use the same thresholded wind for a Reynolds-number rule and DELAGE.
+ZVMOD = PVMOD
+IF (YZ0H%CFORM /= 'RATIO' .OR. HEXCH == 'DELAGE') ZVMOD = WIND_THRESHOLD(PVMOD,PUREF)
+CALL COMPUTE_Z0H(YZ0H, PZ0, PUREF, ZVMOD, ZZ0H)
 !
 !*      2.     Exchange coefficients at the specified roughness
 !              ------------------------------------------------
 !
-IF (PRESENT(HEXCH)) THEN
-  IF (HEXCH /= '') CMETHOD = HEXCH
-END IF
-SELECT CASE (CMETHOD)
+SELECT CASE (HEXCH)
 CASE ('MASC95')
   ZDIRCOSZW=1.           ! no orography slope effect taken into account in TEB
   CALL SURFACE_RI(PTG, PQS, PEXNS, PEXNA, PTA, PQA,   &
@@ -147,7 +131,6 @@ CASE ('MASC95')
 CASE ('DELAGE')
   FCOR(:)=1.0372462E-04
   N=SIZE(PTA)
-  IF (HZ0H=='MASC95') ZVMOD(:) = WIND_THRESHOLD(PVMOD(:),PUREF(:))
   ZTA = PTA/PEXNA
   ZTG = PTG/PEXNS
   CALL FLXSURF3BX( CMU, CTU, PRI, FTEMP, FVAP, ILMO,  &
@@ -165,5 +148,29 @@ CASE DEFAULT
 END SELECT
 IF (LHOOK) CALL DR_HOOK('URBAN_EXCH_COEF',1,ZHOOK_HANDLE)
 
+
+CONTAINS
+
+SUBROUTINE COMPUTE_Z0H(YRULE, PZ0M, PHEIGHT, PWIND, PZ0H)
+TYPE(TEB_Z0H_RULE_t), INTENT(IN) :: YRULE
+REAL, DIMENSION(:), INTENT(IN) :: PZ0M, PHEIGHT, PWIND
+REAL, DIMENSION(:), INTENT(OUT) :: PZ0H
+REAL, DIMENSION(SIZE(PZ0M)) :: ZUSTAR
+
+SELECT CASE (YRULE%CFORM)
+CASE ('RATIO')
+  PZ0H = PZ0M / YRULE%XRATIO
+CASE ('BRUT82','KANDA07')
+  ! Neutral first guess of u* for the roughness Reynolds number.
+  ZUSTAR(:) = 0.4 * PWIND(:) / LOG( PHEIGHT/PZ0M(:) )
+  IF (YRULE%CFORM=='KANDA07') THEN
+    PZ0H(:) = PZ0M(:) * 7.4 * EXP( - 1.29 *( PZ0M(:)*ZUSTAR(:)/1.461e-5)**0.25)
+  ELSE
+    PZ0H(:) = PZ0M(:) * 7.4 * EXP( - 2.46 *( PZ0M(:)*ZUSTAR(:)/1.461e-5)**0.25)
+  END IF
+CASE DEFAULT
+  ERROR STOP 'COMPUTE_Z0H: expected RATIO, BRUT82 or KANDA07'
+END SELECT
+END SUBROUTINE COMPUTE_Z0H
 
 END SUBROUTINE URBAN_EXCH_COEF

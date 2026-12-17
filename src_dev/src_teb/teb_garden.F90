@@ -59,6 +59,8 @@
 !!        configurable controls and inactive-surface radiation guards.
 !!      11/2026 -- OpenAI Codex
 !!        Assemble pedestrian radiation from the active road and roof tiles.
+!!      12/2026 -- OpenAI Codex
+!!        Resolve the vegetation ratios once per column for drag and fluxes.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -371,6 +373,7 @@ LOGICAL, DIMENSION(SIZE(FORC%XTA)) :: GSHADE   ! describes if one encounters the
 INTEGER :: JJ
 INTEGER :: IGARDEN_SIZE  ! zero-length radiative inputs when the garden is disabled
 
+REAL :: ZZ0_O_Z0H_GD, ZZ0_O_Z0H_GR
 REAL(KIND=JPRB) :: ZHOOK_HANDLE
 !-------------------------------------------------------------------------------
 !
@@ -381,6 +384,12 @@ REAL(KIND=JPRB) :: ZHOOK_HANDLE
 !              --------------------------
 !
 IF (LHOOK) CALL DR_HOOK('TEB_GARDEN',0,ZHOOK_HANDLE)
+!
+! Both the neutral and full exchange paths use the ratio for this column.
+ZZ0_O_Z0H_GD = TOPTS%TZ0H_GARDEN%XRATIO
+ZZ0_O_Z0H_GR = TOPTS%TZ0H_GREENROOF%XRATIO
+IF (TOPTS%TZ0H_GARDEN%CFORM == 'EXTERNAL') ZZ0_O_Z0H_GD = EXT%XZ0_O_Z0H_GD(icell)
+IF (TOPTS%TZ0H_GREENROOF%CFORM == 'EXTERNAL') ZZ0_O_Z0H_GR = EXT%XZ0_O_Z0H_GR(icell)
 !
 ZDIR_SW(:) = 0.
 ZSCA_SW(:) = 0.
@@ -685,7 +694,8 @@ CALL TEB_GARDEN2
 CALL TEB  (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TIR, DMT, HIMPLICIT_WIND, PBEM_AC,     &
            FORC%XTSUN, TSTATE%XT_CANYON(icell:icell), TSTATE%XQ_CANYON(icell:icell), DMT%XWIND_CANYON(1:1), TSTATE%XT_CANYON(icell:icell), TSTATE%XQ_CANYON(icell:icell), DMT%XWIND_CANYON(1:1),       &
            TPARAMS%XBLD_HEIGHT(icell:icell)/2, PPEW_A_COEF, PPEW_B_COEF, PPEW_A_COEF_LOWCAN,              &
-           PPEW_B_COEF_LOWCAN, EXT%XZ0_GD, EXT%XZ0_GR, FORC%XPS, FORC%XPA, FORC%XEXNS, FORC%XEXNA, FORC%XTA, FORC%XQA, FORC%XRHOA, FORC%XLW, &
+           PPEW_B_COEF_LOWCAN, EXT%XZ0_GD, EXT%XZ0_GR, ZZ0_O_Z0H_GD, ZZ0_O_Z0H_GR, &
+           FORC%XPS, FORC%XPA, FORC%XEXNS, FORC%XEXNA, FORC%XTA, FORC%XQA, FORC%XRHOA, FORC%XLW, &
            FORC%XRAIN, FORC%XSNOW, FORC%XZREF, FORC%XUREF, FORC%XVMOD, PH_TRAFFIC, TPARAMS%XLE_TRAFFIC(icell:icell), PTSTEP,       &
            ZDF_RF, DMT%XPDN_RF(1:1), ZDF_RD, DMT%XPDN_RD(1:1), ZQSAT_RF, ZQSAT_RD, ZDELT_RF,         &
            ZDELT_RD, ZTSRAD_GD, ZQV_GD, PLEW_RF, ZUW_GR, PLEW_RD, PLE_WL_A,              &
@@ -987,7 +997,7 @@ IF (TOPTS%LGARDEN) THEN
 !* z0/z0h ratio of the garden: the scalar (thermal) coefficient of the diagnostic
 !* balance is built from it (single value of TOPTS, the same one that URBAN_DRAG
 !* exports and that the emulator of the offline driver uses)
-                    TOPTS%XZ0_O_Z0H_GD,                                                          &
+                    ZZ0_O_Z0H_GD,                                                          &
 !* the split (tau vs 1 - tau) is applied only to the internal diagnostic proxy:
 !* 'PROXY_OLD' has a single flux which is reported in both branches
                     FORC%XUREF, FORC%XVMOD, FORC%XTA, FORC%XQA,                                                     &
@@ -1100,7 +1110,7 @@ IF (TOPTS%LGREENROOF) THEN
 !* z0/z0h ratio of the greenroof: the scalar (thermal) coefficient of the
 !* diagnostic balance is built from it (single value of TOPTS, the same one
 !* that URBAN_DRAG exports and that the emulator of the driver uses)
-                   TOPTS%XZ0_O_Z0H_GR,                                      &
+                   ZZ0_O_Z0H_GR,                                      &
                    ZRN_GR, ZH_GR, ZLE_GR,               &
                    ZGFLUX_GR, ZSFCO2_GR, ZEVAP_GR, ZUW_GR,                             &
                    DMT%XPAC_GREENROOF(1:1), ZQSAT_GR, ZTSRAD_GR, ZHU_AGG_GR,                &

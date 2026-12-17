@@ -7,7 +7,7 @@ The roughness length of the garden is a namelist item of ALL the garden versions
 aerodynamic conductance of the garden
 
     Ca = k**2/(ln(zref/z0)*ln(zref/z0h)) * max(V, VMIN)   ['PROXY_NEW', balance]
-                                                            (z0h = z0/urb_z0_o_z0h_gdn)
+                                                            (z0h = z0/teb_ctype_z0_o_z0h_gdn)
     friction only                                 ['PROXY_OLD' and 'EXT']
 
 with ``zref = H/2`` the canyon reference height of TEB (``call_driver``:
@@ -25,12 +25,12 @@ and checks that
   Z4  with ``PROXY_NEW`` the model conductance follows the analytic law of the
       garden: since the thermal roughness was introduced the conductance is the
       SCALAR one, ``PAC_GARDEN = k**2/(ln(zref/z0)*ln(zref/z0h)) * max(V, VMIN)``
-      with ``z0h = z0/urb_z0_o_z0h_gdn`` (namelist item, default 4.0), so
+      with ``z0h = z0/teb_ctype_z0_o_z0h_gdn`` (namelist item, default 4.0), so
       ``PAC_GARDEN(z0=0.8)/PAC_GARDEN(z0=0.1) = 2.7923`` for ``zref = 10 m``
       (instead of the ``3.3244`` of the formulation without thermal roughness);
       the ratio is exact at every time step (the canyon wind does not depend on
       the garden z0) and the canyon reference height is recovered from it by
-      bisection. Set ``urb_z0_o_z0h_gdn = 1`` in the base namelist to check the
+      bisection. Set ``teb_ctype_z0_o_z0h_gdn = 1`` in the base namelist to check the
       formulation without thermal roughness (``PCH = PCD``),
   Z3  with 'EXT' the garden conductance that TEB uses in the canyon budget (and
       that is exported in the ``PAC_GARDEN`` column) is NOT produced by the
@@ -382,8 +382,11 @@ def main(argv=None) -> int:
         return 0
 
     # The sensitivity runs retain the garden ratio from their base namelist.
-    parameters = read_model_namelist(base)['tebparams']
-    z0h_ratio = float(parameters.get('urb_z0_o_z0h_gdn', 4.0))
+    options = read_model_namelist(base)['tebopts']
+    ratio = options.get('teb_ctype_z0_o_z0h_gdn', 4.0)
+    if ratio == 'EXTERNAL':
+        raise ValueError('Garden proxy comparisons require a constant teb_ctype_z0_o_z0h_gdn')
+    z0h_ratio = float(str(ratio).replace('D', 'E').replace('d', 'e'))
 
     out_root.mkdir(parents=True, exist_ok=True)
     (out_root / 'namelists').mkdir(exist_ok=True)
@@ -745,7 +748,7 @@ def main(argv=None) -> int:
               ' on the town in EXT mode |')
     md.append('| Z4 | `PROXY_NEW`: the model conductance must follow'
               ' `Ca_h = k**2/(ln(zref/z0)*ln(zref/z0h)) * max(V, 0.5 m/s)` with'
-              ' `z0h = z0/urb_z0_o_z0h_gdn`; `zref = H/2` (the canyon'
+              ' `z0h = z0/teb_ctype_z0_o_z0h_gdn`; `zref = H/2` (the canyon'
               ' reference height of TEB) is recovered from the measured ratio |')
     md.append('')
     if len(checks_df):

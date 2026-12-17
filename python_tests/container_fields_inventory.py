@@ -78,11 +78,12 @@ TYPES = [
 CATEGORY = {
     'TEB_OPTIONS_t': {
         'param': {
-            'LCANOPY', 'LGARDEN', 'CROAD_DIR', 'CWALL_OPT', 'CBLD_ATYPE', 'CZ0H',
+            'LCANOPY', 'LGARDEN', 'CROAD_DIR', 'CWALL_OPT', 'CBLD_ATYPE',
             'CEXCH_ROAD', 'CEXCH_ROOF', 'CEXCH_CANYON', 'CTYPE_Z0_TOWN_DYNCORR',
-            'CTYPE_ZD_TOWN_DYNCORR', 'TZ0H',
+            'CTYPE_ZD_TOWN_DYNCORR', 'TZ0H_ROAD', 'TZ0H_ROOF', 'TZ0H_TOWN',
+            'TZ0H_GARDEN', 'TZ0H_GREENROOF',
             'CCH_BEM', 'CBEM', 'CTREE', 'LGREENROOF', 'LHYDRO', 'LSOLAR_PANEL',
-            'CTYPE_GARDEN', 'XZ0_O_Z0H_GD', 'CTYPE_GREENROOF', 'XZ0_O_Z0H_GR',
+            'CTYPE_GARDEN', 'CTYPE_GREENROOF',
             'LCBS_SCHEME', 'XTAU_HW_THRESH', 'XTAU_HW_WIDTH',
             'NROOF_LAYER', 'NROAD_LAYER', 'NWALL_LAYER',
             'CTYPE_WIND', 'NUTC_HOUR', 'LGREENROOF_EXT',
@@ -168,10 +169,10 @@ CATEGORY = {
     'TEB_EXT_SURF_t': {
         'work': {
             # external greenroof (host -> TEB)
-            'XZ0_GR', 'XALB_GR', 'XEMIS_GR', 'XTSRAD_GR', 'XQV_GR',
+            'XZ0_GR', 'XZ0_O_Z0H_GR', 'XALB_GR', 'XEMIS_GR', 'XTSRAD_GR', 'XQV_GR',
             'XH_GR', 'XLE_GR', 'XEVAP_GR', 'XRUNOFF_GR',
             # external garden (host -> TEB)
-            'XZ0_GD', 'XALB_GD', 'XEMIS_GD', 'XTSRAD_GD', 'XQV_GD',
+            'XZ0_GD', 'XZ0_O_Z0H_GD', 'XALB_GD', 'XEMIS_GD', 'XTSRAD_GD', 'XQV_GD',
             'XH_GD', 'XLE_GD', 'XEVAP_GD', 'XRUNOFF_GD',
         },
     },

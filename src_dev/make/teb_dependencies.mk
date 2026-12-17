@@ -185,7 +185,7 @@ $(OBJDIR)/modd_teb_irrign.o: src_struct/modd_teb_irrign.F90 \
     $(OBJDIR)/hook.o
 
 $(OBJDIR)/modd_teb_optionn.o: src_struct/modd_teb_optionn.F90 \
-    $(OBJDIR)/modd_proxi_svat_par.o \
+    $(OBJDIR)/modd_surf_par.o \
     $(OBJDIR)/hook.o \
     $(OBJDIR)/modd_type_date_surf.o
 
@@ -493,7 +493,8 @@ $(OBJDIR)/modi_urban_drag.o: src_teb/modi_urban_drag.f90 \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_tebn.o
 
-$(OBJDIR)/modi_urban_exch_coef.o: src_teb/modi_urban_exch_coef.f90
+$(OBJDIR)/modi_urban_exch_coef.o: src_teb/modi_urban_exch_coef.f90 \
+    $(OBJDIR)/modd_teb_optionn.o
 
 $(OBJDIR)/modi_urban_fluxes.o: src_teb/modi_urban_fluxes.f90 \
     $(OBJDIR)/modd_bem_paramsn.o \
@@ -698,6 +699,7 @@ $(OBJDIR)/urban_drag.o: src_teb/urban_drag.F90 \
     $(OBJDIR)/modi_wind_threshold.o
 
 $(OBJDIR)/urban_exch_coef.o: src_teb/urban_exch_coef.F90 \
+    $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/hook.o \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/modi_flxsurf3bx.o \

@@ -16,9 +16,7 @@ Related documents:
 * `../TEB_MSU_change_history.md` — concise change history with a link to
   the protocol archive.
 
-> Code state: `main`, commit `0287dfa` and the `src_dev` working tree;
-> the external greenroof mode and its coefficient carried between steps
-> are described in §9.1.
+> This document describes the garden and greenroof models in `src_dev`. See §9.1 for external greenroofs.
 
 **Abstract.** The legacy garden proxy uses a fixed Bowen ratio and has no
 nighttime longwave cooling, condensation or coupling to canyon air
@@ -47,39 +45,39 @@ humidity (`PAC_GARDEN` is nonzero), unlike the legacy proxy.
 | `'EXT'` | External garden model (TEB receives external fluxes); exchange coefficients use the full `URBAN_EXCH_COEF` (with stability and thermal roughness) |
 | `'EXT_NEU'` | External garden model whose diagnostic exchange coefficients use the internal scheme's **neutral** formulation (no stratification; the same thermal roughness `z0h` and minimum wind speed) |
 
-The garden type is stored in `TOP%CTYPE_GARDEN`
-(`src/src_struct/modd_teb_optionn.F90`); an invalid value stops execution
-(`STOP 1`).
+The selected garden model is stored in `TOPTS%CTYPE_GARDEN`.
+The offline reader rejects unknown names before the calculation starts.
 
 **Surface parameters** (namelist keys and defaults):
 
 | Key | Meaning | Default |
 | --- | --- | --- |
-| `urb_z0_gdn` | Garden momentum roughness, m | `0.1` (`XZ0_GD` from `src/src_proxi_SVAT/modd_proxi_svat_par.F90`) |
-| `urb_z0_o_z0h_gdn` | Ratio `z0/z0h` (`z0h = z0/R`, `R ≥ 1`) | `4.0` (`XZ0_O_Z0H_GD` from `src/src_proxi_SVAT/modd_proxi_svat_par.F90`) |
+| `urb_z0_gdn` | Garden momentum roughness, m | `0.1` (`XZ0_GD` from `src_dev/src_proxi_SVAT/modd_proxi_svat_par.F90`) |
+| `teb_ctype_z0_o_z0h_gdn` | Fixed ratio `R = z0/z0h` or `'EXTERNAL'` for an enabled external garden | `4` |
 | `urb_alb_gdn` | Garden albedo | `0.15` |
 | `urb_emis_gdn` | Garden emissivity | `0.98` |
 | `proxy_phu_gdn` | Garden surface relative humidity `PHU` (in **both** schemes: `'PROXY_NEW'` defines `LE = ρ·Lv·Ca·(PHU·qs(Ts) − qa)`; `'PROXY_OLD'` defines `PHU_AGG_GARDEN`) | `0.7` (default in the `proxy_phu_gdn` declaration; the base model used `0.8`) |
 
-All **five** keys are checked in the driver (roughness `<= 0` or
-`>= XUNDEF`, ratio `z0/z0h < 1` or `>= XUNDEF`, albedo outside
-`[0, 1)`, emissivity outside `(0, 1]` → `STOP 1`), written to the model
-log and passed to all consumers: the internal proxy
-(`PZ0_GD`/`PALB_GD`/`PEMIS_GD` for `GARDEN`, `GARDEN_CBS`),
-external models (the `ZZ0_GARDEN_EXT`/`PALB_GD_EXT`/`PEMIS_GD_EXT`
-family) and the canyon radiation budget (`URBAN_SOLAR_ABS` with
-`ZALB_GD`, `URBAN_LW_COEF` with `ZEMIS_GD`). Thus TEB and the internal
-proxies cannot use inconsistent parameters by construction.
+The [namelist reference](../TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes)
+specifies input ranges and examples. The garden and greenroof use independent
+rules. Each can supply a fixed ratio for all cells. With `'EXTERNAL'`, the
+host supplies dimensionless ratios for each active column and substep.
+The offline emulator takes these data from `urb_z0_o_z0h_gdn` or
+`urb_z0_o_z0h_grf` in `&tebparams`. The resolved ratio satisfies
+`1 <= R < XUNDEF`. Heat and moisture use `z0h = z0/R`. Momentum retains
+`z0`. The fixed Bowen proxy ignores `R` in its energy balance.
 
 **Files:**
 
 | File | Contents |
 | --- | --- |
-| `src/src_proxi_SVAT/garden.F90` | `MODE_GARDEN_BALANCE` module (scheme parameters and the single solver) and three garden subroutines (§3) |
-| `src/src_proxi_SVAT/modi_garden.F90` | Interfaces for `GARDEN`, `GARDEN_PCD`, `GARDEN_CBS` |
-| `src/src_proxi_SVAT/modd_proxi_svat_par.F90` | Defaults: roughness `XZ0_GD` and ratio `XZ0_O_Z0H_GD` |
-| `src/src_teb/teb_garden.F90` (+ `modi`) | Mode selection, τ calculation and `GARDEN_CBS` call; does not recompute exchange coefficients, which are returned by the proxy |
-| `src/src_teb/urban_drag.F90` | Garden exchange coefficients for canyon and atmospheric air (including `'EXT_NEU'`) |
+| `src_dev/src_proxi_SVAT/garden.F90` | `MODE_GARDEN_BALANCE` module (scheme parameters and the single solver) and three garden subroutines (§3) |
+| `src_dev/src_proxi_SVAT/modi_garden.F90` | Interfaces for `GARDEN`, `GARDEN_PCD`, `GARDEN_CBS` |
+| `src_dev/src_proxi_SVAT/modd_proxi_svat_par.F90` | Default garden momentum roughness `XZ0_GD` and proxy humidity |
+| `src_dev/src_struct/modd_teb_optionn.F90` | Thermal roughness rules and vegetation default `CTEB_Z0H_VEG_DEFAULT` |
+| `src_dev/src_struct/modd_teb_ext_surfn.F90` | Ratios from the external model for the current step |
+| `src_dev/src_teb/teb_garden.F90` (+ `modi`) | Mode selection, τ calculation and `GARDEN_CBS` call; does not recompute exchange coefficients, which are returned by the proxy |
+| `src_dev/src_teb/urban_drag.F90` | Garden exchange coefficients for canyon and atmospheric air (including `'EXT_NEU'`) |
 | `src_dev/src_offline/teb_offline_surfaces.F90` | External-surface emulators for individual cells (§9) |
 | `src_dev/src_api/teb_log.F90` | Model CSV columns |
 | `src_dev/src_offline/teb_offline_output.F90` | Emulator and interval-runoff CSV output |
@@ -141,9 +139,9 @@ PAC  = Ca_h                                             ! conductance for TEB
 
 where `κ` is the von Kármán constant (`XKARMAN`), `PZ` the reference
 height, `PZ0` the momentum roughness (`urb_z0_gdn`),
-`PZ0H = PZ0/PZ0_O_Z0H` the thermal roughness, `PZ0_O_Z0H` the namelist
-key `urb_z0_o_z0h_gdn` (default `4.0`), and `PV` the wind-speed
-magnitude at the reference height.
+`PZ0H = PZ0/PZ0_O_Z0H` the thermal roughness, `PZ0_O_Z0H` the resolved
+ratio `R` (default `4`), and `PV` the wind-speed magnitude at the reference
+height.
 
 **Reason for this form.** `PCH = PCD·ZFH` is the neutral limit of
 `SURFACE_AERO_COND`, the same formulation used for the TEB road, roof and
@@ -164,7 +162,7 @@ expression and rounding), reproducing the formulation without thermal
 roughness bit for bit.
 
 **Single source of the formulation.** Neutral expressions are grouped in
-`MODE_GARDEN_BALANCE` (`src/src_proxi_SVAT/garden.F90`) as four
+`MODE_GARDEN_BALANCE` (`src_dev/src_proxi_SVAT/garden.F90`) as four
 `ELEMENTAL` functions:
 
 | Function | Formula |
@@ -192,15 +190,11 @@ These quantities are computed and returned by the garden models themselves:
 In external mode, the proxy is not called, so the arrays retain the
 `URBAN_DRAG` values.
 
-Thus the minimum wind speed is never duplicated, and the exported
-coefficients and internal scheme describe **the same** object. For
-`'EXT_NEU'`, this means `PCD = PCDN > PCH = PCDN·ZFH` (momentum and
-heat are separate), `ZZ0H_GARDEN_*` equals the thermal roughness used,
-and `PRI_GARDEN_*` remains undefined at `XUNDEF` (no stratification).
-In `'EXT'`, coefficients use the full `URBAN_EXCH_COEF` (with stability
-and the same `z0h = z0/urb_z0_o_z0h_gdn`), making the exchange coefficient
-16–35 % lower than the neutral value; this is the distinction between
-`'EXT_NEU'` and `'EXT'`.
+In `'EXT_NEU'`, the neutral coefficients obey
+`PCD = PCDN >= PCH = PCDN·ZFH`. Equality holds at `R = 1`.
+`ZZ0H_GARDEN_*` records the thermal length and `PRI_GARDEN_*` stays
+at `XUNDEF`. In `'EXT'`, `URBAN_EXCH_COEF` applies `'MASC95'` with
+the same `z0h = z0/R` and a Richardson-number correction.
 
 **Why a minimum wind speed is needed.** Without it, calm conditions give
 `Ca_h = 0`, completely decoupling the surface from the air; its
@@ -348,7 +342,7 @@ so radiation terms need no averaging.
 
 ## 3. Code structure
 
-`src/src_proxi_SVAT/garden.F90` contains the `MODE_GARDEN_BALANCE`
+`src_dev/src_proxi_SVAT/garden.F90` contains the `MODE_GARDEN_BALANCE`
 module and **three** garden subroutines.
 
 | Subroutine | Purpose | Conductance | Stress / branches | Caller |
@@ -427,7 +421,7 @@ is not described by the proxy model.
 | `PAC_GARDEN` | Scalar (heat and moisture) garden↔canyon-air conductance; the humidity node uses `PAC_GARDEN·PHU_GARDEN` |
 | `PCD_GARDEN_CAN`, `PCH_GARDEN_CAN` | Dimensionless garden↔canyon-air coefficients: `PCD` (momentum, stress only) and `PCH` (heat and moisture, using `z0h`); `0` for a disabled garden and the legacy proxy |
 | `PCD_GARDEN_ATM`, `PCH_GARDEN_ATM` | Corresponding coefficients for forcing-level air (populated only in external modes, §9) |
-| `ZZ0H_GARDEN_CAN`, `ZZ0H_GARDEN_ATM` | Thermal roughness `z0h` used in `'EXT_NEU'`; `XUNDEF` for the internal garden (thermal roughness is reflected in `PCH_GARDEN_CAN`) |
+| `ZZ0H_GARDEN_CAN`, `ZZ0H_GARDEN_ATM` | Thermal roughness in `'EXT'` and `'EXT_NEU'` (m). The internal proxy leaves these fields at `XUNDEF` and uses the ratio in `PCH_GARDEN_CAN` for `'PROXY_NEW'`. |
 | `H_GARDEN_CAN`, `H_GARDEN_ATM`, `LE_GARDEN_CAN`, `LE_GARDEN_ATM` | Branches from §2.3 (`XUNDEF` when the scheme is off) |
 | `EMU_*` (13 columns) | External-model emulator diagnostics (§9): `EMU_TAU`, `EMU_CD_EFF`, `EMU_CH_EFF`, `EMU_CH_NAIVE`, `EMU_V`, `EMU_T`, `EMU_Q`, `EMU_CA_CAN`, `EMU_CA_EFF`, `EMU_TS`, `EMU_H`, `EMU_LE`, `EMU_EVAP` |
 
@@ -451,7 +445,7 @@ PGFLUX  = 0      ! no ground exchange
 | `PEMIS` (emissivity) | `urb_emis_gdn` = `0.98` | Namelist → `PEMIS_GD` |
 | `PHU` (surface relative humidity) | `0.7` (default in the variable declaration; `0.8` in the base version) | Namelist `proxy_phu_gdn` → `PHU_GD` |
 | `z0` (momentum roughness) | `urb_z0_gdn` = `0.1` m | Namelist → `PZ0_GD` |
-| `z0h` (thermal, scalar roughness) | `urb_z0_gdn/urb_z0_o_z0h_gdn` = `0.025` m | Namelist → `PZ0_O_Z0H_GD` |
+| `z0h` (thermal, scalar roughness) | `urb_z0_gdn/R` = `0.025` m | Resolved garden ratio `PZ0_O_Z0H_GD` |
 | `Vmin` (minimum wind speed) | `0.5` m/s (`XVMIN_GD`) | `MODE_GARDEN_BALANCE` constant |
 | `G` (ground heat flux) | `0` | Not modeled |
 
@@ -531,7 +525,7 @@ conditions, so closure is achieved to Newton-convergence precision.
 ## 8. Integration into TEB
 
 * **`PAC_GARDEN` is nonzero.** In
-  `src/src_teb/avg_urban_fluxes.F90`, the canyon temperature node
+  `src_dev/src_teb/avg_urban_fluxes.F90`, the canyon temperature node
   receives `PTSRAD_GD·PAC_GD·ZGD`, and the humidity node receives
   `PQSAT_GD·PAC_GD·PHU_AGG_GD·ZGD`. The garden thus enters implicit
   canyon-air coupling with the same conductance `PAC_GD` (humidity
@@ -561,7 +555,7 @@ exchange coefficients computed by `URBAN_DRAG`:
 
 | Mode | Coefficient formulation | Use |
 | --- | --- | --- |
-| `'EXT'` | Full `URBAN_EXCH_COEF` (with `SURFACE_RI` stability and `z0h = z0/urb_z0_o_z0h_gdn`) | External-model coupling; coefficients 16–35 % below neutral values |
+| `'EXT'` | `URBAN_EXCH_COEF` with `'MASC95'`, `SURFACE_RI` and `z0h = z0/R` | External host fluxes and stability-dependent exchange diagnostics |
 | `'EXT_NEU'` | Internal-garden neutral formulation (`GARDEN_PCD_NEUTRAL`/`GARDEN_CA_NEUTRAL` for momentum, `GARDEN_PCH_NEUTRAL`/`GARDEN_CAH_NEUTRAL` for heat and moisture) | Recommended coupling mode: exported coefficients match those used by the diagnostic balance |
 
 **Proxy models are not called in external mode** (for either garden or
@@ -673,13 +667,15 @@ Therefore:
   `CH_eff = PCH`, so `CH_eff·max(V*,Vmin) ≡ Ca` exactly (the garden's
   `CH_eff` incorporates `τ(1−τ)(Cd_C−Cd_A)(V_A−V_C)`).
 
-Greenroof modes (key `teb_ctype_greenroof`) mirror garden modes:
+The greenroof mode (`teb_ctype_greenroof`) and its thermal roughness
+rule (`teb_ctype_z0_o_z0h_grf`) are independent of the garden.
+The greenroof exchanges only with the forcing level.
 
 | Mode | Coefficient formulation | Driver emulator |
 | --- | --- | --- |
 | `'PROXY_NEW'` | Internal diagnostic balance (neutral coefficients) | — |
 | `'PROXY_OLD'` | Legacy Bowen proxy, 1:1 | — |
-| `'EXT'` | Full `URBAN_EXCH_COEF` (stability, `z0h = z0/urb_z0_o_z0h_grf`, `HZ0H = 'MASC95'`) | Uses **its own** neutral coefficients, so `EMU_GR_*` differs from `*_GREENROOF_ATM`: the difference measures the effect of stability (`3.1e-3` in `PCD` in the bench) |
+| `'EXT'` | `URBAN_EXCH_COEF` with `'MASC95'`, stability and `z0h = z0/R` | The emulator uses neutral coefficients with the same greenroof ratio. |
 | `'EXT_NEU'` | Internal-greenroof neutral formulation | Matches exported coefficients exactly (`EMU_GR_CD = PCD_GREENROOF_ATM`, etc.) |
 
 **The greenroof proxy is not called in external modes.** For
@@ -801,7 +797,7 @@ Reproduction (repository scripts in `python_tests/`):
 * `garden_z0_sensitivity.py` — sensitivity to `urb_z0_gdn`, with an
   analytical check of the conductance log law;
 * `garden_z0h_sensitivity.py` — sensitivity to thermal roughness
-  (`urb_z0_o_z0h_gdn` = 1…8, τ on/off, three LCZs): analytical
+  (`teb_ctype_z0_o_z0h_gdn` = 1…8, τ on/off, three LCZs): analytical
   `PCD`/`PCH` coefficients, §2.3 identities, `R = 1` reduction
   and effect tables;
 * `garden_surface_par_sensitivity.py` — sensitivity to
@@ -822,16 +818,16 @@ tables, emulator comparison with the internal scheme) are in the
 
 Code:
 
-* `src/src_proxi_SVAT/garden.F90` — `MODE_GARDEN_BALANCE`,
+* `src_dev/src_proxi_SVAT/garden.F90` — `MODE_GARDEN_BALANCE`,
   `GARDEN_CBS`, `GARDEN`, `GARDEN_PCD`;
-* `src/src_proxi_SVAT/modi_garden.F90`,
-  `src/src_proxi_SVAT/modd_proxi_svat_par.F90` — interfaces and defaults;
-* `src/src_teb/teb_garden.F90` — mode selection, `CBS_TAU`,
+* `src_dev/src_proxi_SVAT/modi_garden.F90`,
+  `src_dev/src_proxi_SVAT/modd_proxi_svat_par.F90` — interfaces and defaults;
+* `src_dev/src_teb/teb_garden.F90` — mode selection, `CBS_TAU`,
   `GARDEN_CBS` call (the proxy returns exchange coefficients and
   conductances; `TEB_GARDEN` only passes them through);
-* `src/src_teb/urban_drag.F90` — garden exchange coefficients
+* `src_dev/src_teb/urban_drag.F90` — garden exchange coefficients
   (including `'EXT_NEU'`);
-* `src/src_teb/avg_urban_fluxes.F90` — garden contribution to canyon nodes;
+* `src_dev/src_teb/avg_urban_fluxes.F90` — garden contribution to canyon nodes;
 * `src_dev/src_offline/teb_offline_surfaces.F90` — `PCD_GARDEN` and
   `PCD_GREENROOF` emulators;
 * `src_dev/src_offline/teb_offline_output.F90` — emulator CSV output.

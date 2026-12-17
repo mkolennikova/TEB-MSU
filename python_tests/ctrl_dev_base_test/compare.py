@@ -352,7 +352,7 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         ("urb_alb_rd_so", "1.1"), ("urb_alb_wl_th", "1."),
         ("urb_emis_gdn", "0."), ("urb_alb_grf", "1."),
         ("urb_z0_rd", "0."), ("urb_z0_rf", "NaN"), ("urb_z0_snow", "-1."),
-        ("urb_z0_gdn", "-1."), ("urb_z0_grf", "0."), ("urb_z0_o_z0h_gdn", ".99"),
+        ("urb_z0_gdn", "-1."), ("urb_z0_grf", "0."),
         ("teb_bem_inf", "-1."), ("teb_bem_vent", "-1."), ("teb_bem_cop", "0."),
         ("teb_cap_sys_heat", "NaN"), ("teb_m_sys_rat", "Inf"),
         ("teb_rd_irrig_sum", "NaN"), ("ahf_traffic", "Inf"), ("ahf_industry", "NaN"),
@@ -393,9 +393,18 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         ("wrap", {"teb_lroad_irrig": "T", "teb_rd_irrig_start_m": "12.", "teb_rd_irrig_end_m": "1.",
                   "teb_rd_irrig_start_h": "23.5", "teb_rd_irrig_end_h": "0.5"}, None),
         ("bounds", {"urb_alb_rf_so": "1.", "urb_alb_rd_so": "0.", "urb_alb_wl_th": "0.",
-                    "urb_z0_o_z0h_gdn": "1.", "teb_ctype_z0_o_z0h_rf": "'1'"}, None),
+                    "teb_ctype_z0_o_z0h_rf": "'1'"}, None),
     ):
         cases[name] = (apply_model_overrides(params, changes), forcing, error)
+    # The control garden ratio is a parameter, the development rule an option.
+    for name, value, expected in (
+        ("garden_ratio_min", "1.", None),
+        ("garden_ratio_invalid", ".99", {"ctrl": ("&tebparams urb_z0_o_z0h_gdn:", "cell=1", "value="),
+                                         "dev_bugs": "&tebopts teb_ctype_z0_o_z0h_gdn:"}),
+    ):
+        keys = {"ctrl": "urb_z0_o_z0h_gdn", "dev_bugs": "teb_ctype_z0_o_z0h_gdn"}
+        variants = {label: apply_model_overrides(params, {key: value}) for label, key in keys.items()}
+        cases[name] = (variants, forcing, expected)
     # A warm indoor start exercises the coil even in the winter CAPITOUL fixture.
     cooling = apply_model_overrides(params, {
         "teb_ctype_bem_cool": "'DXCOIL'", "teb_ctype_natvent": "'NONE'",
@@ -437,7 +446,8 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         results[name] = {}
         for label, binary in binaries.items():
             directory = out / "runs" / "namelist_inputs" / name / label
-            write_template(directory / "parameters.nml", parameter_text)
+            text = parameter_text[label] if isinstance(parameter_text, dict) else parameter_text
+            write_template(directory / "parameters.nml", text)
             write_template(directory / "forcing.nml", forcing_text)
             command = [str(binary), "-forcing_nml", "forcing.nml",
                        "-param_nml", "parameters.nml", "-output", "."]

@@ -45,12 +45,13 @@
 !!      12/2026 -- OpenAI Codex
 !!        Preserve the host's rated HVAC air flow at cold start.
 !!        Load road, roof and snow roughness for each active column.
+!!        Pass heat roughness rules explicitly and load external ratios.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
 !
 !
-USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_Z0H_t, CTEB_TOWN_DYNCORR_DEFAULT
+USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_Z0H_RULE_t, CTEB_TOWN_DYNCORR_DEFAULT
 USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS
 USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS
@@ -105,14 +106,6 @@ REAL, PARAMETER :: TEB_DEFAULT_D_FLOOR(5) = &
 REAL, PARAMETER :: TEB_DEFAULT_HCAP_FLOOR(5) = 2016000.
 REAL, PARAMETER :: TEB_DEFAULT_HCON_FLOOR(5) = 1.95
 
-! The offline driver binds its ratios only while the block is being evaluated.
-TYPE TEB_Z0H_BINDING_t
-  TYPE(TEB_Z0H_t) :: RULES
-  REAL, POINTER, CONTIGUOUS :: GARDEN(:) => NULL()
-  REAL, POINTER, CONTIGUOUS :: GREENROOF(:) => NULL()
-END TYPE TEB_Z0H_BINDING_t
-TYPE(TEB_Z0H_BINDING_t), SAVE, PRIVATE :: TZ0H_BINDING
-!$OMP THREADPRIVATE(TZ0H_BINDING)
 !
 CONTAINS
 
@@ -147,7 +140,8 @@ SUBROUTINE TEB_FILL_PARAMS (KSTART, KEND, &
                             teb_hroad_dir, teb_wall_opt, teb_itype_bem, teb_lgreenroof, &
                             teb_type_garden, teb_type_greenroof, teb_lsolar_panel, &
                             teb_lcbs_scheme, teb_tau_hw_thresh, teb_tau_hw_width, &
-                            urb_z0_o_z0h_gdn, urb_z0_o_z0h_grf, teb_road_dir, fr_garden, &
+                            YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF, &
+                            teb_road_dir, fr_garden, &
                             teb_frac_gr, urb_fr_bld, urb_h2w, urb_h_bld, urb_alb_rf_so, &
                             urb_alb_rd_so, urb_alb_wl_so, urb_alb_rd_th, urb_alb_rf_th, &
                             urb_alb_wl_th, urb_z0_rd, urb_z0_rf, urb_z0_snow, &
@@ -156,7 +150,7 @@ SUBROUTINE TEB_FILL_PARAMS (KSTART, KEND, &
                             teb_lgreenroof_ext, teb_lbem_ac, &
                             teb_fr_panel, teb_lroad_irrig, teb_rd_irrig_start_m, &
                             teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, &
-                            teb_rd_irrig_sum, HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, KHOST_CELL, &
+                            teb_rd_irrig_sum, HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, &
                             HZ0_TOWN_DYNCORR, HZD_TOWN_DYNCORR)
 !
 !*       0.1  containers
@@ -164,7 +158,7 @@ SUBROUTINE TEB_FILL_PARAMS (KSTART, KEND, &
 !
 !*       0.2  configuration
 !             -------------
-INTEGER, INTENT(IN) :: KSTART, KEND, KHOST_CELL
+INTEGER, INTENT(IN) :: KSTART, KEND
 CHARACTER(LEN=*), INTENT(IN) :: teb_itype_bem_cool, teb_itype_bem_heat, teb_itype_natvent
 CHARACTER(LEN=*), INTENT(IN) :: teb_itype_bem, teb_hroad_dir, teb_wall_opt
 CHARACTER(LEN=*), INTENT(IN) :: teb_type_garden, teb_type_greenroof
@@ -176,7 +170,7 @@ CHARACTER(LEN=*), INTENT(IN) :: teb_ctype_wind
 INTEGER, INTENT(IN) :: teb_utc_hour
 LOGICAL, INTENT(IN) :: teb_lgreenroof_ext, teb_lbem_ac, teb_lroad_irrig
 REAL, INTENT(IN) :: teb_tau_hw_thresh, teb_tau_hw_width
-REAL, INTENT(IN) :: urb_z0_o_z0h_gdn, urb_z0_o_z0h_grf
+TYPE(TEB_Z0H_RULE_t), INTENT(IN) :: YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF
 REAL, DIMENSION(:), INTENT(IN) :: teb_tcool_target, teb_theat_target, teb_frac_gz
 REAL, DIMENSION(:), INTENT(IN) :: teb_bem_inf, teb_bem_vent, teb_cap_sys_heat, teb_bem_cop
 REAL, DIMENSION(:), INTENT(IN) :: teb_road_dir, fr_garden, teb_frac_gr, urb_fr_bld
@@ -229,13 +223,11 @@ DO K = KSTART, KEND
   TOPTS%LCBS_SCHEME     = teb_lcbs_scheme
   TOPTS%XTAU_HW_THRESH  = teb_tau_hw_thresh
   TOPTS%XTAU_HW_WIDTH   = teb_tau_hw_width
-  TOPTS%XZ0_O_Z0H_GD    = urb_z0_o_z0h_gdn
-  TOPTS%XZ0_O_Z0H_GR    = urb_z0_o_z0h_grf
-  TOPTS%TZ0H           = TZ0H_BINDING%RULES
-  IF (ASSOCIATED(TZ0H_BINDING%GARDEN)) &
-    TOPTS%XZ0_O_Z0H_GD = TZ0H_BINDING%GARDEN(KHOST_CELL)
-  IF (ASSOCIATED(TZ0H_BINDING%GREENROOF)) &
-    TOPTS%XZ0_O_Z0H_GR = TZ0H_BINDING%GREENROOF(KHOST_CELL)
+  TOPTS%TZ0H_ROAD       = YZ0H_ROAD
+  TOPTS%TZ0H_ROOF       = YZ0H_ROOF
+  TOPTS%TZ0H_TOWN       = YZ0H_TOWN
+  TOPTS%TZ0H_GARDEN     = YZ0H_GARDEN
+  TOPTS%TZ0H_GREENROOF  = YZ0H_GREENROOF
 !
 !* TEB parameters
   TPARAMS%XROAD_DIR(K)     = teb_road_dir(K)
@@ -326,7 +318,6 @@ BPARAMS%XEFF_HEAT     = 0.9
 BPARAMS%XHR_TARGET    = 0.5
 TOPTS%CCH_BEM         = ' '
 BOPTS%LAUTOSIZE       = .FALSE.
-TOPTS%CZ0H         = 'MASC95'
 !
 DO K = KSTART, KEND
 !
@@ -552,7 +543,8 @@ END SUBROUTINE TEB_FILL_FORCING
 !------------------------------------------------------------------------------
 SUBROUTINE TEB_FILL_EXT (KSTART, KEND, PDT, &
                          PZ0_GR, PALB_GR, PEMIS_GR, PTSRAD_GR, PQV_GR, PH_GR, PLE_GR, PEVAP_GR, PRUNOFF_GR, &
-                         PZ0_GD, PALB_GD, PEMIS_GD, PTSRAD_GD, PQV_GD, PH_GD, PLE_GD, PEVAP_GD, PRUNOFF_GD)
+                         PZ0_GD, PALB_GD, PEMIS_GD, PTSRAD_GD, PQV_GD, PH_GD, PLE_GD, PEVAP_GD, PRUNOFF_GD, &
+                         PZ0_O_Z0H_GR, PZ0_O_Z0H_GD)
 !!****  *TEB_FILL_EXT* - fill the external garden / greenroof container
 !!
 !!    The surface state and fluxes that the host computed for the external
@@ -568,8 +560,10 @@ REAL, DIMENSION(:), INTENT(IN) :: PZ0_GR, PALB_GR, PEMIS_GR, PTSRAD_GR, PQV_GR
 REAL, DIMENSION(:), INTENT(IN) :: PH_GR, PLE_GR, PEVAP_GR, PRUNOFF_GR
 REAL, DIMENSION(:), INTENT(IN) :: PZ0_GD, PALB_GD, PEMIS_GD, PTSRAD_GD, PQV_GD
 REAL, DIMENSION(:), INTENT(IN) :: PH_GD, PLE_GD, PEVAP_GD, PRUNOFF_GD
+REAL, DIMENSION(:), INTENT(IN) :: PZ0_O_Z0H_GR, PZ0_O_Z0H_GD
 !
 EXT%XZ0_GR(KSTART:KEND)     = PZ0_GR(KSTART:KEND)
+EXT%XZ0_O_Z0H_GR(KSTART:KEND) = PZ0_O_Z0H_GR(KSTART:KEND)
 EXT%XALB_GR(KSTART:KEND)    = PALB_GR(KSTART:KEND)
 EXT%XEMIS_GR(KSTART:KEND)   = PEMIS_GR(KSTART:KEND)
 EXT%XTSRAD_GR(KSTART:KEND)  = PTSRAD_GR(KSTART:KEND)
@@ -580,6 +574,7 @@ EXT%XEVAP_GR(KSTART:KEND)   = PEVAP_GR(KSTART:KEND)
 EXT%XRUNOFF_GR(KSTART:KEND) = PRUNOFF_GR(KSTART:KEND) / PDT
 !
 EXT%XZ0_GD(KSTART:KEND)     = PZ0_GD(KSTART:KEND)
+EXT%XZ0_O_Z0H_GD(KSTART:KEND) = PZ0_O_Z0H_GD(KSTART:KEND)
 EXT%XALB_GD(KSTART:KEND)    = PALB_GD(KSTART:KEND)
 EXT%XEMIS_GD(KSTART:KEND)   = PEMIS_GD(KSTART:KEND)
 EXT%XTSRAD_GD(KSTART:KEND)  = PTSRAD_GD(KSTART:KEND)
@@ -647,14 +642,6 @@ END IF
 !
 END SUBROUTINE TEB_HOST_FINAL
 
-SUBROUTINE TEB_BIND_Z0H(YBINDING, YPREVIOUS)
-TYPE(TEB_Z0H_BINDING_t), INTENT(IN) :: YBINDING
-TYPE(TEB_Z0H_BINDING_t), OPTIONAL, INTENT(OUT) :: YPREVIOUS
-
-IF (PRESENT(YPREVIOUS)) YPREVIOUS = TZ0H_BINDING
-TZ0H_BINDING = YBINDING
-END SUBROUTINE TEB_BIND_Z0H
-!
 SUBROUTINE TEB_BIND_STATE (KSTART, KEND, teb_ti_bld, teb_twin2, teb_qi_bld, teb_cap_sys_rat, teb_m_sys_rat, teb_twin1, teb_lshade, teb_shad_day, teb_natvent_night, teb_ws_roof, teb_troof, teb_troad, teb_twalla, teb_twallb, teb_wsnow_roof, teb_tsnow_roof, teb_rsnow_roof, teb_asnow_roof, teb_esnow_roof, teb_tssnow_roof, teb_wsnow_road, teb_tsnow_road, teb_rsnow_road, teb_asnow_road, teb_esnow_road, teb_tssnow_road, teb_tcanyon, teb_qcanyon, teb_ws_road, teb_tfloor, teb_tmass)
 !
 INTEGER, INTENT(IN) :: KSTART, KEND

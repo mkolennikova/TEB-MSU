@@ -35,6 +35,8 @@
 !!      TEB-MSU development
 !!      10/2026 -- Mikhail Varentsov (MV)
 !!        Create the explicit host-provided garden/greenroof surface container.
+!!      12/2026 -- OpenAI Codex
+!!        Carry time-dependent external garden and greenroof z0/z0h.
 !!------------------------------------------------------------------------------
 IMPLICIT NONE
 !---------------------------------------------------------------------------
@@ -47,6 +49,7 @@ IMPLICIT NONE
 TYPE TEB_EXT_SURF_t
   !* ---- external greenroof (host -> TEB) ----
   REAL, POINTER, DIMENSION(:) :: XZ0_GR      ! roughness length                     (m)
+  REAL, POINTER, DIMENSION(:) :: XZ0_O_Z0H_GR  ! host z0/z0h or XUNDEF (-)
   REAL, POINTER, DIMENSION(:) :: XALB_GR     ! albedo                               (-)
   REAL, POINTER, DIMENSION(:) :: XEMIS_GR    ! emissivity                           (-)
   REAL, POINTER, DIMENSION(:) :: XTSRAD_GR   ! radiative surface temperature (snow free) (K)
@@ -57,6 +60,7 @@ TYPE TEB_EXT_SURF_t
   REAL, POINTER, DIMENSION(:) :: XRUNOFF_GR  ! surface runoff                       (kg/m2/s)
   !* ---- external garden (host -> TEB) ----
   REAL, POINTER, DIMENSION(:) :: XZ0_GD      ! roughness length                     (m)
+  REAL, POINTER, DIMENSION(:) :: XZ0_O_Z0H_GD  ! host z0/z0h or XUNDEF (-)
   REAL, POINTER, DIMENSION(:) :: XALB_GD     ! albedo                               (-)
   REAL, POINTER, DIMENSION(:) :: XEMIS_GD    ! emissivity                           (-)
   REAL, POINTER, DIMENSION(:) :: XTSRAD_GD   ! radiative surface temperature (snow free) (K)
@@ -80,6 +84,7 @@ SUBROUTINE TEB_EXT_SURF_INIT (YTEB_EXT_SURF)
 TYPE(TEB_EXT_SURF_t), INTENT(INOUT) :: YTEB_EXT_SURF
 !
 NULLIFY(YTEB_EXT_SURF%XZ0_GR)
+NULLIFY(YTEB_EXT_SURF%XZ0_O_Z0H_GR)
 NULLIFY(YTEB_EXT_SURF%XALB_GR)
 NULLIFY(YTEB_EXT_SURF%XEMIS_GR)
 NULLIFY(YTEB_EXT_SURF%XTSRAD_GR)
@@ -89,6 +94,7 @@ NULLIFY(YTEB_EXT_SURF%XLE_GR)
 NULLIFY(YTEB_EXT_SURF%XEVAP_GR)
 NULLIFY(YTEB_EXT_SURF%XRUNOFF_GR)
 NULLIFY(YTEB_EXT_SURF%XZ0_GD)
+NULLIFY(YTEB_EXT_SURF%XZ0_O_Z0H_GD)
 NULLIFY(YTEB_EXT_SURF%XALB_GD)
 NULLIFY(YTEB_EXT_SURF%XEMIS_GD)
 NULLIFY(YTEB_EXT_SURF%XTSRAD_GD)
@@ -109,6 +115,7 @@ INTEGER,              INTENT(IN)    :: KB  ! number of points
 CALL TEB_EXT_SURF_INIT(YTEB_EXT_SURF)
 !
 ALLOCATE(YTEB_EXT_SURF%XZ0_GR(KB))
+ALLOCATE(YTEB_EXT_SURF%XZ0_O_Z0H_GR(KB))
 ALLOCATE(YTEB_EXT_SURF%XALB_GR(KB))
 ALLOCATE(YTEB_EXT_SURF%XEMIS_GR(KB))
 ALLOCATE(YTEB_EXT_SURF%XTSRAD_GR(KB))
@@ -118,6 +125,7 @@ ALLOCATE(YTEB_EXT_SURF%XLE_GR(KB))
 ALLOCATE(YTEB_EXT_SURF%XEVAP_GR(KB))
 ALLOCATE(YTEB_EXT_SURF%XRUNOFF_GR(KB))
 ALLOCATE(YTEB_EXT_SURF%XZ0_GD(KB))
+ALLOCATE(YTEB_EXT_SURF%XZ0_O_Z0H_GD(KB))
 ALLOCATE(YTEB_EXT_SURF%XALB_GD(KB))
 ALLOCATE(YTEB_EXT_SURF%XEMIS_GD(KB))
 ALLOCATE(YTEB_EXT_SURF%XTSRAD_GD(KB))
@@ -135,6 +143,7 @@ SUBROUTINE DEALLOC_TEB_EXT_SURF (YTEB_EXT_SURF)
 TYPE(TEB_EXT_SURF_t), INTENT(INOUT) :: YTEB_EXT_SURF
 !
 DEALLOCATE(YTEB_EXT_SURF%XZ0_GR)
+DEALLOCATE(YTEB_EXT_SURF%XZ0_O_Z0H_GR)
 DEALLOCATE(YTEB_EXT_SURF%XALB_GR)
 DEALLOCATE(YTEB_EXT_SURF%XEMIS_GR)
 DEALLOCATE(YTEB_EXT_SURF%XTSRAD_GR)
@@ -144,6 +153,7 @@ DEALLOCATE(YTEB_EXT_SURF%XLE_GR)
 DEALLOCATE(YTEB_EXT_SURF%XEVAP_GR)
 DEALLOCATE(YTEB_EXT_SURF%XRUNOFF_GR)
 DEALLOCATE(YTEB_EXT_SURF%XZ0_GD)
+DEALLOCATE(YTEB_EXT_SURF%XZ0_O_Z0H_GD)
 DEALLOCATE(YTEB_EXT_SURF%XALB_GD)
 DEALLOCATE(YTEB_EXT_SURF%XEMIS_GD)
 DEALLOCATE(YTEB_EXT_SURF%XTSRAD_GD)

@@ -14,6 +14,7 @@
 !!      12/2026 -- OpenAI Codex
 !!        Record the resolved thermal profiles under their original cell IDs.
 !!        Report nominal road, roof and snow roughness by column.
+!!        Report heat roughness selectors alongside vegetation ratios.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_OUTPUT
 USE TEB_OFFLINE_HOST, ONLY: TEB_BLOCK, BLOCK_CONFIG, active
@@ -302,6 +303,16 @@ DO b=1,SIZE(blocks)
     WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_utc_hour;',blocks(b)%teb_utc_hour
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lshade;',blocks(b)%teb_lshade
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';urb_z0_town;',blocks(b)%urb_z0_town
+    WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_z0_o_z0h_rd;', &
+      TRIM(blocks(b)%teb_ctype_z0_o_z0h_rd)
+    WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_z0_o_z0h_rf;', &
+      TRIM(blocks(b)%teb_ctype_z0_o_z0h_rf)
+    WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_z0_o_z0h_town;', &
+      TRIM(blocks(b)%teb_ctype_z0_o_z0h_town)
+    WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_z0_o_z0h_gdn;', &
+      TRIM(blocks(b)%teb_ctype_z0_o_z0h_gdn)
+    WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_z0_o_z0h_grf;', &
+      TRIM(blocks(b)%teb_ctype_z0_o_z0h_grf)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_z0_town_dyncorr;', &
       TRIM(blocks(b)%teb_ctype_z0_town_dyncorr)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';urb_zd_town;',blocks(b)%urb_zd_town

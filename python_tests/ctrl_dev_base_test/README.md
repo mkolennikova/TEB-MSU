@@ -5,8 +5,11 @@ The bench builds `src_dev` with `-DTEB_UPSTREAM_CONS_BUGS` and ordinary `src_ctr
 `tests/CAPITOUL/namelist/namelist.nml` template. The bench updates
 `&tebopts` and `&tebparams` directly and passes the same resulting file to both
 trees. `&tebopts` explicitly sets `nvec=1`, `teb_lcbs_scheme=.FALSE.`,
-exchange algorithms and thermal-roughness rules. `&tebparams` contains the
-physical roughness lengths and the garden ratio.
+exchange algorithms and road, roof and town thermal roughness rules.
+`&tebparams` contains the momentum roughness lengths. The shared fixture
+omits the vegetation ratios, retaining the garden default of 4 in both trees.
+The garden ratio bounds tests use `urb_z0_o_z0h_gdn` in `&tebparams` for
+`src_ctrl` and `teb_ctype_z0_o_z0h_gdn` in `&tebopts` for `src_dev`.
 
 ```powershell
 python -B python_tests/ctrl_dev_base_test/compare.py --toolchain-dir C:\msys64\ucrt64\bin

@@ -326,7 +326,7 @@ def materialize(layout: bc.Layout, args) -> dict:
         if not source.is_file():
             raise SystemExit(f'ERROR: missing template: {source}')
     capitoul = bc.CAPITOUL_PARAM_NML.read_bytes().decode('utf-8')
-    ctrl = teb_namelist.apply_model_overrides(capitoul, {}, defaults=teb_namelist.AERODYNAMIC_DEFAULTS)
+    ctrl = teb_namelist.apply_model_overrides(capitoul, {}, defaults=teb_namelist.CTRL_AERODYNAMIC_DEFAULTS)
     bc.write_text(layout.template_ctrl(), ctrl)
     shutil.copy2(bc.CAPITOUL_FORCING_NML, layout.template_ctrl_forcing())
     templates = {target.name: bc.sha256(target)

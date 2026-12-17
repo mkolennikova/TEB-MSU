@@ -26,15 +26,17 @@
 !!        Copy and checkpoint complete cell-dependent material profiles.
 !!        Use the shared reader and cadence checks for atmospheric forcing.
 !!        Pass and checkpoint cell-specific road, roof and snow roughness.
+!!        Pass heat roughness options and vegetation ratios explicitly.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef
-USE TEB_HOST, ONLY: TEB_HOST_FINAL, TEB_BIND_Z0H, TEB_Z0H_BINDING_t, &
+USE TEB_HOST, ONLY: TEB_HOST_FINAL, &
                    TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL
 USE MODD_TEB_PARAMS_n, ONLY: TEB_MATERIAL_PROFILES_t
 USE TEB_LOG, ONLY: TEB_LOG_INIT, TEB_LOG_FINAL
 USE MODD_SURF_PAR, ONLY: teb_snow_check
-USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, TEB_Z0H_t, CTEB_TOWN_DYNCORR_DEFAULT
+USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, CTEB_TOWN_DYNCORR_DEFAULT, &
+                             CTEB_Z0H_DEFAULT, CTEB_Z0H_VEG_DEFAULT
 USE MODD_CSTS, ONLY: XRD,XRV,XG,XSTEFAN
 USE MODI_INI_CSTS, ONLY: INI_CSTS
 USE MODE_THERMOS, ONLY: QSAT
@@ -246,7 +248,12 @@ TYPE TEB_BLOCK
   LOGICAL :: teb_lshade
   CHARACTER(LEN=16) :: urb_z0_town
   CHARACTER(LEN=16) :: urb_zd_town
-  TYPE(TEB_Z0H_t) :: tz0h
+  CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_rd = CTEB_Z0H_DEFAULT
+  CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_rf = CTEB_Z0H_DEFAULT
+  CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_town = CTEB_Z0H_DEFAULT
+  CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_gdn = CTEB_Z0H_VEG_DEFAULT
+  CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_grf = CTEB_Z0H_VEG_DEFAULT
+  ! Resolved ratios for the emulator, dump and EXTERNAL host inputs.
   REAL(teb_real_kind), ALLOCATABLE :: urb_z0_o_z0h_gdn(:)
   REAL(teb_real_kind), ALLOCATABLE :: urb_z0_o_z0h_grf(:)
   LOGICAL :: teb_lcbs_scheme
@@ -1183,7 +1190,11 @@ d%teb_utc_hour=s%teb_utc_hour
 d%teb_lshade=s%teb_lshade
 d%urb_z0_town=s%urb_z0_town
 d%urb_zd_town=s%urb_zd_town
-d%tz0h=s%tz0h
+d%teb_ctype_z0_o_z0h_rd=s%teb_ctype_z0_o_z0h_rd
+d%teb_ctype_z0_o_z0h_rf=s%teb_ctype_z0_o_z0h_rf
+d%teb_ctype_z0_o_z0h_town=s%teb_ctype_z0_o_z0h_town
+d%teb_ctype_z0_o_z0h_gdn=s%teb_ctype_z0_o_z0h_gdn
+d%teb_ctype_z0_o_z0h_grf=s%teb_ctype_z0_o_z0h_grf
 d%urb_z0_o_z0h_gdn(k)=s%urb_z0_o_z0h_gdn(j)
 d%urb_z0_o_z0h_grf(k)=s%urb_z0_o_z0h_grf(j)
 d%teb_lcbs_scheme=s%teb_lcbs_scheme
@@ -1393,16 +1404,11 @@ d%teb_ch_garden_atm(k:k)=s%teb_ch_garden_atm(j:j)
 d%ahf_traffic_now(k:k)=s%ahf_traffic_now(j:j)
 END SUBROUTINE
 SUBROUTINE api_step(c,snow_check)
-TYPE(TEB_BLOCK),INTENT(INOUT),TARGET::c
+TYPE(TEB_BLOCK),INTENT(INOUT)::c
 LOGICAL,OPTIONAL,INTENT(IN)::snow_check
 LOGICAL::selected_snow_check
-TYPE(TEB_Z0H_BINDING_t)::z0h,previous_z0h
 selected_snow_check=teb_snow_check
 IF(PRESENT(snow_check)) selected_snow_check=snow_check
-z0h%RULES=c%tz0h
-z0h%GARDEN=>c%urb_z0_o_z0h_gdn
-z0h%GREENROOF=>c%urb_z0_o_z0h_grf
-CALL TEB_BIND_Z0H(z0h,previous_z0h)
 CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_year=c%teb_year, &
                    teb_month=c%teb_month, teb_day=c%teb_day, teb_hour=c%teb_hour, teb_min=c%teb_min, &
                    teb_sec=c%teb_sec, &
@@ -1471,8 +1477,13 @@ CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_y
                    teb_rd_irrig_end_m=c%teb_rd_irrig_end_m, teb_rd_irrig_start_h=c%teb_rd_irrig_start_h, &
                    teb_rd_irrig_end_h=c%teb_rd_irrig_end_h, teb_rd_irrig_sum=c%teb_rd_irrig_sum, &
                    teb_utc_hour=c%teb_utc_hour, teb_lshade=c%teb_lshade, urb_z0_town=c%urb_z0_town, &
-                   urb_zd_town=c%urb_zd_town, urb_z0_o_z0h_gdn=c%urb_z0_o_z0h_gdn(1), &
-                   urb_z0_o_z0h_grf=c%urb_z0_o_z0h_grf(1), &
+                   urb_zd_town=c%urb_zd_town, &
+                   teb_ctype_z0_o_z0h_rd=c%teb_ctype_z0_o_z0h_rd, &
+                   teb_ctype_z0_o_z0h_rf=c%teb_ctype_z0_o_z0h_rf, &
+                   teb_ctype_z0_o_z0h_town=c%teb_ctype_z0_o_z0h_town, &
+                   teb_ctype_z0_o_z0h_gdn=c%teb_ctype_z0_o_z0h_gdn, &
+                   teb_ctype_z0_o_z0h_grf=c%teb_ctype_z0_o_z0h_grf, &
+                   teb_z0_o_z0h_gd=c%urb_z0_o_z0h_gdn, teb_z0_o_z0h_gr=c%urb_z0_o_z0h_grf, &
                    teb_lcbs_scheme=c%teb_lcbs_scheme, teb_tau_hw_thresh=c%teb_tau_hw_thresh, &
                    teb_tau_hw_width=c%teb_tau_hw_width, teb_wind_canyon=c%teb_wind_canyon, &
                    teb_u_can_ped=c%teb_u_can_ped, &
@@ -1508,7 +1519,6 @@ CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_y
                    urb_d_rf=c%urb_d_rf, urb_d_rd=c%urb_d_rd, urb_d_wl=c%urb_d_wl, &
                    teb_ctype_z0_town_dyncorr=c%teb_ctype_z0_town_dyncorr, teb_inv_l_town_prev=c%teb_inv_l_town_prev, &
                    teb_ctype_zd_town_dyncorr=c%teb_ctype_zd_town_dyncorr, material_profiles=c%materials)
-CALL TEB_BIND_Z0H(previous_z0h)
 END SUBROUTINE
 PURE INTEGER FUNCTION field_count(c) RESULT(n)
 TYPE(TEB_BLOCK),INTENT(IN)::c
@@ -3272,6 +3282,8 @@ DO b=1,SIZE(blocks)
     blocks(b)%urb_z0_rf=base%urb_z0_rf(columns)
     blocks(b)%urb_z0_snow=base%urb_z0_snow(columns)
   END IF
+  ! Rules are block options from the current namelist. The v4-v7 scalar
+  ! ratio slots are retained for layout only. Restore by original cell ID.
   blocks(b)%urb_z0_o_z0h_gdn=base%urb_z0_o_z0h_gdn(columns)
   blocks(b)%urb_z0_o_z0h_grf=base%urb_z0_o_z0h_grf(columns)
 END DO

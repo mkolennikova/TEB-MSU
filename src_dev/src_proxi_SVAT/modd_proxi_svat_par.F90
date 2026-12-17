@@ -52,6 +52,8 @@
 !!      09/2026 -- Mikhail Varentsov (MV)
 !!        Create the shared parameter module for configurable garden/greenroof
 !!        properties, humidity and scalar roughness.
+!!      12/2026 -- OpenAI Codex
+!!        Move thermal roughness defaults to the model options.
 !-------------------------------------------------------------------------------
 !
 !*       0.   DECLARATIONS
@@ -72,20 +74,6 @@ IMPLICIT NONE
 !*                  *_GARDEN_CAN / *_GARDEN_ATM columns ('EXT' and 'EXT_NEU')
 !
 REAL, PARAMETER :: XZ0_GD = 0.10
-!* Garden thermal (scalar) roughness ratio z0/z0h (-), i.e. z0h = z0/XZ0_O_Z0H_GD.
-!* It is used as the DEFAULT value of the namelist item urb_z0_o_z0h_gdn
-!* (RUN_TEB_OFFLINE), which is the value actually used by all the garden versions:
-!*   - GARDEN / GARDEN_CBS : the diagnostic surface energy balance exchanges heat
-!*                  and moisture through the scalar coefficient
-!*                  PCH = kappa**2/(ln(z/z0)*ln(z/z0h)) (the momentum keeps z0:
-!*                  only the friction flux uses PCD), see GARDEN_PCH_NEUTRAL
-!*   - URBAN_DRAG : the same z0h is exported by the 'EXT_NEU' garden and is
-!*                  handed over to URBAN_EXCH_COEF by the 'EXT' garden (where it
-!*                  replaces the former hard-coded value 4.)
-!* The ratio must be >= 1 (z0h <= z0: the momentum roughness is the upper bound
-!* of the scalar one in this formulation); with XZ0_O_Z0H_GD = 1 the garden is
-!* exactly the one without thermal roughness.
-REAL, PARAMETER :: XZ0_O_Z0H_GD = 4.0
 !* Namelist item proxy_phu_gdn of the garden model (RUN_TEB_OFFLINE), declared and
 !* owned by this module: the proxies read it directly (as the PHU of the diagnostic
 !* balance of 'PROXY_NEW' and as the moisture multiplier PHU_AGG of the internal
@@ -101,11 +89,6 @@ REAL :: proxy_phu_gdn = 0.7  ! garden surface relative humidity (-)
 !* (RUN_TEB_OFFLINE); the physical value is propagated as the PZ0_GR argument
 !* of the GREENROOF scheme (and as ZUW_GR to the roof momentum flux).
 REAL, PARAMETER :: XZ0_GR = 0.01
-!* Greenroof thermal (scalar) roughness ratio z0/z0h (-), i.e. z0h = z0/XZ0_O_Z0H_GR.
-!* Default of the namelist item urb_z0_o_z0h_grf (RUN_TEB_OFFLINE); the greenroof
-!* exchanges heat and moisture through PCH = kappa**2/(ln(z/z0)*ln(z/z0h)) like the
-!* garden, while its momentum keeps z0.
-REAL, PARAMETER :: XZ0_O_Z0H_GR = 4.0
 !* Namelist item proxy_phu_grf of the greenroof model, declared and owned by this
 !* module (see proxy_phu_gdn): the greenroof proxy reads it directly.
 !* 0.7 is the literature-based estimate for an extensive (sedum) greenroof; the

@@ -33,6 +33,7 @@
 !!        Read and validate model input through the shared offline scanner.
 !!        Validate numerical inputs before distributing cells to blocks.
 !!        Broadcast scalar road, roof and snow roughness to the host arrays.
+!!        Read numeric or named heat roughness and external ratio data.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
@@ -46,10 +47,11 @@ USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, a
 USE MODD_CSTS, ONLY: XPI
 USE MODD_SURF_PAR, ONLY: XUNDEF, teb_snow_check
 USE MODD_SNOW_PAR, ONLY: XZ0SN
-USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, TEB_TOWN_LENGTH_VALID, TEB_Z0H_t, &
+USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, TEB_TOWN_LENGTH_VALID, &
+                             CTEB_Z0H_DEFAULT, CTEB_Z0H_VEG_DEFAULT, &
                              TEB_Z0H_RULE_t, TEB_PARSE_Z0H, &
                              CTEB_TOWN_DYNCORR_DEFAULT, TEB_PARSE_TOWN_DYNCORR
-USE MODD_PROXI_SVAT_PAR, ONLY: XZ0_GD, XZ0_GR, XZ0_O_Z0H_GD, XZ0_O_Z0H_GR, proxy_phu_gdn, proxy_phu_grf
+USE MODD_PROXI_SVAT_PAR, ONLY: XZ0_GD, XZ0_GR, proxy_phu_gdn, proxy_phu_grf
 USE MODE_THERMOS, ONLY: QSAT
 USE MODI_URB_AERO_PARAMS, ONLY: URB_AERO_PARAMS
 USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT32
@@ -82,7 +84,7 @@ CHARACTER(LEN=16) :: teb_ctype_z0_town, teb_ctype_zd_town
 CHARACTER(LEN=16) :: teb_ctype_z0_town_dyncorr, teb_ctype_zd_town_dyncorr
 CHARACTER(LEN=LEN(CTEB_TOWN_DYNCORR_DEFAULT)) :: z0_town_dyncorr, zd_town_dyncorr
 CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_rd, teb_ctype_z0_o_z0h_rf, teb_ctype_z0_o_z0h_town
-TYPE(TEB_Z0H_t) :: z0h
+CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_gdn, teb_ctype_z0_o_z0h_grf
 REAL, ALLOCATABLE :: urb_h_bld(:)
 REAL, ALLOCATABLE :: urb_fr_bld(:)
 REAL, ALLOCATABLE :: fr_garden(:)
@@ -161,6 +163,7 @@ NAMELIST /tebopts/ &
   teb_ctype_z0_town, teb_ctype_zd_town, &
   teb_ctype_z0_town_dyncorr, teb_ctype_zd_town_dyncorr, &
   teb_ctype_z0_o_z0h_rd, teb_ctype_z0_o_z0h_rf, teb_ctype_z0_o_z0h_town, &
+  teb_ctype_z0_o_z0h_gdn, teb_ctype_z0_o_z0h_grf, &
   teb_lwrite_output, teb_lwrite_emu, teb_lwrite_runoff, &
   teb_lwrite_test_dump
 NAMELIST /tebparams/ &
@@ -323,14 +326,12 @@ teb_ctype_wind='DEF'
 teb_lgarden=.TRUE.
 teb_ctype_garden='PROXY_NEW'
 urb_z0_gdn=XZ0_GD
-urb_z0_o_z0h_gdn=XZ0_O_Z0H_GD
 urb_alb_gdn=0.15
 urb_emis_gdn=0.98
 teb_lgreenroof=.FALSE.
 teb_ctype_greenroof='PROXY_NEW'
 teb_frac_gr=0.0
 urb_z0_grf=XZ0_GR
-urb_z0_o_z0h_grf=XZ0_O_Z0H_GR
 urb_alb_grf=0.15
 urb_emis_grf=0.98
 proxy_phu_gdn=0.7
@@ -359,14 +360,21 @@ teb_snow_check=.FALSE.
 teb_ctype_exch_rd=CTEB_EXCH_DEFAULT
 teb_ctype_exch_rf=CTEB_EXCH_DEFAULT
 teb_ctype_exch_canyon=CTEB_EXCH_DEFAULT
-teb_ctype_z0_o_z0h_rd='200'
-teb_ctype_z0_o_z0h_rf='200'
-teb_ctype_z0_o_z0h_town='200'
+teb_ctype_z0_o_z0h_rd=CTEB_Z0H_DEFAULT
+teb_ctype_z0_o_z0h_rf=CTEB_Z0H_DEFAULT
+teb_ctype_z0_o_z0h_town=CTEB_Z0H_DEFAULT
+teb_ctype_z0_o_z0h_gdn=CTEB_Z0H_VEG_DEFAULT
+teb_ctype_z0_o_z0h_grf=CTEB_Z0H_VEG_DEFAULT
 teb_lwrite_output=.TRUE.
 teb_lwrite_emu=.TRUE.
 teb_lwrite_runoff=.TRUE.
 teb_lwrite_test_dump=.FALSE.
 DO j=1,SIZE(o)
+  ! Quote a bare numeric token before the CHARACTER namelist read. Keep
+  ! its original precision and use the same parser as for a quoted ratio.
+  IF(INDEX(o(j)%name,'teb_ctype_z0_o_z0h_')==1) THEN
+    IF(VERIFY(o(j)%value,'0123456789+-.eEdD')==0) o(j)%value="'"//o(j)%value//"'"
+  END IF
   body=assignment_text('tebopts',o(j))
   READ(body,NML=tebopts,IOSTAT=rc,IOMSG=message)
   IF(rc/=0) CALL fail_read(path,o(j),message)
@@ -380,9 +388,11 @@ IF(.NOT.TEB_TOWN_LENGTH_VALID(teb_ctype_z0_town)) &
 IF(.NOT.TEB_TOWN_LENGTH_VALID(teb_ctype_zd_town)) &
   CALL fail(path,'teb_ctype_zd_town',line_of(o,'teb_ctype_zd_town'), &
     'expected a length, fraction of H, H/n or a Macdonald scheme, got '//TRIM(teb_ctype_zd_town))
-CALL read_z0h_rule(path,o,'teb_ctype_z0_o_z0h_rd',teb_ctype_z0_o_z0h_rd,z0h%RD)
-CALL read_z0h_rule(path,o,'teb_ctype_z0_o_z0h_rf',teb_ctype_z0_o_z0h_rf,z0h%RF)
-CALL read_z0h_rule(path,o,'teb_ctype_z0_o_z0h_town',teb_ctype_z0_o_z0h_town,z0h%TOWN)
+CALL read_z0h_rule(path,o,'teb_ctype_z0_o_z0h_rd',teb_ctype_z0_o_z0h_rd)
+CALL read_z0h_rule(path,o,'teb_ctype_z0_o_z0h_rf',teb_ctype_z0_o_z0h_rf)
+CALL read_z0h_rule(path,o,'teb_ctype_z0_o_z0h_town',teb_ctype_z0_o_z0h_town)
+CALL read_vegetation_rule(path,o,a,'gdn',teb_ctype_z0_o_z0h_gdn,teb_ctype_garden,teb_lgarden,urb_z0_o_z0h_gdn)
+CALL read_vegetation_rule(path,o,a,'grf',teb_ctype_z0_o_z0h_grf,teb_ctype_greenroof,teb_lgreenroof,urb_z0_o_z0h_grf)
 CALL TEB_PARSE_TOWN_DYNCORR(teb_ctype_z0_town_dyncorr,z0_town_dyncorr,valid_town_dyncorr)
 IF (.NOT. valid_town_dyncorr) &
   CALL fail(path,'teb_ctype_z0_town_dyncorr',line_of(o,'teb_ctype_z0_town_dyncorr'),'expected OFF or ZIL2008')
@@ -661,7 +671,11 @@ c%teb_rd_irrig_sum=teb_rd_irrig_sum
 c%teb_utc_hour=teb_utc_hour
 c%teb_lshade=teb_lshade
 c%urb_z0_town=teb_ctype_z0_town
-c%tz0h=z0h
+c%teb_ctype_z0_o_z0h_rd=teb_ctype_z0_o_z0h_rd
+c%teb_ctype_z0_o_z0h_rf=teb_ctype_z0_o_z0h_rf
+c%teb_ctype_z0_o_z0h_town=teb_ctype_z0_o_z0h_town
+c%teb_ctype_z0_o_z0h_gdn=teb_ctype_z0_o_z0h_gdn
+c%teb_ctype_z0_o_z0h_grf=teb_ctype_z0_o_z0h_grf
 c%urb_zd_town=teb_ctype_zd_town
 c%teb_lcbs_scheme=teb_lcbs_scheme
 c%teb_tau_hw_thresh=teb_cbs_hw_thresh
@@ -747,14 +761,39 @@ ELSE
 END IF
 END SUBROUTINE set_material_profile
 
-SUBROUTINE read_z0h_rule(path,o,key,spec,rule)
+SUBROUTINE read_z0h_rule(path,o,key,spec)
 CHARACTER(LEN=*),INTENT(IN)::path,key,spec
 TYPE(NML_ASSIGNMENT),INTENT(IN)::o(:)
-TYPE(TEB_Z0H_RULE_t),INTENT(OUT)::rule
+TYPE(TEB_Z0H_RULE_t)::rule
 LOGICAL::valid
 
 CALL TEB_PARSE_Z0H(spec,rule,valid)
 IF (.NOT.valid) CALL fail(path,key,line_of(o,key),'expected a finite ratio >= 1, KANDA07 or BRUT82, got '//TRIM(spec))
 END SUBROUTINE read_z0h_rule
+
+SUBROUTINE read_vegetation_rule(path,o,a,suffix,spec,model,enabled,ratios)
+CHARACTER(LEN=*),INTENT(IN)::path,suffix,spec,model
+TYPE(NML_ASSIGNMENT),INTENT(IN)::o(:),a(:)
+LOGICAL,INTENT(IN)::enabled
+REAL,INTENT(OUT)::ratios(:)
+TYPE(TEB_Z0H_RULE_t)::rule
+CHARACTER(LEN=:),ALLOCATABLE::key,data_key
+LOGICAL::valid
+
+key='teb_ctype_z0_o_z0h_'//suffix
+data_key='urb_z0_o_z0h_'//suffix
+CALL TEB_PARSE_Z0H(spec,rule,valid,model,enabled)
+IF (.NOT.valid) CALL fail(path,key,line_of(o,key), &
+  'expected a finite ratio >= 1 below XUNDEF or EXTERNAL for an enabled EXT or EXT_NEU surface, got '//TRIM(spec))
+! Both the offline emulator and the host call must use the same ratios.
+IF(rule%CFORM=='EXTERNAL') THEN
+  IF(.NOT.supplied(a,data_key)) CALL fail(path,key,line_of(o,key),'EXTERNAL requires &tebparams '//data_key)
+  ratios=XUNDEF
+ELSE
+  IF(supplied(a,data_key)) CALL fail(path,data_key,line_of(a,data_key), &
+    'use &tebopts '//key//' for a constant ratio. Per-cell data require '//key//"='EXTERNAL' with EXT or EXT_NEU")
+  ratios=rule%XRATIO
+END IF
+END SUBROUTINE read_vegetation_rule
 
 END MODULE TEB_OFFLINE_NAMELISTS

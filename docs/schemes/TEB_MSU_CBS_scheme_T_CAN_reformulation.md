@@ -15,7 +15,7 @@ Related documents:
 * `../TEB_MSU_change_history.md` — concise change history with a link to the
   archive of detailed descriptions and measurement protocols.
 
-> Code state: `main`, based on `2924997` with the road ZQ0 term ported.
+> This document describes the CBS implementation in `src_dev`.
 
 **Abstract.** Classical TEB exchanges heat and moisture between the road and canyon
 air, and between the canyon and air at the forcing level. For sparse buildings
@@ -593,8 +593,10 @@ Ca_eff = τ·Ca_h_C + (1−τ)·Ca_h_A
 T_ref  = (τ·Ca_h_C·PT_LOWCAN + (1−τ)·Ca_h_A·PTA) / Ca_eff  (likewise for q_ref)
 ```
 
-Thermal (scalar) roughness `z0h = z0/urb_z0_o_z0h_gdn` affects only heat and
-moisture; garden momentum uses `z0` and is not split by CBS (§4.8).
+Both garden paths use `z0h = z0/R` for heat and moisture. The
+[garden selector](../TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes)
+`teb_ctype_z0_o_z0h_gdn` supplies a fixed ratio or selects a host ratio
+for each external garden. Garden momentum uses `z0` without a CBS split (§4.8).
 
 The canyon branch feeds `T_CAN0`/`PQ_CAN0`, and the atmospheric branch
 feeds the free layer `T_CAN1`/`PQ_CAN1`; the actual flux equals

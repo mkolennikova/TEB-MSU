@@ -29,7 +29,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from teb_namelist import AERODYNAMIC_DEFAULTS, OPTION_NAMES  # noqa: E402
+from teb_namelist import DEV_AERODYNAMIC_DEFAULTS, OPTION_NAMES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = ('DEF', 'BEM', 'WANG', 'CBS', 'BEM_WANG', 'GARDEN_EXT',
@@ -230,7 +230,6 @@ BASE_PARAMETERS = {'dt': '3.00000000000000000E+002',
  'teb_lgreenroof': 'F',
  'teb_ctype_greenroof': "'PROXY_NEW'",
  'teb_frac_gr': '0.00000000000000000E+000',
- 'urb_z0_o_z0h_grf': '4.00000000000000000E+000',
  'teb_lsolar_panel': 'F',
  'teb_fr_panel': '0.00000000000000000E+000',
  'teb_lroad_irrig': 'F',
@@ -241,7 +240,7 @@ BASE_PARAMETERS = {'dt': '3.00000000000000000E+002',
  'teb_rd_irrig_sum': '0.00000000000000000E+000',
  'teb_utc_hour': '0',
  'teb_lshade': 'F',
- **AERODYNAMIC_DEFAULTS,
+ **DEV_AERODYNAMIC_DEFAULTS,
  'teb_lcbs_scheme': 'F',
  'teb_cbs_hw_thresh': '5.00000000000000000E-001',
  'teb_cbs_hw_width': '2.50000000000000000E-001',
@@ -580,8 +579,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             values = dict(BASE_PARAMETERS, **PROFILE_OVERRIDES[profile])
             repeated = {name: ', '.join([values[name]] * 7)
                         for name in ('urb_h_bld', 'urb_h2w', 'urb_hcap_rd',
-                                     'ahf_traffic', 'teb_tcool_target', 'teb_qi_bld_init',
-                                     'urb_z0_o_z0h_gdn', 'urb_z0_o_z0h_grf')}
+                                     'ahf_traffic', 'teb_tcool_target', 'teb_qi_bld_init')}
             explicit = self.run(nvec=7, profile=profile, parameters=repeated)
             self.comparisons += compare_reference(explicit, dict.fromkeys(range(1, 8), scalar))
             self.record('namelist_scalar_equals_repeated_list', profile=profile, nvec=7)
@@ -618,6 +616,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         common = dict(teb_ctype_bem="'BEM'", teb_ctype_wind="'WANG'",
                       teb_ti_bld_init=None, teb_qi_bld_init=None,
                       teb_fai='0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8')
+        common.update(teb_ctype_z0_o_z0h_gdn="'EXTERNAL'", teb_ctype_z0_o_z0h_grf="'EXTERNAL'")
         parameters = dict(common, **{name: ', '.join(map(repr, values))
                                     for name, values in series.items()})
         cfg = dict(nvec=7, nblocks=2, nsteps=0, profile='COMBINED_EXT',
@@ -745,6 +744,54 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                     if float(row[name]) != (0.12 if cell == 1 else 0.1) / 80.:
                         raise AssertionError(f'Unexpected road thermal roughness in {path}: {name}={row[name]}')
         self.record('named_and_numeric_z0h_rules', nvec=2, road_paths=2, road_z0h=[0.12 / 80., 0.1 / 80.])
+
+    def thermal_roughness(self):
+        keys = ['teb_ctype_z0_o_z0h_' + s for s in ('rd', 'rf', 'town', 'gdn', 'grf')]
+        cfg = dict(nvec=2, nsteps=4, profile='COMBINED_EXT', model_log=True)
+        defaults = self.run(**cfg, parameters=dict.fromkeys(keys))
+        explicit = self.run(**cfg)
+        self.comparisons += compare_reference(explicit, {1: defaults, 2: defaults})
+        with (defaults.directory/'parameters.csv').open(newline='') as stream:
+            rows = {(int(r['cell']), r['parameter']): r['value'] for r in csv.DictReader(stream, delimiter=';')}
+        for cell in (1, 2):
+            if [float(rows[cell, k]) for k in keys] != [200., 200., 200., 4., 4.]:
+                raise AssertionError('Missing or incorrect thermal roughness defaults')
+        self.record('thermal_roughness_defaults', nvec=2)
+
+        for mode in ('EXT', 'EXT_NEU'):
+            surface = dict(teb_ctype_garden=repr(mode), teb_ctype_greenroof=repr(mode),
+                           urb_z0_gdn='0.1', urb_z0_grf='0.01')
+            values = dict(zip(keys, ('8.0e1', '90', '100.0', '1.0', '5.0')))
+            numeric = self.run(**cfg, parameters={**surface, **values})
+            quoted = self.run(**cfg, parameters={**surface, **dict(zip(keys, ("'80'", "'90'", "'100'", "'1'", "'5'")))})
+            equivalent = [quoted]
+            for form in ('scalar', 'list'):
+                equivalent.append(self.run(**cfg, parameters={
+                    **surface, **values, keys[3]: "'EXTERNAL'", keys[4]: "'EXTERNAL'",
+                    'urb_z0_o_z0h_gdn': '1.' if form == 'scalar' else '1., 1.',
+                    'urb_z0_o_z0h_grf': '5.' if form == 'scalar' else '5., 5.'}))
+            for run in equivalent:
+                self.comparisons += compare_reference(run, {1: numeric, 2: numeric})
+                for name in numeric.directory.glob('TEB_*.csv'):
+                    if name.read_bytes() != (run.directory/name.name).read_bytes():
+                        raise AssertionError(f'Thermal rules disagree in {mode}: {name.name}')
+            # The original cell ID selects the two independent ratio lists.
+            mixed = self.run(**cfg, parameters={
+                **surface, keys[3]: "'EXTERNAL'", keys[4]: "'EXTERNAL'",
+                'urb_z0_o_z0h_gdn': '1., 8.', 'urb_z0_o_z0h_grf': '5., 1.'})
+            for cell in (1, 2):
+                with (mixed.directory/f'TEB_output_b1_c{cell}.csv').open(newline='') as stream:
+                    rows = list(csv.DictReader(stream, delimiter=';'))
+                if len(rows) != cfg['nsteps']:
+                    raise AssertionError('Missing vegetation exchange diagnostics')
+                for row in rows:
+                    for branch in ('GARDEN_CAN', 'GARDEN_ATM', 'GREENROOF_ATM'):
+                        z0, ratio = (.01, (5., 1.)[cell-1]) if branch == 'GREENROOF_ATM' else (.1, (1., 8.)[cell-1])
+                        if float(row['ZZ0H_' + branch]) != z0 / ratio:
+                            raise AssertionError(f'Wrong external ratio in {mode} {branch} cell {cell}')
+                        if mode == 'EXT_NEU' and ratio == 1. and row['PCD_' + branch] != row['PCH_' + branch]:
+                            raise AssertionError(f'Neutral coefficients differ at unit ratio for {branch}')
+            self.record('thermal_ratio_literals_and_external_data', model=mode, nvec=2)
 
     def surface_roughness(self):
         defaults = {'urb_z0_rd': .05, 'urb_z0_rf': .15, 'urb_z0_snow': .001}
@@ -1002,11 +1049,36 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'bad_geometry': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,-1.,20. /", 'geometry'),
             'nonfinite': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,NaN,20. /", 'non-finite'),
             'long_selector': ("&tebopts nvec=3,teb_ctype_bem='BEM_extra' / &tebparams /", 'length'),
-            'invalid_thermal_ratio': ("&tebopts nvec=3 / &tebparams urb_z0_o_z0h_gdn=1.e30 /", 'ratio'),
-            'short_thermal_ratio_list': ("&tebopts nvec=3 / &tebparams urb_z0_o_z0h_grf=3.,4. /",
-                                         'urb_z0_o_z0h_grf'),
+            'invalid_thermal_ratio': (
+                "&tebopts teb_ctype_z0_o_z0h_gdn=1.e30 / &tebparams /", 'below XUNDEF'),
+            'short_thermal_ratio_list': (
+                "&tebopts nvec=3,teb_lgreenroof=T,teb_ctype_greenroof='EXT',teb_ctype_z0_o_z0h_grf='EXTERNAL' / "
+                "&tebparams urb_z0_o_z0h_grf=3.,4. /", 'expected 1 or 3'),
             'invalid_thermal_ratio_list_value': (
-                "&tebopts nvec=3 / &tebparams urb_z0_o_z0h_gdn=1.,0.5,4. /", 'finite ratio >= 1'),
+                "&tebopts nvec=3,teb_lgarden=T,teb_ctype_garden='EXT_NEU',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
+                "&tebparams urb_z0_o_z0h_gdn=1.,0.5,4. /", 'finite ratio >= 1'),
+            'external_missing': (
+                "&tebopts teb_lgarden=T,teb_ctype_garden='EXT',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
+                "&tebparams /", 'requires &tebparams urb_z0_o_z0h_gdn'),
+            'external_disabled': (
+                "&tebopts teb_lgreenroof=F,teb_ctype_greenroof='EXT',teb_ctype_z0_o_z0h_grf='EXTERNAL' / "
+                "&tebparams urb_z0_o_z0h_grf=4. /", 'enabled EXT or EXT_NEU'),
+            'external_proxy': (
+                "&tebopts teb_lgarden=T,teb_ctype_garden='PROXY_NEW',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
+                "&tebparams urb_z0_o_z0h_gdn=4. /", 'enabled EXT or EXT_NEU'),
+            'external_road': ("&tebopts teb_ctype_z0_o_z0h_rd='EXTERNAL' / &tebparams /", 'KANDA07 or BRUT82'),
+            'garden_legacy_ratio': ("&tebopts / &tebparams urb_z0_o_z0h_gdn=4. /",
+                                    'use &tebopts teb_ctype_z0_o_z0h_gdn'),
+            'greenroof_conflict': ("&tebopts teb_ctype_z0_o_z0h_grf=3 / &tebparams urb_z0_o_z0h_grf=4. /",
+                                   'use &tebopts teb_ctype_z0_o_z0h_grf'),
+            'vegetation_named_rule': ("&tebopts teb_ctype_z0_o_z0h_gdn='KANDA07' / &tebparams /",
+                                      'teb_ctype_z0_o_z0h_gdn'),
+            'vegetation_rule_list': ("&tebopts nvec=2,teb_ctype_z0_o_z0h_grf=4.,5. / &tebparams /",
+                                     'teb_ctype_z0_o_z0h_grf'),
+            'nonfinite_rule': ("&tebopts teb_ctype_z0_o_z0h_town='NaN' / &tebparams /", 'finite ratio'),
+            'bad_ratio_scalar': ("&tebopts teb_ctype_z0_o_z0h_rf=0.5 / &tebparams /", 'finite ratio'),
+            'ratio_expression': ("&tebopts teb_ctype_z0_o_z0h_gdn='2+3' / &tebparams /", 'finite ratio'),
+            'overlong_ratio': ("&tebopts teb_ctype_z0_o_z0h_grf=4.0000000000000001 / &tebparams /", 'length'),
             'invalid_road_z0h_rule': ("&tebopts teb_ctype_z0_o_z0h_rd='200 300' / &tebparams /",
                                      'expected a finite ratio >= 1, KANDA07 or BRUT82'),
             'roof_z0h_rule_list': ("&tebopts nvec=2,teb_ctype_z0_o_z0h_rf='200','BRUT82' / &tebparams /",
@@ -1150,6 +1222,7 @@ def main():
         suite.layers()
         suite.material_profiles()
         suite.surface_roughness()
+        suite.thermal_roughness()
         suite.uniform()
         suite.sensitivity()
         suite.memory()

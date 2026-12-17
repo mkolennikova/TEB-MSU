@@ -46,11 +46,11 @@
 !!        displacement height.
 !!      12/2026 -- OpenAI Codex
 !!        Decode town-length expressions before geometry is applied.
+!!        Separate the five heat roughness rules from exchange methods.
 !             ------------
 !
 USE MODD_TYPE_DATE_SURF
-!* with the namelist items of the offline driver)
-USE MODD_PROXI_SVAT_PAR, ONLY : XZ0_O_Z0H_GD, XZ0_O_Z0H_GR
+USE MODD_SURF_PAR, ONLY : XUNDEF
 !
 !
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
@@ -61,19 +61,19 @@ IMPLICIT NONE
 CHARACTER(LEN=6), PARAMETER :: CTEB_EXCH_DEFAULT = 'MASC95'
 CHARACTER(LEN=7), PARAMETER :: CTEB_TOWN_DYNCORR_DEFAULT = 'OFF'
 
-TYPE TEB_Z0H_RULE_t
-  CHARACTER(LEN=6) :: CFORM = ''  ! Empty selects the caller's legacy CZ0H.
-  REAL :: XRATIO = 200.
-END TYPE TEB_Z0H_RULE_t
+CHARACTER(LEN=*), PARAMETER :: CTEB_Z0H_DEFAULT = '200'
+CHARACTER(LEN=*), PARAMETER :: CTEB_Z0H_VEG_DEFAULT = '4'
 
-TYPE TEB_Z0H_t
-  TYPE(TEB_Z0H_RULE_t) :: RD, RF, TOWN
-END TYPE TEB_Z0H_t
+! Only a fixed RATIO carries a number. EXTERNAL obtains it from the host.
+TYPE TEB_Z0H_RULE_t
+  CHARACTER(LEN=8) :: CFORM = ''
+  REAL :: XRATIO = 0.
+END TYPE TEB_Z0H_RULE_t
 
 TYPE TEB_OPTIONS_t
 !* CONTRACT (checked by python_tests/container_fields_inventory.py):
 !*   param    - switches, types and parameters of the namelist, set once by the
-!*              driver (LCANOPY ... NWALL_LAYER, XZ0_O_Z0H_*, LCBS_SCHEME,
+!*              driver (LCANOPY ... NWALL_LAYER, TZ0H_*, LCBS_SCHEME,
 !*              CEXCH_ROAD, CEXCH_ROOF, CEXCH_CANYON, CTYPE_Z0_TOWN_DYNCORR,
 !*              CTYPE_ZD_TOWN_DYNCORR)
 !*   work     - updated on every step by the driver (TTIME, XTSTEP)
@@ -97,17 +97,16 @@ TYPE TEB_OPTIONS_t
                                                 !          linearly averaged
                                                 ! 'MAJ ' : Majoritary building in
                                                 !          grid mesh is chosen
-  CHARACTER(LEN=6)               :: CZ0H        ! TEB option for z0h roof & road
-                                                ! 'MASC95' : Mascart et al 1995
-                                                ! 'BRUT82' : Brustaert     1982
-                                                ! 'KAND07' : Kanda         2007
-  ! Blank keeps the legacy algorithm for callers that set CZ0H directly.
-  CHARACTER(LEN=6)               :: CEXCH_ROAD = ''
-  CHARACTER(LEN=6)               :: CEXCH_ROOF = ''
-  CHARACTER(LEN=6)               :: CEXCH_CANYON = ''
+  CHARACTER(LEN=6)               :: CEXCH_ROAD = CTEB_EXCH_DEFAULT
+  CHARACTER(LEN=6)               :: CEXCH_ROOF = CTEB_EXCH_DEFAULT
+  CHARACTER(LEN=6)               :: CEXCH_CANYON = CTEB_EXCH_DEFAULT
   CHARACTER(LEN=7)               :: CTYPE_Z0_TOWN_DYNCORR = CTEB_TOWN_DYNCORR_DEFAULT
   CHARACTER(LEN=7)               :: CTYPE_ZD_TOWN_DYNCORR = CTEB_TOWN_DYNCORR_DEFAULT
-  TYPE(TEB_Z0H_t)                :: TZ0H
+  TYPE(TEB_Z0H_RULE_t)           :: TZ0H_ROAD
+  TYPE(TEB_Z0H_RULE_t)           :: TZ0H_ROOF
+  TYPE(TEB_Z0H_RULE_t)           :: TZ0H_TOWN
+  TYPE(TEB_Z0H_RULE_t)           :: TZ0H_GARDEN
+  TYPE(TEB_Z0H_RULE_t)           :: TZ0H_GREENROOF
   CHARACTER(LEN=5)               :: CCH_BEM     ! BEM option for roof/wall outside convective coefficient
                                                 ! 'DOE-2' : DOE-2 model from
                                                 ! EnergyPlus Engineering reference, p65
@@ -133,22 +132,11 @@ TYPE TEB_OPTIONS_t
 !                 formulation of the internal garden (no stratification, the same
 !                 thermal roughness z0h)
   CHARACTER(LEN=9)               :: CTYPE_GARDEN  ! TEB option for the garden model
-! Thermal (scalar) roughness of the garden: z0h = urb_z0_gdn/XZ0_O_Z0H_GD, i.e.
-! the ratio z0/z0h of the namelist item urb_z0_o_z0h_gdn (>= 1, default
-! XZ0_O_Z0H_GD = 4.0 of MODD_PROXI_SVAT_PAR). Heat and moisture of the garden use
-! the neutral scalar coefficient PCH = kappa**2/(ln(z/z0)*ln(z/z0h)), the
-! momentum keeps z0; with XZ0_O_Z0H_GD = 1 the garden is exactly the one without
-! thermal roughness. It is the single source of the value used by the internal
-! garden (GARDEN_CBS), by the exported coefficients of URBAN_DRAG ('EXT' and
-! 'EXT_NEU') and by the emulator of the offline driver.
-  REAL                           :: XZ0_O_Z0H_GD  ! garden z0/z0h ratio (-)
 !   'PROXY_OLD' : fixed Bowen-ratio proxy (the historical scheme)
 !   'PROXY_NEW' : diagnostic closed surface energy balance (default); the
 !                 greenroof is a ROOF surface and exchanges only with the air of
 !                 the forcing level (no canyon branch and no tau split)
   CHARACTER(LEN=9)               :: CTYPE_GREENROOF  ! TEB option for the greenroof model
-!* ratio z0/z0h of the namelist item urb_z0_o_z0h_grf (>= 1, default XZ0_O_Z0H_GR)
-  REAL                           :: XZ0_O_Z0H_GR  ! greenroof z0/z0h ratio (-)
   LOGICAL                        :: LGREENROOF_EXT  ! T: the greenroof is an external model
 
 ! CBS scheme for the road: the actual road fluxes are the weighted mean of the
@@ -200,30 +188,53 @@ TEB_Z0_RATIO_VALID = .FALSE.
 IF (IEEE_IS_FINITE(PRATIO)) TEB_Z0_RATIO_VALID = PRATIO >= 1.
 END FUNCTION TEB_Z0_RATIO_VALID
 
-SUBROUTINE TEB_PARSE_Z0H(HSPEC, YRULE, OVALID)
+ELEMENTAL LOGICAL FUNCTION TEB_VEG_RATIO_VALID(PRATIO)
+REAL, INTENT(IN) :: PRATIO
+TEB_VEG_RATIO_VALID = TEB_Z0_RATIO_VALID(PRATIO)
+IF (TEB_VEG_RATIO_VALID) TEB_VEG_RATIO_VALID = PRATIO < XUNDEF
+END FUNCTION TEB_VEG_RATIO_VALID
+
+SUBROUTINE TEB_PARSE_Z0H(HSPEC, YRULE, OVALID, HSURFACE, OENABLED)
 CHARACTER(LEN=*), INTENT(IN) :: HSPEC
 TYPE(TEB_Z0H_RULE_t), INTENT(OUT) :: YRULE
 LOGICAL, INTENT(OUT) :: OVALID
+! Supply the model and its switch together for garden or greenroof.
+CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: HSURFACE
+LOGICAL, OPTIONAL, INTENT(IN) :: OENABLED
 CHARACTER(LEN=LEN(HSPEC)) :: CSPEC
 REAL :: ZRATIO
-INTEGER :: IOS
+INTEGER :: IOS, J
 
 OVALID = .FALSE.
+IF (PRESENT(HSURFACE) .NEQV. PRESENT(OENABLED)) RETURN
 CSPEC = ADJUSTL(HSPEC)
 SELECT CASE (CSPEC)
-CASE ('KANDA07')
-  YRULE%CFORM = 'KAND07'
-CASE ('BRUT82')
-  YRULE%CFORM = 'BRUT82'
+CASE ('KANDA07','BRUT82')
+  IF (PRESENT(HSURFACE)) RETURN
+  YRULE%CFORM = CSPEC
+CASE ('EXTERNAL')
+  IF (.NOT. PRESENT(HSURFACE)) RETURN
+  IF (.NOT. OENABLED) RETURN
+  IF (HSURFACE /= 'EXT' .AND. HSURFACE /= 'EXT_NEU') RETURN
+  YRULE%CFORM = 'EXTERNAL'
 CASE DEFAULT
   ! Accept one numeric literal. List-directed READ alone ignores extra tokens.
   IF (VERIFY(TRIM(CSPEC),'0123456789+-.eEdD') /= 0) RETURN
   IF (SCAN(CSPEC,'0123456789') == 0) RETURN
+  ! A sign after the mantissa must follow an exponent marker. Some
+  ! list-directed readers otherwise interpret expressions like 2+3 as 2E3.
+  DO J=2,LEN_TRIM(CSPEC)
+    IF (INDEX('+-',CSPEC(J:J))>0 .AND. INDEX('eEdD',CSPEC(J-1:J-1))==0) RETURN
+  END DO
   READ(CSPEC,*,IOSTAT=IOS) ZRATIO
   IF (IOS /= 0) RETURN
-  IF (.NOT. TEB_Z0_RATIO_VALID(ZRATIO)) RETURN
+  IF (PRESENT(HSURFACE)) THEN
+    IF (.NOT. TEB_VEG_RATIO_VALID(ZRATIO)) RETURN
+  ELSE
+    IF (.NOT. TEB_Z0_RATIO_VALID(ZRATIO)) RETURN
+  END IF
   YRULE%XRATIO = ZRATIO
-  YRULE%CFORM = 'MASC95'  ! Fixed-ratio branch of URBAN_EXCH_COEF.
+  YRULE%CFORM = 'RATIO'
 END SELECT
 OVALID = .TRUE.
 END SUBROUTINE TEB_PARSE_Z0H
@@ -330,22 +341,23 @@ YTEB_OPTIONS%LGARDEN=.FALSE.
 YTEB_OPTIONS%CROAD_DIR=' '
 YTEB_OPTIONS%CWALL_OPT=' '
 YTEB_OPTIONS%CBLD_ATYPE=' '
-YTEB_OPTIONS%CZ0H=' '
-YTEB_OPTIONS%CEXCH_ROAD=''
-YTEB_OPTIONS%CEXCH_ROOF=''
-YTEB_OPTIONS%CEXCH_CANYON=''
+YTEB_OPTIONS%CEXCH_ROAD=CTEB_EXCH_DEFAULT
+YTEB_OPTIONS%CEXCH_ROOF=CTEB_EXCH_DEFAULT
+YTEB_OPTIONS%CEXCH_CANYON=CTEB_EXCH_DEFAULT
 YTEB_OPTIONS%CTYPE_Z0_TOWN_DYNCORR=CTEB_TOWN_DYNCORR_DEFAULT
 YTEB_OPTIONS%CTYPE_ZD_TOWN_DYNCORR=CTEB_TOWN_DYNCORR_DEFAULT
-YTEB_OPTIONS%TZ0H=TEB_Z0H_t()
+YTEB_OPTIONS%TZ0H_ROAD=TEB_Z0H_RULE_t()
+YTEB_OPTIONS%TZ0H_ROOF=TEB_Z0H_RULE_t()
+YTEB_OPTIONS%TZ0H_TOWN=TEB_Z0H_RULE_t()
+YTEB_OPTIONS%TZ0H_GARDEN=TEB_Z0H_RULE_t()
+YTEB_OPTIONS%TZ0H_GREENROOF=TEB_Z0H_RULE_t()
 YTEB_OPTIONS%CCH_BEM=' '
 YTEB_OPTIONS%CBEM=' '
 YTEB_OPTIONS%CTREE=' '
 YTEB_OPTIONS%LGREENROOF=.FALSE.
 YTEB_OPTIONS%LGREENROOF_EXT=.FALSE.
 YTEB_OPTIONS%CTYPE_GARDEN='PROXY_NEW'
-YTEB_OPTIONS%XZ0_O_Z0H_GD=XZ0_O_Z0H_GD
 YTEB_OPTIONS%CTYPE_GREENROOF='PROXY_NEW'
-YTEB_OPTIONS%XZ0_O_Z0H_GR=XZ0_O_Z0H_GR
 YTEB_OPTIONS%LHYDRO=.FALSE.
 YTEB_OPTIONS%LSOLAR_PANEL=.FALSE.
 YTEB_OPTIONS%LCBS_SCHEME=.FALSE.

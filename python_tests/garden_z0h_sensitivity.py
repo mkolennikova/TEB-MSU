@@ -12,8 +12,8 @@ coefficient):
         = PCD * ZFH,   ZFH = ln(zref/z0)/ln(zref/z0h) <= 1
 
 with ``zref = H/2`` the canyon reference height of TEB, ``z0 = urb_z0_gdn`` and
-``z0h = z0/R``, ``R = urb_z0_o_z0h_gdn`` (namelist item, default 4.0,
-``MODD_PROXI_SVAT_PAR:XZ0_O_Z0H_GD``). ``R = 1`` means ``z0h = z0``, i.e. the
+``z0h = z0/R``, ``R = teb_ctype_z0_o_z0h_gdn`` (namelist item, default 4.0,
+``MODD_TEB_OPTION_n:CTEB_Z0H_VEG_DEFAULT``). ``R = 1`` means ``z0h = z0``, i.e. the
 formulation without thermal roughness, and is reproduced exactly.
 
 This script runs the offline model on the Moscow ERA5 forcing for the three LCZs
@@ -147,7 +147,7 @@ def cases(ratio_values=None, lcz_tags=None, cbs_tags=None):
 
 def build_namelist(base_nml: Path, lcz_tag: str, cbs_tag: str, ratio: float,
                    path: Path, fr_garden: float, z0_gdn: float) -> Path:
-    """Namelist of one case: base namelist + LCZ + tau + urb_z0_o_z0h_gdn."""
+    """Namelist of one case: base namelist + LCZ + tau + teb_ctype_z0_o_z0h_gdn."""
     nml = read_model_namelist(base_nml)
     opts = nml['tebopts']
     p = nml['tebparams']
@@ -161,7 +161,8 @@ def build_namelist(base_nml: Path, lcz_tag: str, cbs_tag: str, ratio: float,
     p['fr_garden'] = float(fr_garden)
     opts['teb_ctype_garden'] = 'PROXY_NEW'
     p['urb_z0_gdn'] = float(z0_gdn)
-    p['urb_z0_o_z0h_gdn'] = float(ratio)         # the item under study
+    p.pop('urb_z0_o_z0h_gdn', None)
+    opts['teb_ctype_z0_o_z0h_gdn'] = float(ratio)         # the item under study
     opts['teb_lcbs_scheme'] = bool(lcbs)
     if lcbs:
         # tanh(0) = 0 -> tau = 0.5 exactly, whatever the morphology
@@ -510,11 +511,11 @@ def _plot_diurnal(store, all_cases, plots: Path):
 def _write_readme(out_root: Path, base: Path, forcing_nml: Path, check_df, eff_df,
                   ratio_values):
     """Description of the experiment and its results."""
-    md = ['# Garden thermal roughness (`urb_z0_o_z0h_gdn`): sensitivity experiment',
+    md = ['# Garden thermal roughness (`teb_ctype_z0_o_z0h_gdn`): sensitivity experiment',
           '',
           'Garden model of TEB-MSU (`teb_ctype_garden = PROXY_NEW`) tested on the Moscow',
           'ERA5 forcing with the thermal (scalar) roughness `z0h = urb_z0_gdn/R`,',
-          '`R = urb_z0_o_z0h_gdn` (namelist item, default `4.0`). The garden exchanges',
+          '`R = teb_ctype_z0_o_z0h_gdn` (namelist item, default `4.0`). The garden exchanges',
           'heat and moisture through the neutral scalar coefficient',
           '`PCH = k**2/(ln(zref/z0)*ln(zref/z0h))`, while the momentum keeps `z0`',
           '(the friction flux is the only user of the momentum coefficient `PCD`).',

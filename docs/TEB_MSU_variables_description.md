@@ -81,9 +81,11 @@ In both trees, `teb_fai` takes eight directional values when supplied.
 | `teb_ctype_zd_town` | Character | Metres, height expression or scheme name | `'H/3'` | — | Neutral town displacement height rule for the block in both trees. See [accepted forms](#23-urban-aerodynamics). |
 | `teb_ctype_z0_town_dyncorr` | Character | `'OFF'` / `'ZIL2008'` | `'OFF'` | — | Dynamic correction to town momentum roughness in `src_dev`. See [urban aerodynamics](#23-urban-aerodynamics). |
 | `teb_ctype_zd_town_dyncorr` | Character | `'OFF'` / `'ZIL2008'` | `'OFF'` | — | Dynamic correction to town displacement height in `src_dev`. See [urban aerodynamics](#23-urban-aerodynamics). |
-| `teb_ctype_z0_o_z0h_rd` | Character | Ratio >= 1 or `'KANDA07'` / `'BRUT82'` | `'200'` | — | Road thermal roughness for canyon exchange and direct atmosphere exchange in `src_dev`. |
-| `teb_ctype_z0_o_z0h_rf` | Character | Ratio >= 1 or `'KANDA07'` / `'BRUT82'` | `'200'` | — | Roof thermal roughness in `URBAN_EXCH_COEF`. |
-| `teb_ctype_z0_o_z0h_town` | Character | Ratio >= 1 or `'KANDA07'` / `'BRUT82'` | `'200'` | — | Thermal roughness for the bulk town drag coefficients `PCD` and `PCDN`. |
+| `teb_ctype_z0_o_z0h_rd` | Number or string | Ratio >= 1 or `'KANDA07'` / `'BRUT82'` | `'200'` | — | Road thermal roughness for canyon exchange and direct atmosphere exchange in `src_dev`. |
+| `teb_ctype_z0_o_z0h_rf` | Number or string | Ratio >= 1 or `'KANDA07'` / `'BRUT82'` | `'200'` | — | Roof thermal roughness in `URBAN_EXCH_COEF`. |
+| `teb_ctype_z0_o_z0h_town` | Number or string | Ratio >= 1 or `'KANDA07'` / `'BRUT82'` | `'200'` | — | Thermal roughness for the bulk town drag coefficients `PCD` and `PCDN`. |
+| `teb_ctype_z0_o_z0h_gdn` | Number or string | `1 <= R < XUNDEF` or `'EXTERNAL'` | `4` | — | Garden ratio or [external source](#25-garden-and-greenroof-schemes) in `src_dev` only. |
+| `teb_ctype_z0_o_z0h_grf` | Number or string | `1 <= R < XUNDEF` or `'EXTERNAL'` | `4` | — | Greenroof ratio or [external source](#25-garden-and-greenroof-schemes) in `src_dev` only. |
 | `teb_ctype_wind` | Character | `'DEF'` / `'WANG'` | `'DEF'` | — | Canopy wind scheme; [wind notes](#24-cbs-and-canopy-wind). |
 | `teb_ctype_garden` | Character | `'PROXY_NEW'` / `'PROXY_OLD'` / `'EXT'` / `'EXT_NEU'` | `'PROXY_NEW'` | — | [Garden scheme](#25-garden-and-greenroof-schemes). |
 | `teb_ctype_greenroof` | Character | `'PROXY_NEW'` / `'PROXY_OLD'` / `'EXT'` / `'EXT_NEU'` | `'PROXY_NEW'` | — | [Greenroof scheme](#25-garden-and-greenroof-schemes). |
@@ -184,14 +186,14 @@ supply three required arrays and may vary the lengths by cell.
 | --- | --- | --- | --- | --- | --- |
 | `fr_garden` | Real | [0, 1] | `0.2` | ✓ | Garden area fraction. Set to zero when `teb_lgarden` is false. |
 | `urb_z0_gdn` | Real | m, > 0 | `0.1` | ✓ | Garden momentum roughness; [surface properties](#25-garden-and-greenroof-schemes). |
-| `urb_z0_o_z0h_gdn` | Real | Finite ratio >= 1 | `4.0` | ✓ | Garden momentum/thermal roughness ratio. In `src_ctrl`, a scalar for external garden exchange. |
+| `urb_z0_o_z0h_gdn` | Real | `1 <= R < XUNDEF` in `src_dev` | Required for `'EXTERNAL'` only | ✓ | Offline garden ratios in `src_dev`. In `src_ctrl` this remains a scalar ratio >= 1 with default `4.0`. |
 | `urb_alb_gdn` | Real | [0, 1) | `0.15` | ✓ | Garden albedo. |
 | `urb_emis_gdn` | Real | (0, 1] | `0.98` | ✓ | Garden emissivity. |
 | `teb_frac_gr` | Real | [0, 1] | `0.0` | ✓ | Greenroof fraction of roofs. Set to zero when `teb_lgreenroof` is false. |
 | `urb_z0_grf` | Real | m, > 0 | `0.01` | ✓ | Greenroof momentum roughness. |
 | `urb_alb_grf` | Real | [0, 1) | `0.15` | ✓ | Greenroof albedo. |
 | `urb_emis_grf` | Real | (0, 1] | `0.98` | ✓ | Greenroof emissivity. |
-| `urb_z0_o_z0h_grf` | Real | Finite ratio >= 1 | `4.0` | ✓ | Greenroof momentum/thermal roughness ratio in `src_dev`. |
+| `urb_z0_o_z0h_grf` | Real | `1 <= R < XUNDEF` | Required for `'EXTERNAL'` only | ✓ | Offline greenroof ratios in `src_dev` only. |
 | `proxy_phu_gdn` | Real | 0 < PHU <= 1 | `0.7` | — | Garden proxy surface relative humidity in `src_dev`. |
 | `proxy_phu_grf` | Real | 0 < PHU <= 1 | `0.7` | — | Greenroof proxy surface relative humidity in `src_dev`. |
 
@@ -394,12 +396,20 @@ corrections use the stability diagnosed on the previous completed TEB substep.
 See [the dynamic town aerodynamics scheme](schemes/TEB_MSU_dynamic_town_aerodynamics.md)
 for the formulas, numerical bounds and use in wind and exchange calculations.
 
-The road, roof and town thermal roughness keys in `&tebopts` each take one
-value. A numeric ratio `R=z0/z0h` gives `z0h=z0/R`. Use a finite ratio of at
-least 1 written as a character value, for example `'200'`, or select
-`'KANDA07'` or `'BRUT82'`. For the road, the calculation uses the effective
-length `z0=min(urb_z0_rd, 0.1*PZ_LOWCAN)`. The roof setting applies to the
-conventional roof exchange through `URBAN_EXCH_COEF`.
+The road, roof and town selectors in `&tebopts` accept a fixed ratio
+`R=z0/z0h` or a named rule, `'KANDA07'` or `'BRUT82'`. Each applies to
+the entire block. A fixed ratio must be finite and at least 1.
+In `src_dev`, all five thermal roughness selectors accept a number
+or a quoted number. For example, `200`, `200.0`, `2.0e2` and `'200'`
+all give `z0h=z0/200`. Use one value of up to 16 characters per selector.
+Quoted numbers work in both trees for the three shared options.
+See [vegetation rules](#25-garden-and-greenroof-schemes) for the two
+additional `src_dev` options.
+
+The road uses `z0=min(urb_z0_rd, 0.1*PZ_LOWCAN)`. The two road paths
+use their own reference heights and winds for wind-dependent rules.
+The conventional roof uses `urb_z0_rf`. The bulk town rule uses the
+effective town momentum roughness for the current step.
 
 Road and roof exchange each use the selected thermal roughness with either
 exchange algorithm. The bulk town coefficients `PCD` and `PCDN` use the
@@ -478,15 +488,32 @@ and, with CBS, with the atmosphere; the greenroof exchanges at roof level.
 
 Surface albedo, emissivity and momentum roughness apply to the selected
 surface model. Roughness must be positive, albedo must be in `[0,1)` and
-emissivity in `(0,1]`. For each vegetation surface that uses thermal roughness,
-`z0h=z0/R` with the corresponding numeric ratio `R=z0/z0h` from `&tebparams`.
+emissivity in `(0,1]`. In `src_dev`, garden and greenroof momentum
+roughness must also be below `XUNDEF`.
 
-In `src_dev`, `PROXY_NEW`, `EXT` and `EXT_NEU` use the cell's ratio. The
-offline emulators use the same cell values in the external modes. Each ratio
-must satisfy `1 <= R < XUNDEF`. Garden and greenroof momentum roughness
-must also be below `XUNDEF` in this tree. Supply one value for all cells or exactly
-`nvec` values in input-cell order. The expanded values appear in
-`parameters.csv`.
+**Thermal roughness in `src_dev`.** Set `teb_ctype_z0_o_z0h_gdn` and
+`teb_ctype_z0_o_z0h_grf` independently in `&tebopts`. Each selects the
+source of the dimensionless ratio `R=z0/z0h`. TEB computes `z0h=z0/R`.
+Each ratio must be finite and satisfy `1 <= R < XUNDEF`.
+
+- A number or quoted number sets one ratio for all cells, by default
+  `4` for each surface. This works with `PROXY_NEW`, `EXT` and `EXT_NEU`.
+  The fixed Bowen balance in `PROXY_OLD` ignores the ratio.
+- `'EXTERNAL'` requires the corresponding surface to be enabled and set
+  to `'EXT'` or `'EXT_NEU'`. A [coupled host](TEB_MSU_containers.md#3-container-layer-teb_host-module)
+  supplies the ratios for each call. The offline emulator requires
+  `urb_z0_o_z0h_gdn` or `urb_z0_o_z0h_grf` in `&tebparams`, respectively.
+  Supply one number or exactly `nvec` numbers in input-cell order.
+  The emulator and the exchange diagnostics use the same ratios.
+
+**Migrating older files.** Move a fixed ratio from `&tebparams` to its
+`teb_ctype_z0_o_z0h_*` option and remove the old assignment. Keeping
+a ratio in `&tebparams` without the matching `'EXTERNAL'` selector is
+an error. Cell lists are available only for external surfaces.
+Proxy simulations use one fixed ratio per surface.
+Changing the parameter file also changes its [restart checksum](#21-input-rules).
+Use migrated settings for a new run. To finish a run that used the old
+vegetation keys, keep its original executable and parameter file.
 
 In this `src_dev` example, the garden ratio varies by cell and the greenroof
 ratio is shared.
@@ -496,13 +523,15 @@ ratio is shared.
   nvec = 3,
   teb_lgarden = .TRUE.,
   teb_ctype_garden = 'EXT',
+  teb_ctype_z0_o_z0h_gdn = 'EXTERNAL',
   teb_lgreenroof = .TRUE.,
   teb_ctype_greenroof = 'EXT_NEU',
+  teb_ctype_z0_o_z0h_grf = 4.0,
 /
 &tebparams
+  fr_garden = 0.2,
   teb_frac_gr = 0.25,
   urb_z0_o_z0h_gdn = 4.0, 6.0, 8.0,
-  urb_z0_o_z0h_grf = 4.0,
 /
 ```
 
@@ -636,7 +665,11 @@ the outermost layer. Use `materials.csv` for the whole profile.
 In `src_dev`, `parameters.csv` and the API dump record the nominal
 `urb_z0_rd`, `urb_z0_rf` and `urb_z0_snow` values in metres for each cell.
 The road value is recorded before the [height limit](#23-urban-aerodynamics)
-is applied.
+is applied. The same metadata file lists all five `teb_ctype_z0_o_z0h_*`
+selectors. Its `urb_z0_o_z0h_gdn` and `urb_z0_o_z0h_grf` rows and the
+corresponding numeric dump fields always show the resolved ratios, even
+when they come from fixed options. On restart use the same parameter file.
+The offline driver restores vegetation ratios by the saved cell IDs.
 
 All CSV streams use the forcing interval `forc_step`. The `time` column is
 the end of the interval in UTC: `t0 + k*forc_step`. A complete file-forcing

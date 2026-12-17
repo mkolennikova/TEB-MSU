@@ -10,6 +10,7 @@
                           PQA, PPS, PRHOA,PZREF, PUREF, PVMOD, PWS_ROOF_MAX,       &
                           PWS_ROAD_MAX, PPEW_A_COEF, PPEW_B_COEF,                  &
                           PPEW_A_COEF_LOWCAN, PPEW_B_COEF_LOWCAN, PZ0_GARDEN_EXT, PZ0_GREENROOF_EXT,  &
+                          PZ0_O_Z0H_GD, PZ0_O_Z0H_GR, &
                           PTSRAD_GR, PRUNOFF_GR, PQSAT_ROOF,      &
                           PQSAT_ROAD, PDELT_ROOF, PDELT_ROAD, PCD, PCDN, PAC_ROOF, &
                           PAC_ROOF_WAT, PAC_WALL, PAC_ROAD_CAN, PAC_ROAD_WAT, PAC_TOP, &
@@ -98,12 +99,13 @@
 !!        Use the step's town displacement in the bulk drag reference heights.
 !!      12/2026 -- OpenAI Codex
 !!        Read column roughness and distinguish DOE-2 multipliers.
+!!        Use explicit thermal rules for every exchange path.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
 !               ------------
 !
-USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, CTEB_EXCH_DEFAULT
+USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_Z0H_RULE_t
 USE MODD_TEB_n, ONLY : TEB_t
 USE MODD_BEM_n, ONLY : BEM_t
 !
@@ -182,6 +184,7 @@ REAL, DIMENSION(:), INTENT(IN)    :: PPEW_A_COEF_LOWCAN  ! implicit coefficients
 REAL, DIMENSION(:), INTENT(IN)    :: PPEW_B_COEF_LOWCAN  ! between low canyon wind and road (m/s)
 REAL, DIMENSION(:), INTENT(IN)    :: PZ0_GARDEN_EXT      ! garden roughness length (external model)
 REAL, DIMENSION(:), INTENT(IN)    :: PZ0_GREENROOF_EXT   ! greenroof roughness length (external model)
+REAL, INTENT(IN)                  :: PZ0_O_Z0H_GD, PZ0_O_Z0H_GR  ! resolved z0/z0h (-)
 REAL, DIMENSION(:), INTENT(IN)    :: PTSRAD_GR           !
 REAL, DIMENSION(:), INTENT(IN)    :: PRUNOFF_GR          !
 
@@ -339,18 +342,11 @@ CHARACTER(LEN=*), PARAMETER       :: ZZ0H_ROAD1 = 'output/ZZ0H_ROAD1.txt'
 !
 INTEGER                   ::  JLOOP, JJ  !! 
 !
-CHARACTER(LEN=6) :: CZ0H_RD, CZ0H_RF, CZ0H_TOWN, CEXCH_TOWN
 REAL(KIND=JPRB) :: ZHOOK_HANDLE
 !-------------------------------------------------------------------------------
 !
 !
 IF (LHOOK) CALL DR_HOOK('URBAN_DRAG',0,ZHOOK_HANDLE)
-!
-CZ0H_RD   = MERGE(TOPTS%TZ0H%RD%CFORM, TOPTS%CZ0H, TOPTS%TZ0H%RD%CFORM /= '')
-CZ0H_RF   = MERGE(TOPTS%TZ0H%RF%CFORM, TOPTS%CZ0H, TOPTS%TZ0H%RF%CFORM /= '')
-CZ0H_TOWN = MERGE(TOPTS%TZ0H%TOWN%CFORM, TOPTS%CZ0H, TOPTS%TZ0H%TOWN%CFORM /= '')
-! A configured town roughness uses the historical exchange algorithm.
-CEXCH_TOWN = MERGE(CTEB_EXCH_DEFAULT, '      ', TOPTS%TZ0H%TOWN%CFORM /= '')
 !
 ZZ0_ROOF(:) = TPARAMS%XZ0_ROOF(:)
 ZZ0_ROAD(:) = MIN(TPARAMS%XZ0_ROAD(:), 0.1*PZ_LOWCAN(:))
@@ -491,9 +487,9 @@ IF (.NOT. TOPTS%LCANOPY) THEN
 ! (the official TEB has a hard-coded '+ TPARAMS%XBLD_HEIGHT/3.' here, which corresponds
 !  to zd = 2/3*H and is not consistent with the wind profile of the driver,
 !  where 2/3*H = H - zd gives zd = H/3)
-  CALL URBAN_EXCH_COEF(CZ0H_TOWN, TOPTS%TZ0H%TOWN%XRATIO, ZTS_TOWN, ZQ_TOWN, PEXNS, PEXNA, PTA, PQA,     &
+  CALL URBAN_EXCH_COEF(TOPTS%TZ0H_TOWN, ZTS_TOWN, ZQ_TOWN, PEXNS, PEXNA, PTA, PQA,     &
                        PZREF+(TPARAMS%XBLD_HEIGHT-PZD_TOWN), PUREF+(TPARAMS%XBLD_HEIGHT-PZD_TOWN), PVMOD, PZ0_TOWN, &
-                       PRI, PCD, PCDN, ZAC, ZRA, ZCH, ZZ0H_TOWN, ILMO_TOWN, HEXCH=CEXCH_TOWN)
+                       PRI, PCD, PCDN, ZAC, ZRA, ZCH, ZZ0H_TOWN, ILMO_TOWN, HEXCH='MASC95')
   
 !  OPEN(UNIT=27, FILE = ZZ0H_TOWN1, ACCESS = 'APPEND')
 !  WRITE(27,*) ZZ0H_TOWN
@@ -514,7 +510,7 @@ IF (TOPTS%CCH_BEM == "DOE-2") THEN
   PAC_ROOF = CHTC_ROUGH_DOE(ZCHTCN_ROOF, ZCHTCS_ROOF, TPARAMS%XROUGH_DOE_ROOF) / PRHOA / XCPD
 ELSE
    
-  CALL URBAN_EXCH_COEF(CZ0H_RF, TOPTS%TZ0H%RF%XRATIO, PTS_ROOF, ZQ_ROOF, PEXNS, PEXNA, PTA, PQA, &
+  CALL URBAN_EXCH_COEF(TOPTS%TZ0H_ROOF, PTS_ROOF, ZQ_ROOF, PEXNS, PEXNA, PTA, PQA, &
                        PZREF, PUREF, PVMOD, ZZ0_ROOF, ZRI, ZCD, ZCDN, PAC_ROOF,        &
                        ZRA_ROOF, PCH_ROOF, ZZ0H_ROOF, ILMO_ROOF, &
                        HEXCH=TOPTS%CEXCH_ROOF)
@@ -551,16 +547,10 @@ ENDDO
 !
 IF (.NOT. TOPTS%LCANOPY) THEN 
 
-  CALL URBAN_EXCH_COEF('MASC95', 1., PT_CANYON, PQ_CANYON, PEXNS, PEXNA, PTA, PQA,    &
+  CALL URBAN_EXCH_COEF(TEB_Z0H_RULE_t('RATIO',1.), PT_CANYON, PQ_CANYON, PEXNS, PEXNA, PTA, PQA,    &
                        PZREF+TPARAMS%XBLD_HEIGHT-PZ_LOWCAN, PUREF+TPARAMS%XBLD_HEIGHT-PZ_LOWCAN, &
                        PVMOD, PZ0_TOWN, ZRI, ZCD, ZCDN, PAC_TOP, ZRA_TOP, PCH_TOP, ZZ0H_TOP, ILMO_TOP, &
                        HEXCH=TOPTS%CEXCH_CANYON)
-
-!  CALL URBAN_EXCH_COEF(TOPTS%CZ0H, 1., PT_CANYON, PQ_CANYON, PEXNS, PEXNA, PTA, PQA,    &
-!                        PZREF+TPARAMS%XBLD_HEIGHT-PZ_LOWCAN, PUREF+TPARAMS%XBLD_HEIGHT-PZ_LOWCAN, &
-!                        PVMOD, PZ0_TOWN, ZRI, ZCD, ZCDN, PAC_TOP, ZRA_TOP, PCH_TOP,   &
-!  						ZZ0H_TOP, ILMO_TOP  )
-
 ENDIF
 !IF (icell == 1 .AND. iblock == 1884) THEN
 !   print*, 'PTSTEP = ', PTSTEP
@@ -610,7 +600,7 @@ DO JLOOP=1,3
   !
   ZW_CAN(:)   = ZW_STAR(:)
   !
-  CALL URBAN_EXCH_COEF(CZ0H_RD, TOPTS%TZ0H%RD%XRATIO, PTS_ROAD, PQ_LOWCAN, PEXNS, PEXNA,  &
+  CALL URBAN_EXCH_COEF(TOPTS%TZ0H_ROAD, PTS_ROAD, PQ_LOWCAN, PEXNS, PEXNA,  &
                        PT_LOWCAN, PQ_LOWCAN, PZ_LOWCAN, PZ_LOWCAN,              &
                        PU_LOWCAN+ZW_CAN, ZZ0_ROAD, PRI_ROAD_CAN, PCD_ROAD_CAN, PCDN_ROAD_CAN,         &
                        PAC_ROAD_CAN, ZRA_ROAD_CAN, PCH_ROAD_CAN, ZZ0H_ROAD_CAN, ILMO_ROAD_CAN, &
@@ -655,7 +645,7 @@ END DO
 !* with reference air and heights for each path. The direct atmospheric
 !* conductance enters the road energy budget when CBS is enabled.
 !
-CALL URBAN_EXCH_COEF(CZ0H_RD, TOPTS%TZ0H%RD%XRATIO, PTS_ROAD, PQA, PEXNS, PEXNA, PTA, PQA, &
+CALL URBAN_EXCH_COEF(TOPTS%TZ0H_ROAD, PTS_ROAD, PQA, PEXNS, PEXNA, PTA, PQA, &
                      PZREF, PUREF, PVMOD, ZZ0_ROAD, PRI_ROAD_ATM, PCD_ROAD_ATM, &
                      PCDN_ROAD_ATM, PAC_ROAD_ATM, ZRA_ROAD_ATM, PCH_ROAD_ATM,  &
                      ZZ0H_ROAD_ATM, ZILMO_ROAD_ATM, &
@@ -748,7 +738,7 @@ DO JJ=1,SIZE(PTA)
 !* 'EXT_NEU' - the garden of an external model with the NEUTRAL exchange
 !* coefficients of the internal diagnostic garden (src_proxi_SVAT/garden.F90):
 !*     PCD = (kappa/ln(z/z0))**2,   PCH = kappa**2/(ln(z/z0)*ln(z/z0h))
-!*     Ca_h = PCH*max(V, XVMIN_GD),   z0h = z0/TOPTS%XZ0_O_Z0H_GD
+!*     Ca_h = PCH*max(V, XVMIN_GD),   z0h = z0/PZ0_O_Z0H_GD
 !* with the same wind floor XVMIN_GD and the same thermal roughness z0h as the
 !* internal garden: the momentum coefficient serves the friction, the thermal one
 !* the heat and the moisture, so PCD = PCDN > PCH (equality at z0h = z0).
@@ -759,7 +749,7 @@ DO JJ=1,SIZE(PTA)
 !* with the emulator of run_teb_offline.
 !*
 !* 'EXT' - the same two paths but with the full URBAN_EXCH_COEF set (Richardson
-!* number, the same z0h = z0/TOPTS%XZ0_O_Z0H_GD, WIND_THRESHOLD), i.e. the
+!* number, the same z0h = z0/PZ0_O_Z0H_GD, WIND_THRESHOLD), i.e. the
 !* description of the garden coefficients used for the bookkeeping of a coupled
 !* model.
 !
@@ -767,32 +757,26 @@ DO JJ=1,SIZE(PTA)
     ! canyon path (low canyon level, the heights and the wind of the internal garden)
     PCDN_GARDEN_CAN(:) = GARDEN_PCD_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:))
     PCD_GARDEN_CAN (:) = PCDN_GARDEN_CAN(:)
-    PCH_GARDEN_CAN (:) = GARDEN_PCH_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:), TOPTS%XZ0_O_Z0H_GD)
-    PAC_GARDEN_CAN (:) = GARDEN_CAH_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:), TOPTS%XZ0_O_Z0H_GD, PU_LOWCAN(:))
-    ZZ0H_GARDEN_CAN(:) = PZ0_GARDEN_EXT(:) / MAX(TOPTS%XZ0_O_Z0H_GD, 1.)
+    PCH_GARDEN_CAN (:) = GARDEN_PCH_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD)
+    PAC_GARDEN_CAN (:) = GARDEN_CAH_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD, PU_LOWCAN(:))
+    ZZ0H_GARDEN_CAN(:) = PZ0_GARDEN_EXT(:) / MAX(PZ0_O_Z0H_GD, 1.)
     ! atmosphere path (reference air of the forcing level)
     PCDN_GARDEN_ATM(:) = GARDEN_PCD_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:))
     PCD_GARDEN_ATM (:) = PCDN_GARDEN_ATM(:)
-    PCH_GARDEN_ATM (:) = GARDEN_PCH_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:), TOPTS%XZ0_O_Z0H_GD)
-    PAC_GARDEN_ATM (:) = GARDEN_CAH_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:), TOPTS%XZ0_O_Z0H_GD, PVMOD(:))
-    ZZ0H_GARDEN_ATM(:) = PZ0_GARDEN_EXT(:) / MAX(TOPTS%XZ0_O_Z0H_GD, 1.)
+    PCH_GARDEN_ATM (:) = GARDEN_PCH_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD)
+    PAC_GARDEN_ATM (:) = GARDEN_CAH_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD, PVMOD(:))
+    ZZ0H_GARDEN_ATM(:) = PZ0_GARDEN_EXT(:) / MAX(PZ0_O_Z0H_GD, 1.)
     !
   ELSEIF (TOPTS%CTYPE_GARDEN == 'EXT') THEN
     !* garden/canyon exchange coefficients: computed only when the garden is
     !* provided by an EXTERNAL model (TOPTS%CTYPE_GARDEN == 'EXT')
-    !* the z0/z0h ratio is the one of the namelist item urb_z0_o_z0h_gdn (it used
-    !* to be the hard-coded value 4.), so that the coefficients exported here and
-    !* the ones used by the internal diagnostic garden cannot disagree
+    !* Use the resolved ratio for both exchange paths.
     !
-    CALL URBAN_EXCH_COEF(TOPTS%CZ0H, TOPTS%XZ0_O_Z0H_GD, PTS_GARDEN, PQS_GARDEN, PEXNS, PEXNA,  &
+    CALL URBAN_EXCH_COEF(TEB_Z0H_RULE_t('RATIO',PZ0_O_Z0H_GD), PTS_GARDEN, PQS_GARDEN, PEXNS, PEXNA,  &
                          PT_LOWCAN, PQ_LOWCAN, PZ_LOWCAN, PZ_LOWCAN,              &
                          PU_LOWCAN, PZ0_GARDEN_EXT, PRI_GARDEN_CAN, PCD_GARDEN_CAN, PCDN_GARDEN_CAN,         &
-                         PAC_GARDEN_CAN, ZRA_GARDEN_CAN, PCH_GARDEN_CAN, ZZ0H_GARDEN_CAN, ILMO_GARDEN        )	
-    !
-!   CALL URBAN_EXCH_COEF(TOPTS%CZ0H, 4., PTSRAD_GR, PRUNOFF_GR, PEXNS, PEXNA,  &
-!                       PTA, PQA, PZREF, PZREF,              &
-!                       PVMOD, PZ0_GARDEN, ZRI, PCD_GARDEN_ATM, PCDN_GARDEN_ATM,         &
-!                       PAC_GARDEN_ATM, ZRA_GARDEN_ATM, PCH_GARDEN_ATM, ZZ0H_GARDEN_ATM, ZILMO_GARDEN_ATM        )
+                         PAC_GARDEN_CAN, ZRA_GARDEN_CAN, PCH_GARDEN_CAN, ZZ0H_GARDEN_CAN, ILMO_GARDEN, &
+                         HEXCH='MASC95')
     !
     !* garden/atmosphere (TERRA-type) exchange coefficients: diagnostic variables,
     !* computed ONLY together with the garden/canyon coefficients above, i.e. when
@@ -803,10 +787,11 @@ DO JJ=1,SIZE(PTA)
     !* so the forcing-level coefficients would be meaningless; they keep their XUNDEF
     !* initialisation in that case, as well as when no garden is modelled at all.
     !
-    CALL URBAN_EXCH_COEF(TOPTS%CZ0H, TOPTS%XZ0_O_Z0H_GD, PTS_GARDEN, PQS_GARDEN, PEXNS, PEXNA,  &
+    CALL URBAN_EXCH_COEF(TEB_Z0H_RULE_t('RATIO',PZ0_O_Z0H_GD), PTS_GARDEN, PQS_GARDEN, PEXNS, PEXNA,  &
                          PTA, PQA, PZREF, PZREF,              &
                          PVMOD, PZ0_GARDEN_EXT, PRI_GARDEN_ATM, PCD_GARDEN_ATM, PCDN_GARDEN_ATM,         &
-                         PAC_GARDEN_ATM, ZRA_GARDEN_ATM, PCH_GARDEN_ATM, ZZ0H_GARDEN_ATM, ZILMO_GARDEN_ATM        )
+                         PAC_GARDEN_ATM, ZRA_GARDEN_ATM, PCH_GARDEN_ATM, ZZ0H_GARDEN_ATM, ZILMO_GARDEN_ATM, &
+                         HEXCH='MASC95')
     !
   ENDIF
 !
@@ -817,28 +802,29 @@ DO JJ=1,SIZE(PTA)
 !* 'EXT_NEU' - external greenroof with the NEUTRAL exchange coefficients of the
 !* internal diagnostic greenroof (src_proxi_SVAT/greenroof.F90):
 !*     PCD = (kappa/ln(z/z0))**2,   PCH = kappa**2/(ln(z/z0)*ln(z/z0h))
-!*     Ca_h = PCH*max(V, XVMIN_GD),   z0h = z0/TOPTS%XZ0_O_Z0H_GR
+!*     Ca_h = PCH*max(V, XVMIN_GD),   z0h = z0/PZ0_O_Z0H_GR
 !* with the same wind floor XVMIN_GD and the same thermal roughness z0h as the
 !* internal greenroof. PRI_GREENROOF_ATM is not defined (no Richardson number)
 !* and keeps its XUNDEF initialisation.
 !*
 !* 'EXT' - the same path with the full URBAN_EXCH_COEF set (Richardson number,
-!* the same z0h = z0/TOPTS%XZ0_O_Z0H_GR, WIND_THRESHOLD), i.e. the description of
+!* the same z0h = z0/PZ0_O_Z0H_GR, WIND_THRESHOLD), i.e. the description of
 !* the greenroof coefficients used for the bookkeeping of a coupled model.
 !
   IF (TOPTS%CTYPE_GREENROOF == 'EXT_NEU') THEN
     PCDN_GREENROOF_ATM(:) = GARDEN_PCD_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:))
     PCD_GREENROOF_ATM (:) = PCDN_GREENROOF_ATM(:)
-    PCH_GREENROOF_ATM (:) = GARDEN_PCH_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:), TOPTS%XZ0_O_Z0H_GR)
-    PAC_GREENROOF_ATM (:) = GARDEN_CAH_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:), TOPTS%XZ0_O_Z0H_GR, PVMOD(:))
-    ZZ0H_GREENROOF_ATM(:) = PZ0_GREENROOF_EXT(:) / MAX(TOPTS%XZ0_O_Z0H_GR, 1.)
+    PCH_GREENROOF_ATM (:) = GARDEN_PCH_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:), PZ0_O_Z0H_GR)
+    PAC_GREENROOF_ATM (:) = GARDEN_CAH_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:), PZ0_O_Z0H_GR, PVMOD(:))
+    ZZ0H_GREENROOF_ATM(:) = PZ0_GREENROOF_EXT(:) / MAX(PZ0_O_Z0H_GR, 1.)
     !
   ELSEIF (TOPTS%CTYPE_GREENROOF == 'EXT') THEN
-    CALL URBAN_EXCH_COEF(TOPTS%CZ0H, TOPTS%XZ0_O_Z0H_GR, PTSRAD_GR, PRUNOFF_GR, PEXNS, PEXNA,  &
+    CALL URBAN_EXCH_COEF(TEB_Z0H_RULE_t('RATIO',PZ0_O_Z0H_GR), PTSRAD_GR, PRUNOFF_GR, PEXNS, PEXNA,  &
                          PTA, PQA, PZREF, PUREF, PVMOD, PZ0_GREENROOF_EXT,                  &
                          PRI_GREENROOF_ATM, PCD_GREENROOF_ATM, PCDN_GREENROOF_ATM,         &
                          PAC_GREENROOF_ATM, ZRA_GREENROOF_ATM, PCH_GREENROOF_ATM,          &
-                         ZZ0H_GREENROOF_ATM, ZILMO_GREENROOF_ATM)
+                         ZZ0H_GREENROOF_ATM, ZILMO_GREENROOF_ATM, &
+                         HEXCH='MASC95')
     !
   ENDIF
 

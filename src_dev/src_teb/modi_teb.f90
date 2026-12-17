@@ -8,13 +8,16 @@
 !!      09-10/2026 -- Mikhail Varentsov (MV)
 !!        Update the explicit TEB interface for diagnostic/CBS surface coupling
 !!        and the parameter/state reorganization.
+!!      12/2026 -- OpenAI Codex
+!!        Pass resolved vegetation ratios to urban drag.
 !!------------------------------------------------------------------------------
 MODULE MODI_TEB
 INTERFACE
     SUBROUTINE TEB  (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TIR, DMT, HIMPLICIT_WIND, PBEM_AC, PTSUN,                   &
                      PT_CANYON, PQ_CANYON, PU_CANYON, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN,  &
                      PZ_LOWCAN, PPEW_A_COEF, PPEW_B_COEF, PPEW_A_COEF_LOWCAN,           &
-                     PPEW_B_COEF_LOWCAN, PZ0_GARDEN_EXT, PZ0_GR_EXT, PPS, PPA, PEXNS, PEXNA, PTA, PQA, PRHOA,       &
+                     PPEW_B_COEF_LOWCAN, PZ0_GARDEN_EXT, PZ0_GR_EXT, PZ0_O_Z0H_GD, PZ0_O_Z0H_GR, &
+                     PPS, PPA, PEXNS, PEXNA, PTA, PQA, PRHOA,       &
                      PLW_RAD, PRR, PSR, PZREF, PUREF, PVMOD, PH_TRAFFIC, PLE_TRAFFIC,   &
                      PTSTEP, PDF_RF, PDN_RF, PDF_RD, PDN_RD, PQSAT_RF, PQSAT_RD,        &
                      PDELT_RF, PDELT_RD, PTS_GARDEN, PQS_GARDEN, PLEW_RF, PUW_GR, PLEW_RD, PLE_WL_A,&
@@ -185,6 +188,7 @@ REAL, DIMENSION(:), INTENT(IN)    :: PLW_S_TO_R      ! LW contrib. sky        ->
 REAL, DIMENSION(:), INTENT(IN)    :: PLW_S_TO_NR     ! LW contrib. sky        -> road(snow)
 REAL, DIMENSION(:), INTENT(IN)    :: PZ0_GARDEN_EXT  ! garden roughness length (extrenal model)
 REAL, DIMENSION(:), INTENT(IN)    :: PZ0_GR_EXT      ! greenroof roughness length (extrenal model)
+REAL, INTENT(IN)                  :: PZ0_O_Z0H_GD, PZ0_O_Z0H_GR  ! resolved z0/z0h (-)
 !
 ! new arguments after BEM
 !

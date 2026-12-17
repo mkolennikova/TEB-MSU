@@ -2,7 +2,7 @@
 
 This document describes the **implemented** organization of all TEB-MSU model containers: eleven objects for parameters, options, state, diagnostics, substep forcing and external garden/roof surfaces; their ownership and lifecycle, field composition, and path through `run_teb_offline → TEB_OFFLINE_DRIVER → teb_interface → CALL_DRIVER → TEB_GARDEN`. The `TEB_GARDEN_STRUCT` wrapper is removed: `CALL_DRIVER` calls `TEB_GARDEN` physics directly.
 
-> This document describes the `src_dev` API and its momentum roughness inputs.
+> This document describes the `src_dev` API and its momentum and thermal roughness inputs.
 
 Related documents:
 
@@ -39,7 +39,7 @@ Previously all five kinds used flat arguments: physics signatures grew to hundre
 | Name | Type | File | Fields | Role |
 | --- | --- | --- | --- | --- |
 | `DMT` | `DIAG_MISC_TEB_t` | `src_struct/modd_diag_misc_tebn.F90` | 246 | Fluxes, absorption, town aggregates, snow, garden/roof, road/roof MRT, canyon UTCI and two interstep inputs (§3) |
-| `TOPTS` | `TEB_OPTIONS_t` | `src_struct/modd_teb_optionn.F90` | 28 param + 2 work + 3 reserved | TEB options: schemes, flags, garden/roof type |
+| `TOPTS` | `TEB_OPTIONS_t` | `src_struct/modd_teb_optionn.F90` | 29 param + 2 work + 3 reserved | TEB options: schemes, flags, garden/roof type |
 | `TPARAMS` | `TEB_PARAMS_t` | `src_struct/modd_teb_paramsn.F90` | 41 param + 4 flux | TEB static parameters: geometry, materials, anthropogenic fluxes |
 | `TSTATE` | `TEB_t` | `src_struct/modd_tebn.F90` | 10 state + 1 reserved | TEB prognostic state: roof, road, walls, canyon, snow |
 | `BOPTS` | `BEM_OPTIONS_t` | `src_struct/modd_bem_optionn.F90` | 5 param | BEM options: air-conditioning type, coil, autosize |
@@ -48,9 +48,9 @@ Previously all five kinds used flat arguments: physics signatures grew to hundre
 | `TPN` | `TEB_PANEL_t` | `src_struct/modd_teb_paneln.F90` | 4 param + 1 state | Solar panels: fraction, albedo, efficiency, temperature |
 | `TIR` | `TEB_IRRIG_t` | `src_struct/modd_teb_irrign.F90` | 6 param + 13 reserved | Road irrigation schedule |
 | `FORC` | `TEB_FORCING_t` | `src_struct/modd_teb_forcingn.F90` | 22 work | Substep forcing: 14 raw host quantities + 8 derivatives (pressure/Exner functions, density, wind speed, solar time/position, direct/diffuse SW) |
-| `EXT` | `TEB_EXT_SURF_t` | `src_struct/modd_teb_ext_surfn.F90` | 18 work | Host-computed external garden/greenroof state and fluxes: roughness, albedo, emissivity, temperature, humidity, fluxes, evaporation, runoff |
+| `EXT` | `TEB_EXT_SURF_t` | `src_struct/modd_teb_ext_surfn.F90` | 20 work | Host-computed external garden/greenroof state and fluxes: momentum roughness, external ratios, albedo, emissivity, temperature, humidity, fluxes, evaporation, runoff |
 
-The eleven containers hold **463 fields**. The 246 fields in `DMT` are checked by `python_tests/check_diag_container.py`. The other 217 fields are classified by `python_tests/container_fields_inventory.py` as `param`, `flux`, `state`, `work` or `reserved`.
+The eleven containers hold **466 fields**. The 246 fields in `DMT` are checked by `python_tests/check_diag_container.py`. The other 220 fields are classified by `python_tests/container_fields_inventory.py` as `param`, `flux`, `state`, `work` or `reserved`.
 
 ---
 
@@ -65,6 +65,18 @@ The optional `material_profiles` argument to `teb_interface` has type `TEB_MATER
 **Momentum roughness inputs.** Each call to `teb_interface` requires three `REAL, DIMENSION(nvec), INTENT(IN)` arrays in metres. The arguments follow `urb_alb_wl_th` in the positional interface. Each value must be finite and positive in every active urban column, including `urb_z0_snow` on snow-free steps. To reproduce the offline defaults, fill `urb_z0_rd` with `0.05`, `urb_z0_rf` with `0.15` and `urb_z0_snow` with `0.001`. Recompile the host against the updated `sfc_teb` module.
 
 The offline driver expands the [three scalar namelist values](TEB_MSU_variables_description.md#122-urban-aerodynamics) into arrays. A library host can supply different values in each column. `TEB_FILL_PARAMS` copies the active column into `TPARAMS` together with albedo and emissivity on every call.
+
+**Thermal roughness inputs.** Each call to `teb_interface` requires five scalar `CHARACTER(LEN=*), INTENT(IN)` arguments. Place them after `urb_zd_town` in the order below or use keywords. The numerical form of a [namelist selector](TEB_MSU_variables_description.md#23-urban-aerodynamics) is passed as text at the Fortran boundary.
+
+| Required selector | Value for the offline default | Optional host data for `'EXTERNAL'` |
+| --- | --- | --- |
+| `teb_ctype_z0_o_z0h_rd` | `'200'` | — |
+| `teb_ctype_z0_o_z0h_rf` | `'200'` | — |
+| `teb_ctype_z0_o_z0h_town` | `'200'` | — |
+| `teb_ctype_z0_o_z0h_gdn` | `'4'` | `teb_z0_o_z0h_gd(:)` |
+| `teb_ctype_z0_o_z0h_grf` | `'4'` | `teb_z0_o_z0h_gr(:)` |
+
+The two former scalar arguments `urb_z0_o_z0h_gdn` and `urb_z0_o_z0h_grf` have been removed from the API. Recompile callers and pass each constant ratio through its selector. For [external vegetation](TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes), a host can instead select `'EXTERNAL'` independently for each enabled `EXT` or `EXT_NEU` surface. This requires the corresponding `REAL, OPTIONAL, INTENT(IN)` array of length `nvec` on every call. Its entries are dimensionless `z0/z0h` ratios and may vary between cells and substeps. Each active urban value must be finite and satisfy `1 <= R < teb_undef`. TEB computes the length in metres from the current `teb_z0_gd` or `teb_z0_gr` and this ratio. For a fixed rule the array may be omitted and any supplied values are ignored.
 
 Containers are module variables of `TEB_HOST` in `src_api/teb_host.F90`:
 
@@ -90,7 +102,7 @@ Layer procedures:
 | `TEB_FILL_PARAMS(KSTART, KEND, …)` | Write namelist configuration into `TOPTS/TPARAMS/BOPTS/BPARAMS/TPN/TIR`, only within `KSTART:KEND` |
 | `TEB_FILL_DERIVED(KSTART, KEND, …)` | Derive static geometry, sky-view factors, BEM morphology and window optics |
 | `TEB_FILL_FORCING(KSTART, KEND, …)` | Populate raw host forcing and derivatives in `FORC` |
-| `TEB_FILL_EXT(KSTART, KEND, PDT, …)` | Populate host garden/roof state and fluxes in `EXT`; convert runoff to rate (`/PDT`) |
+| `TEB_FILL_EXT(KSTART, KEND, PDT, …)` | Load garden and greenroof state, fluxes and external ratios into `EXT`. Convert runoff to a rate (`/PDT`). |
 | `TEB_BIND_STATE(KSTART, KEND, …)` | Copy host state into the `TSTATE`/`BSTATE` window |
 | `TEB_INIT_STATE(KSTART, KEND)` | Cold-start state at the first model step (`ntstep == 0`), called by `teb_interface` before `CALL_DRIVER` |
 | `TEB_UNBIND_STATE(KSTART, KEND, …)` | Copy updated state back to the host |
@@ -218,11 +230,13 @@ Two qualifications:
 
 Six `_ATM` fields remain flat: `PAC_GREENROOF_ATM`, `PCD_GREENROOF_ATM`, `PCDN_GREENROOF_ATM`, `PCH_GREENROOF_ATM`, `PRI_GREENROOF_ATM`, `ZZ0H_GREENROOF_ATM`. Greenroofs have no branches and exchange only with forcing level.
 
-### 5.2 `TOPTS` — TEB options (`TEB_OPTIONS_t`, 28 param + 2 work + 3 reserved)
+### 5.2 `TOPTS` — TEB options (`TEB_OPTIONS_t`, 29 param + 2 work + 3 reserved)
 
-Schemes and flags: `CGARDEN`/`LGARDEN`, `LGREENROOF(_EXT)`, `CTYPE_GARDEN`/`CTYPE_GREENROOF`, `CBEM`, `CTYPE_WIND`, `LSOLAR_PANEL`, `LCBS_SCHEME`, `XTAU_HW_THRESH`/`XTAU_HW_WIDTH`, `NUTC_HOUR`, `XZ0_O_Z0H_GD/GR`, `CEXCH_ROAD/ROOF/CANYON`, `CTYPE_Z0_TOWN_DYNCORR`, `CTYPE_ZD_TOWN_DYNCORR` and `TZ0H`. `CALL_DRIVER` fills `work` fields `TTIME`, `XTSTEP` every step.
+The block options include surface switches `LGARDEN` and `LGREENROOF`, model names `CTYPE_GARDEN` and `CTYPE_GREENROOF`, `LGREENROOF_EXT`, `CBEM`, `CTYPE_WIND`, `LSOLAR_PANEL`, `LCBS_SCHEME`, `XTAU_HW_THRESH` and `XTAU_HW_WIDTH`, `NUTC_HOUR`, the three `CEXCH_*` methods and both town stability corrections. `CALL_DRIVER` fills the work fields `TTIME` and `XTSTEP` every step.
 
-`TZ0H` holds road, roof and town thermal-roughness rules. For each call, the offline host supplies shared `&tebopts` rules and current-column `XZ0_O_Z0H_GD/GR` ratios. On checkpoint loading, garden/greenroof ratios come from the namelist using saved column IDs. The offline checkpoint also preserves the per-cell `1/L` history from format 5 onward. Format 4 requires both town stability options to be `'OFF'`.
+`teb_interface` parses all five selectors once per call before the column loop. `TEB_FILL_PARAMS` copies the resulting `TEB_Z0H_RULE_t` values to `TZ0H_ROAD`, `TZ0H_ROOF`, `TZ0H_TOWN`, `TZ0H_GARDEN` and `TZ0H_GREENROOF`. Each rule has a `CFORM` tag. Only `RATIO` uses the numeric `XRATIO` payload. `KANDA07` and `BRUT82` use local flow conditions. `EXTERNAL` obtains a ratio from `EXT`. Thermal lengths are computed within the applicable exchange paths. The exchange algorithm is selected independently.
+
+Offline checkpoint format 7 is unchanged. The parameter file checksum must match on restart, including the spelling of each ratio. The five options come from that file, and the vegetation ratios are restored by saved column ID for formats 4–7. The legacy scalar slots in the packet are ignored after reading. Format 5 and later preserve the per-cell `1/L` history. Format 4 requires both town stability options to be `'OFF'`.
 
 ### 5.3 `TPARAMS` — TEB parameters (`TEB_PARAMS_t`, 41 param + 4 flux)
 
@@ -279,14 +293,15 @@ The **layer** (`TEB_FILL_FORCING`) fills this container; only physics/output rea
 
 ---
 
-### 5.11 `EXT` — external surfaces (`TEB_EXT_SURF_t`, 18 work)
+### 5.11 `EXT` — external surfaces (`TEB_EXT_SURF_t`, 20 work)
 
-The **layer** (`TEB_FILL_EXT`) fills this container; only physics reads it. It replaced 18 separate arguments carrying external garden/greenroof state and fluxes from `teb_interface` to `TEB_GARDEN` (`EXT`/`EXT_NEU` interface).
+`TEB_FILL_EXT` loads the host surface inputs for each active column. It stores `XUNDEF` in each external ratio field whose selector is fixed. `TEB_GARDEN` resolves each ratio once and supplies it to the proxy balance or the external exchange diagnostics, including both garden paths under CBS.
 
 | Group | Fields | Source |
 | --- | --- | --- |
 | Greenroof | `XZ0_GR`, `XALB_GR`, `XEMIS_GR`, `XTSRAD_GR`, `XQV_GR`, `XH_GR`, `XLE_GR`, `XEVAP_GR`, `XRUNOFF_GR` | `teb_z0_gr` … `teb_runoff_gr` |
 | Garden | `XZ0_GD`, `XALB_GD`, `XEMIS_GD`, `XTSRAD_GD`, `XQV_GD`, `XH_GD`, `XLE_GD`, `XEVAP_GD`, `XRUNOFF_GD` | `teb_z0_gd` … `teb_runoff_gd` |
+| External ratios | `XZ0_O_Z0H_GD`, `XZ0_O_Z0H_GR` | `teb_z0_o_z0h_gd`, `teb_z0_o_z0h_gr` |
 
 * Direction is **host → TEB**: an external garden/roof model computes these quantities (`PCD_GARDEN`/`PCD_GREENROOF` offline emulators), and TEB inserts them into the town budget. Garden `CH`/`CD` travel the other way (TEB → host) and remain flat `ZCH_GD`/`ZCD_GD` dummies (`PCH_GD`/`PCD_GD` in `TEB_GARDEN`).
 * `XTSRAD_*` is surface radiative temperature (host `teb_ts_*`), `XQV_*` surface specific humidity (host `teb_qs_*`).
@@ -299,7 +314,7 @@ The **layer** (`TEB_FILL_EXT`) fills this container; only physics reads it. It r
 
 | Procedure | File | Arguments |
 | --- | --- | --- |
-| `teb_interface` | `src_api/sfc_teb.F90` | **216** (161 required + 44 OPTIONAL OUT + 10 OPTIONAL IN + 1 OPTIONAL INOUT). `teb_m_sys_rat` is required. `teb_inv_l_town_prev` is optional except with `ZIL2008`. |
+| `teb_interface` | `src_api/sfc_teb.F90` | **221** (164 required + 44 OPTIONAL OUT + 12 OPTIONAL IN + 1 OPTIONAL INOUT). The two ratio arrays are conditional on `EXTERNAL`. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
 | `CALL_DRIVER` | `src_driver/call_driver.F90` | **28** dummy = 14 transient + 2 host-export + 1 host-state + 11 container |
 | `TEB_GARDEN` | `src_teb/teb_garden.F90` | **29** = 2 indices + 11 containers + 5 flags/strings + 4 coupling coefficients + 1 `KSW` + 2 (`PH_TRAFFIC`, `PTSTEP`) + 2 (`KDAY`, `PTIME`) + 2 conductances (`PCH_GD`, `PCD_GD`) |
 
@@ -315,7 +330,7 @@ Five `TEB_GARDEN` flags/strings (`OGREENROOF_EXT`, `HIMPLICIT_WIND`, `PBEM_AC`, 
 | --- | --- |
 | `python_tests/check_diag_container.py` | Four matching lists (`DMT`, `NULLIFY`, `ALLOCATE`, `DEALLOCATE`) of 246 fields, including `TEB_CBS_BRANCH_t` components for both instances (`CAN`, `ATM`) |
 | `python_tests/check_diag_producers.py` | Producer for each flat/two-level `DMT` field (`CAN%…`/`ATM%…`): direct assignment or `INTENT(OUT/INOUT)` dummy (legacy `!OUT`); `= XUNDEF` is not a producer; `XIRRIG_GARDEN` is `reserved` |
-| `python_tests/container_fields_inventory.py` | Categories for ten types (`param`/`flux`/`state`/`work`/`reserved`/`dead`), including `FORC` (22 `work`) and `EXT` (18 `work`), with bidirectional contract checking: undeclared field → `UNCLASSIFIED`, declared but unreferenced → `dead`, removed from code → `STALE TABLE`; `--strict` treats `dead` as an error; `--enforce-param` allows only the driver or `TEB_HOST` layer to write `param`/`flux`. Field counts: 33/11/45/5/19/40/5/19/22/18 |
+| `python_tests/container_fields_inventory.py` | Categories for ten types (`param`/`flux`/`state`/`work`/`reserved`/`dead`), including `FORC` (22 `work`) and `EXT` (20 `work`), with bidirectional contract checking: undeclared field → `UNCLASSIFIED`, declared but unreferenced → `dead`, removed from code → `STALE TABLE`; `--strict` treats `dead` as an error; `--enforce-param` allows only the driver or `TEB_HOST` layer to write `param`/`flux`. Field counts: 33/11/45/5/19/40/5/19/22/18 |
 | `python_tests/call_signature_inventory.py` | `CALL_DRIVER` signature classes `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 28`) |
 | `python_tests/container_ab_compare.py` | Two binaries on `tests/CAPITOUL`: bitwise field-by-field CSV comparison, header, row count and SHA-256 |
 | `python_tests/container_ab_matrix.py` | Same across configurations; `--set`: `base` — 13 namelist configurations (BEM, garden/roof modes, panels, CBS); `ext` — 13 container-coverage configurations (3/50 m forcing heights, roof `EXT_NEU`, both external surfaces, CBS at `urb_h_bld` 10/40 and `urb_h2w` 0.1/0.3/0.5/0.75, external garden + CBS); `opt` — 3; `all` — 29. Physics compared by column name, `RUNOFF_*` and `EMU_*` against separate candidate files; summaries `summary_matrix.csv` / `summary_matrix_<set>.csv` |

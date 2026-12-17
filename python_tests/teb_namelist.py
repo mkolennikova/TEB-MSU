@@ -15,6 +15,7 @@ OPTION_NAMES = frozenset((
     "teb_ctype_zd_town", "teb_ctype_z0_town_dyncorr", "teb_ctype_zd_town_dyncorr",
     "teb_ctype_exch_rd", "teb_ctype_exch_rf", "teb_ctype_exch_canyon",
     "teb_ctype_z0_o_z0h_rd", "teb_ctype_z0_o_z0h_rf", "teb_ctype_z0_o_z0h_town",
+    "teb_ctype_z0_o_z0h_gdn", "teb_ctype_z0_o_z0h_grf",
     "teb_hroad_dir", "teb_wall_opt",
     "teb_lwrite_output", "teb_lwrite_emu", "teb_lwrite_runoff", "teb_lwrite_test_dump",
 ))
@@ -32,7 +33,14 @@ AERODYNAMIC_DEFAULTS = {
     "urb_z0_rd": "0.05",
     "urb_z0_rf": "0.15",
     "urb_z0_snow": "0.001",
-    "urb_z0_o_z0h_gdn": "4.0",
+}
+
+# A shared fixture can omit both vegetation ratios. Their keys differ.
+CTRL_AERODYNAMIC_DEFAULTS = {**AERODYNAMIC_DEFAULTS, "urb_z0_o_z0h_gdn": "4.0"}
+DEV_AERODYNAMIC_DEFAULTS = {
+    **AERODYNAMIC_DEFAULTS,
+    "teb_ctype_z0_o_z0h_gdn": "4.0",
+    "teb_ctype_z0_o_z0h_grf": "4.0",
 }
 
 
