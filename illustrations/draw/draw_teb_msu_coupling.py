@@ -1,5 +1,6 @@
 from math import hypot
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 
 OUTLINE_COLOR = "#555555"
@@ -20,8 +21,9 @@ INTERACTION_COLOR = "#000000"
 INTERACTION_WIDTH = 1.8
 NODE = "#c42d31"
 MODEL_HEADING_SIZE = 16.5
-MODEL_DETAIL_SIZE = 13
-EXCHANGE_LABEL_SIZE = 13.5
+MODEL_DETAIL_SIZE = 15
+EXCHANGE_LABEL_SIZE = 15
+EXCHANGE_LABEL_SPACING = 18
 FEATURE_LABEL_SIZE = 15.5
 LAYER_LABEL_SIZE = 14.5
 ROOF_LABEL_Y = 314
@@ -85,19 +87,18 @@ ROOF_SNOW_DEPTH_RANGE = (
 EXTERNAL_MODEL_FILL = "#f2f3f3"
 EXTERNAL_MODEL_EDGE = "#858a8f"
 EXTERNAL_MODEL_TEXT = "#3f454b"
-LAND_INTERFACE_PALETTE = ("#e9f1e1", "#658052", "#304a29", "#395333")
-ATMOSPHERIC_INTERFACE_PALETTE = ("#e4eef7", "#4d6885", "#223c56", "#46596b")
+LAND_INTERFACE_PALETTE = ("#e9f1e1", "#658052", "#304a29")
+LAND_PROXY_DETAIL_COLOR = "#395333"
+ATMOSPHERIC_INTERFACE_PALETTE = ("#e4eef7", "#4d6885", "#223c56")
 LAYOUT_SHIFT_X = -188
 CANVAS_WIDTH = 1776 + LAYOUT_SHIFT_X
 LAND_MODEL_X = 18 - LAYOUT_SHIFT_X
 LAND_MODEL_WIDTH = 185
-LAND_MODEL_ARROW_X = LAND_MODEL_X + LAND_MODEL_WIDTH
-LAND_INTERFACE_ARROW_X = LAND_MODEL_ARROW_X + 130
+LAND_INTERFACE_ARROW_X = LAND_MODEL_X + LAND_MODEL_WIDTH + 130
 LAND_INTERFACE_WIDTH = 116
 LAND_INTERFACE_X = LAND_INTERFACE_ARROW_X + LAND_INTERFACE_WIDTH // 2
-LAND_EXCHANGE_LABEL_X = (LAND_MODEL_ARROW_X + LAND_INTERFACE_ARROW_X) // 2
-LAND_PROXY_X = LAND_INTERFACE_ARROW_X + LAND_INTERFACE_WIDTH + 8
-LAND_PROXY_WIDTH = 168
+LAND_PROXY_X = LAND_INTERFACE_ARROW_X + LAND_INTERFACE_WIDTH - 18
+LAND_PROXY_WIDTH = 194
 EXCHANGE_ARROW_OFFSET = 11
 LAND_CHOICE_RADIUS = 18
 LAND_CHOICE_X = LAND_PROXY_X + LAND_PROXY_WIDTH + 18
@@ -172,7 +173,14 @@ def model_node(x, y, radius=4.15):
     return f'<circle cx="{x}" cy="{y}" r="{radius}" fill="{NODE}" stroke="#76272a" stroke-width="1"/>'
 
 
-def building_temperature_nodes(indoor_x, wall_surface, wall_centres, *, label_x):
+def text_lines(x, y, lines, *, spacing=EXCHANGE_LABEL_SPACING, attributes=""):
+    return [
+        f'<text x="{x}" y="{y + row * spacing}"{attributes}>{escape(line)}</text>'
+        for row, line in enumerate(lines)
+    ]
+
+
+def building_temperature_nodes(indoor_x, wall_surface, wall_centres, *, label_x, caption):
     roof_levels = (429, 441, 453)
     wall_levels = (*wall_centres, wall_surface)
     elements = [
@@ -189,12 +197,11 @@ def building_temperature_nodes(indoor_x, wall_surface, wall_centres, *, label_x)
     elements.extend(model_node(x, 500, LAYER_NODE_RADIUS) for x in wall_centres)
     elements.append(model_node(wall_surface, 500))
     elements.append(model_node(indoor_x, 500, 5))
+    caption_style = f' text-anchor="middle" fill="{LABEL_TEXT}" font-size="{FEATURE_LABEL_SIZE}"'
+    elements.extend(text_lines(label_x, 523, caption, attributes=caption_style))
+    variable_y = 543 + (len(caption) - 1) * EXCHANGE_LABEL_SPACING
     elements.append(
-        f'<text x="{label_x}" y="523" text-anchor="middle" fill="{LABEL_TEXT}" '
-        f'font-size="{FEATURE_LABEL_SIZE}">Indoor air</text>'
-    )
-    elements.append(
-        f'<text x="{label_x}" y="543" text-anchor="middle" fill="{LABEL_TEXT}" '
+        f'<text x="{label_x}" y="{variable_y}" text-anchor="middle" fill="{LABEL_TEXT}" '
         'font-size="17" font-style="italic">Tᵢ, qᵢ</text>'
     )
     return "\n".join(elements)
@@ -216,49 +223,64 @@ def external_profile(left, top):
     return "\n".join(pieces)
 
 
-def interface_card(x, y, name, label, *, width=124, palette=LAND_INTERFACE_PALETTE):
-    fill, border, heading, subtitle = palette
+def interface_card(x, y, lines, *, width=124, palette=LAND_INTERFACE_PALETTE):
+    fill, border, text_color = palette
+    first_baseline = y + 5 - (len(lines) - 1) * 10
+    body = "\n      ".join(
+        f'<tspan x="{x}" y="{first_baseline + row * 20}">{escape(line)}</tspan>'
+        for row, line in enumerate(lines)
+    )
     return f'''<rect x="{x - width // 2}" y="{y - 37}" width="{width}" height="74" rx="3" ry="3"
           fill="{fill}" stroke="{border}" stroke-width="1.8"/>
-    <text x="{x}" y="{y - 5}" text-anchor="middle" fill="{heading}" font-size="19" font-weight="700">{name}</text>
-    <text x="{x}" y="{y + 16}" text-anchor="middle" fill="{subtitle}" font-size="14.5">{label}</text>'''
+    <text text-anchor="middle" fill="{text_color}" font-size="{MODEL_HEADING_SIZE}" font-weight="700">
+      {body}
+    </text>'''
 
 
 def exchange_label(x, y, lines, *, anchor="middle"):
-    body = " ".join(
-        f'<text x="{x}" y="{y + row * 17}">{line}</text>'
-        for row, line in enumerate(lines)
-    )
+    body = " ".join(text_lines(x, y, lines))
     return f'<g text-anchor="{anchor}" fill="{EXTERNAL_MODEL_TEXT}" font-size="{EXCHANGE_LABEL_SIZE}">{body}</g>'
 
 
-def branch(surface, y, key, surface_route, forcing_groups, *, dashed_return=False):
+def branch(surface, y, key, surface_route, forcing_groups, *, label, model_x, dashed_return=False):
     incoming_y = y - EXCHANGE_ARROW_OFFSET
     outgoing_y = y + EXCHANGE_ARROW_OFFSET
+    model_arrow_x = model_x + LAND_MODEL_WIDTH
+    exchange_label_x = (model_arrow_x + LAND_INTERFACE_ARROW_X) // 2
     interface_right = LAND_INTERFACE_ARROW_X + LAND_INTERFACE_WIDTH
     proxy_right = LAND_PROXY_X + LAND_PROXY_WIDTH
     proxy_y = y + 77
-    surface_groups = ("Surface state", "and properties", "Heat and moisture", "fluxes and runoff")
+    title = label(f"{surface}: external layered land surface model or built-in diagnostic proxy")
+    model_heading, model_subheading, model_detail = label(("External land", "surface model", "Layered column"))
+    surface_groups = label(("Surface state", "& properties", "Heat & moisture", "fluxes"))
+    surface_label_y = incoming_y - 9 - (len(surface_groups) - 1) * EXCHANGE_LABEL_SPACING
     surface_path = " ".join(dashed_line(*start, *end) for start, end in zip(surface_route, surface_route[1:]))
+    proxy_heading, *proxy_details = label(("Built-in proxy", "Diagnostic surface"))
+    proxy_heading_y = y + (74 if len(proxy_details) == 1 else 65)
+    proxy_details_y = y + (94 if len(proxy_details) == 1 else 82)
+    proxy_style = f' fill="{LAND_PROXY_DETAIL_COLOR}"\n          font-size="{MODEL_DETAIL_SIZE}"'
+    proxy_text = "\n    ".join(
+        text_lines(LAND_PROXY_X + 47, proxy_details_y, proxy_details, spacing=17, attributes=proxy_style)
+    )
     return f'''
   <g id="{key}-surface-options">
-    <title>{surface}: external layered land surface model or built-in diagnostic proxy</title>
+    <title>{title}</title>
     <g id="{key}-external-model">
-      <rect x="{LAND_MODEL_X}" y="{y-42}" width="{LAND_MODEL_WIDTH}" height="84" rx="3" ry="3"
+      <rect x="{model_x}" y="{y-42}" width="{LAND_MODEL_WIDTH}" height="84" rx="3" ry="3"
             fill="{EXTERNAL_MODEL_FILL}" stroke="{EXTERNAL_MODEL_EDGE}" stroke-width="1.6"/>
-      {external_profile(LAND_MODEL_X + 12, y - 15)}
+      {external_profile(model_x + 12, y - 15)}
       <g fill="{EXTERNAL_MODEL_TEXT}">
-        <text x="{LAND_MODEL_X + 64}" y="{y-14}" font-size="{MODEL_HEADING_SIZE}" font-weight="700">External land</text>
-        <text x="{LAND_MODEL_X + 64}" y="{y+5}" font-size="{MODEL_HEADING_SIZE}" font-weight="700">surface model</text>
-        <text x="{LAND_MODEL_X + 64}" y="{y+24}" font-size="{MODEL_DETAIL_SIZE}">Layered column</text>
+        <text x="{model_x + 60}" y="{y-14}" font-size="{MODEL_HEADING_SIZE}" font-weight="700">{model_heading}</text>
+        <text x="{model_x + 60}" y="{y+5}" font-size="{MODEL_HEADING_SIZE}" font-weight="700">{model_subheading}</text>
+        <text x="{model_x + 60}" y="{y+24}" font-size="{MODEL_DETAIL_SIZE}">{model_detail}</text>
       </g>
     </g>
     <g id="{key}-external-exchanges">
-      {exchange_arrow(LAND_MODEL_ARROW_X, incoming_y, LAND_INTERFACE_ARROW_X, incoming_y)}
-      {exchange_label(LAND_EXCHANGE_LABEL_X, incoming_y - 60, surface_groups)}
-      {exchange_arrow(LAND_INTERFACE_ARROW_X, outgoing_y, LAND_MODEL_ARROW_X, outgoing_y,
+      {exchange_arrow(model_arrow_x, incoming_y, LAND_INTERFACE_ARROW_X, incoming_y)}
+      {exchange_label(exchange_label_x, surface_label_y, surface_groups)}
+      {exchange_arrow(LAND_INTERFACE_ARROW_X, outgoing_y, model_arrow_x, outgoing_y,
                       dashed=dashed_return)}
-      {exchange_label(LAND_EXCHANGE_LABEL_X, outgoing_y + 21, forcing_groups)}
+      {exchange_label(exchange_label_x, outgoing_y + 21, label(forcing_groups))}
     </g>
     <g id="{key}-interface-links" fill="none" stroke="{EXCHANGE}" stroke-width="1.65" stroke-linecap="round">
       <path d="{dashed_line(interface_right, y, LAND_CHOICE_X - LAND_CHOICE_RADIUS, y)}"/>
@@ -267,21 +289,20 @@ def branch(surface, y, key, surface_route, forcing_groups, *, dashed_return=Fals
       <path d="{surface_path}"/>
     </g>
 
-    {interface_card(LAND_INTERFACE_X, y, surface, "LSM interface", width=LAND_INTERFACE_WIDTH)}
+    {interface_card(LAND_INTERFACE_X, y, label((surface, "interface")), width=LAND_INTERFACE_WIDTH)}
 
     <rect x="{LAND_PROXY_X}" y="{y+48}" width="{LAND_PROXY_WIDTH}" height="59" rx="3" ry="3"
           fill="#eef5e7" stroke="#658052" stroke-width="1.6"/>
     <path d="M {LAND_PROXY_X + 10},{y+82} l 8,-9 h 24 l -8,9 Z" fill="#93c653" stroke="#466d36" stroke-width="1.3"/>
     <path d="M {LAND_PROXY_X + 17},{y+80} l 2,-3 m 5,3 l 2,-3 m 5,3 l 2,-3"
           fill="none" stroke="#4e7935" stroke-width="1.15" stroke-linecap="round"/>
-    <text x="{LAND_PROXY_X + 47}" y="{y+74}" fill="{LAND_INTERFACE_PALETTE[2]}"
-          font-size="{MODEL_HEADING_SIZE}" font-weight="700">Built-in proxy</text>
-    <text x="{LAND_PROXY_X + 47}" y="{y+94}" fill="{LAND_INTERFACE_PALETTE[3]}"
-          font-size="{MODEL_DETAIL_SIZE}">Diagnostic surface</text>
+    <text x="{LAND_PROXY_X + 47}" y="{proxy_heading_y}" fill="{LAND_INTERFACE_PALETTE[2]}"
+          font-size="{MODEL_HEADING_SIZE}" font-weight="700">{proxy_heading}</text>
+    {proxy_text}
 
     <circle cx="{LAND_CHOICE_X}" cy="{y}" r="{LAND_CHOICE_RADIUS}" fill="#fff" stroke="#666054" stroke-width="1.6"/>
     <text x="{LAND_CHOICE_X}" y="{y+5}" text-anchor="middle" fill="{LABEL_TEXT}"
-          font-size="{EXCHANGE_LABEL_SIZE}" font-weight="700">OR</text>
+          font-size="{EXCHANGE_LABEL_SIZE}" font-weight="700">{label("OR")}</text>
   </g>'''
 
 
@@ -367,11 +388,11 @@ def snow_band_side(point, start, end, thickness, *, depth_range=(0, 1)):
     return " ".join([*upper, *lower])
 
 
-def traffic_vehicle():
+def traffic_vehicle(label):
     return f'''
     <g id="traffic-vehicle" transform="translate({CAR_X},{CAR_BASE_Y:.3f}) scale({CAR_SCALE})"
        stroke="#694836" stroke-width="1.15" stroke-linejoin="round">
-      <title>Side view of the car on the left side of the road</title>
+      <title>{label("Side view of the car on the left side of the road")}</title>
       <path d="M -22,0 V -6 Q -22,-8 -17,-10 L -14,-11 L -9,{-CAR_ROOF_HEIGHT}
                H 5 Q 10,{-CAR_ROOF_HEIGHT} 14,-11 L 19,-9 Q 22,-8 22,-4 V 0 Z"
             fill="#cb8055"/>
@@ -407,7 +428,7 @@ def bem_window(x):
                    M {x},0 H {x + 10}" fill="none" stroke-width=".95"/>'''
 
 
-def bem_outdoor_unit():
+def bem_outdoor_unit(label):
     left, right = BEM_AC_OFFSET, BEM_AC_OFFSET + BEM_OPENING_WIDTH
     top, bottom = -BEM_OPENING_HALF_HEIGHT, BEM_OPENING_HALF_HEIGHT
     depth = BEM_AC_DEPTH
@@ -416,7 +437,7 @@ def bem_outdoor_unit():
     fan_blade = "M 0,-.6 C -1.7,-.85 -2.4,-2.4 -1.05,-2.95 C .38,-3.52 1.55,-1.57 .57,-.83 Z"
     return f'''
         <g id="left-bem-outdoor-unit" stroke-width="1.2">
-          <title>Outdoor air-conditioning unit on the canyon-facing wall</title>
+          <title>{label("Outdoor air-conditioning unit on the canyon-facing wall")}</title>
           <path d="M {left},{top} H {right} l {depth},{lift} H {left+depth} Z" fill="#f8faf9"/>
           <path d="M {left},{top} l {depth},{lift} V {bottom+lift} l {-depth},{-lift} Z" fill="#c9d3d7"/>
           <g id="left-bem-outdoor-unit-face" transform="translate({depth},{lift})">
@@ -424,7 +445,7 @@ def bem_outdoor_unit():
             <path d="M {left+2},8 H {right-2} M {left+2},11 H {right-2} M {left+2},14 H {right-2}"
                   fill="none" stroke-width=".9" stroke-linecap="round"/>
             <g id="left-bem-outdoor-unit-fan" transform="translate({fan_centre_x},-9) scale(1,1.9)" stroke="none">
-              <title>Condenser fan</title>
+              <title>{label("Condenser fan")}</title>
               <circle r="4" fill="#43606d"/>
               <g fill="#f5f8f7">
                 <path d="{fan_blade}"/>
@@ -437,18 +458,17 @@ def bem_outdoor_unit():
         </g>'''
 
 
-roof = branch(
-    "Green Roof", 300, "green-roof",
-    ((LAND_SURFACE_LINK_X, 300), (851, 300), (GREEN_ROOF_X, ROOF_NODE_LEVEL)),
-    ("Atmospheric forcing", "Exchange", "coefficients"), dashed_return=True,
+air_to_teb = (
+    "Atmospheric forcing",
+    "(T, q, p, wind, precipitation,",
+    "downward radiation)",
 )
-garden = branch(
-    "Garden", 523, "garden",
-    ((LAND_SURFACE_LINK_X, 523), (872, 523), (872, 650), (GARDEN_SURFACE_X, 650), (GARDEN_SURFACE_X, GARDEN_SURFACE_Y)),
-    ("Canyon air and", "radiative forcing", "Exchange", "coefficients"),
+teb_to_air = (
+    "Urban surface fluxes",
+    "Surface state",
+    "Radiative properties",
+    "Exchange coeffs.",
 )
-air_to_teb = ("Air state and wind", "Downward radiation", "Precipitation")
-teb_to_air = ("Urban surface fluxes", "Surface state", "Radiative properties", "Exchange coefficients")
 bem_fork = (989, 483)
 bem_indoor_bend_x = LEFT_WALL_FACE_X - 12
 window_centre_offset = BEM_WINDOW_OFFSET + BEM_OPENING_WIDTH / 2
@@ -471,16 +491,12 @@ solar_panel_grid = " ".join(
     f"M {left_roof_point(SOLAR_PANEL_BAND[0], depth)} L {left_roof_point(SOLAR_PANEL_BAND[1], depth)}"
     for depth in (.25, .5, .75)
 )
-svg = f'''<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="{CANVAS_WIDTH}" height="752"
-     viewBox="0 0 {CANVAS_WIDTH} 752" xml:lang="en" role="img" aria-labelledby="title description"
-     font-family="Arial, DejaVu Sans, sans-serif">
-  <title id="title">TEB-MSU urban canopy thermal network and coupling interfaces</title>
-  <desc id="description">
-    Each arrow between an external model and an interface is labelled with the groups of data exchanged in that direction.
-    The atmosphere supplies air state, wind, radiation and precipitation and receives urban surface fluxes, properties and exchange coefficients.
-    The external garden receives canyon air and radiative forcing and exchange coefficients. Garden and Green Roof return surface states and properties, heat and moisture fluxes and runoff.
-    A dashed arrow marks the potential return path for atmospheric forcing and exchange coefficients for the green roof.
+ENGLISH_DESCRIPTION = """    Each arrow between an external model and an interface is labelled with the groups of data exchanged in that direction.
+    The atmosphere supplies air temperature, specific humidity, surface pressure, wind, precipitation and downward radiation.
+    TEB-MSU returns urban surface fluxes, surface state, radiative properties and exchange coefficients.
+    The external garden receives canyon forcing (air temperature, specific humidity, wind and net radiation) and exchange coefficients.
+    Both external land surface models return surface state and properties, plus heat and moisture fluxes.
+    A dashed arrow marks the potential path to the external green roof for atmospheric forcing and exchange coefficients.
     The atmospheric coupling interface connects to the dashed horizontal forcing line on the right. A green brace groups the urban surfaces and one arrow carries their aggregate heat and moisture fluxes to this line.
     Purple BEM links connect indoor air in the left building to canyon air via a window and an outdoor air-conditioning unit.
     The canyon-side segments meet the centres of the window and the unit. At the matching heights, the branches run horizontally from the cut edge before turning toward the indoor air node.
@@ -495,14 +511,189 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
     Nodes on both roof surfaces share one drawing height.
     All four features have matching visible margins at the front and back roof edges.
     The roof snow, liquid water and solar panel exchange with the atmosphere. Red dots mark model nodes. Solid lines show physical interactions, with a short zigzag for turbulent exchange with a computed coefficient.
-    Garden and Green Roof can each use an external layered land surface model or the built-in diagnostic proxy. Green dashed links connect each interface through the model choice to its red surface node.
+    Garden and Green Roof can each use an external layered land surface model or the built-in diagnostic proxy. Green dashed links connect each interface through the model choice to its red surface node."""
+
+RUSSIAN_DESCRIPTION = """    Стрелки между внешними моделями и интерфейсами подписаны по группам передаваемых данных.
+    От атмосферы поступают температура и удельная влажность воздуха, давление у поверхности,
+    ветер, осадки и нисходящая радиация.
+    В атмосферную модель передаются потоки от городских поверхностей, состояние поверхности,
+    её радиационные свойства и коэффициенты обмена.
+    Внешняя модель сада получает форсинг каньона (температуру и удельную влажность воздуха,
+    ветер и радиационный баланс) и коэффициенты обмена.
+    Обе внешние модели поверхности суши возвращают состояние и свойства поверхности, а также потоки тепла и влаги.
+    Пунктирная стрелка показывает возможную передачу атмосферного форсинга и коэффициентов обмена
+    внешней модели зелёной крыши.
+    Интерфейс атмосферы соединён справа с горизонтальной пунктирной линией уровня форсинга.
+    Зелёная скобка объединяет городские поверхности, а стрелка показывает перенос агрегированных
+    потоков тепла и влаги к этому уровню.
+    Фиолетовые линии BEM связывают воздух в левом здании с воздухом каньона через окно и наружный блок кондиционера.
+    Со стороны каньона линии доходят до центров окна и блока. На соответствующей высоте ветви идут
+    горизонтально от края разреза и затем поворачивают к узлу воздуха здания.
+    Подпись BEM обозначает окна, отопление, вентиляцию, кондиционирование и внутренние теплопритоки.
+    Ещё два окна расположены ниже.
+    Оранжевая стрелка с прямоугольными изгибами показывает поток явного тепла от автомобиля слева
+    в воздух каньона. Автомобиль показан на уровне узлов поверхности дороги, воды и снега.
+    Лужи на дороге и крыше показаны полосами с закруглёнными углами. Между лужами,
+    полосами снега и краями поверхностей оставлены промежутки.
+    Полоса снега на дороге имеет ту же ширину и те же видимые отступы от переднего и заднего краёв, что и лужа.
+    Подписи обозначают связи сада, дороги, луж и снега с воздухом каньона.
+    Узел температуры дороги связан с четырьмя узлами в её слоях. Снег и жидкая вода на дороге обмениваются с воздухом каньона.
+    В каждом здании узлы воздуха, трёх слоёв крыши и обычной поверхности крыши образуют вертикальную цепочку
+    под уровнем атмосферного форсинга. Отдельные тепловые связи проходят через узлы слоёв стен.
+    На правой крыше со стороны каньона сначала показан снег, затем вода. На левой крыше зелёная крыша
+    расположена слева от узла обычной поверхности, а солнечная панель справа.
+    Узлы на обеих крышах показаны на одной высоте. У всех четырёх элементов одинаковые видимые отступы
+    от переднего и заднего краёв крыш.
+    Снег, жидкая вода и солнечная панель на крышах обмениваются с атмосферой.
+    Красные точки обозначают узлы модели. Сплошные линии показывают физические взаимодействия.
+    Зигзаг обозначает турбулентный обмен с рассчитываемым коэффициентом.
+    Для сада и зелёной крыши можно выбрать внешнюю слоистую модель поверхности суши или встроенную
+    диагностическую схему. Зелёные пунктирные линии соединяют каждый интерфейс через узел выбора
+    с красным узлом соответствующей поверхности."""
+
+RUSSIAN_LABELS = {
+    # These captions use different line breaks in the two versions.
+    ("External land", "surface model", "Layered column"): ("Модель", "поверхности", "Слои грунта"),
+    ("Built-in proxy", "Diagnostic surface"): ("Встроенная", "диагностическая", "схема"),
+    ("Surface state", "& properties", "Heat & moisture", "fluxes"): (
+        "Состояние и", "свойства", "поверхности", "Потоки тепла", "и влаги",
+    ),
+    ("Atmospheric", "forcing", "Exchange coeffs."): ("Атмосферный", "форсинг", "Коэфф. обмена"),
+    ("Canyon forcing", "(T, q, wind,", "net radiation)", "Exchange coeffs."): (
+        "Форсинг каньона", "(T, q, ветер,", "радиационный", "баланс)", "Коэфф. обмена",
+    ),
+    air_to_teb: ("Атмосферный форсинг", "(T, q, p, ветер, осадки,", "нисходящая радиация)"),
+    teb_to_air: (
+        "Потоки от городских",
+        "поверхностей",
+        "Состояние поверхности",
+        "Радиационные свойства",
+        "Коэфф. обмена",
+    ),
+    ("Garden", "interface"): ("Интерфейс", "сада"),
+    ("Green roof", "interface"): ("Интерфейс", "зелёной", "крыши"),
+    ("Atmosphere", "interface"): ("Интерфейс", "атмосферы"),
+    ("Green roof",): ("Зелёная", "крыша"),
+    ("Indoor air",): ("Воздух", "в здании"),
+    ("Canyon air",): ("Воздух", "каньона"),
+    ("Windows and HVAC", "Internal heat gains"): ("Окна и ОВиК", "Внутренние", "теплопритоки"),
+    "External land": "Внешние модели",
+    "surface models": "поверхности суши",
+    "OR": "или",
+    "Model node": "Узел модели",
+    "Physical interaction": "Физическое взаимодействие",
+    "Turbulent exchange": "Турбулентный обмен",
+    "Atmospheric model": "Модель атмосферы",
+    "Atmospheric forcing level": "Уровень атмосферного форсинга",
+    "Conventional roof": "Обычная крыша",
+    "Solar": "Солнечная",
+    "panel": "панель",
+    "Wall": "Стена",
+    "Traffic": "Тепло",
+    "heat": "авто",
+    "Aggregation over": "Агрегация",
+    "different surfaces": "по поверхностям",
+    "Urban heat and": "Потоки тепла",
+    "moisture fluxes": "и влаги от города",
+    "Wall layers": "Слои стены",
+    "Roof layers": "Слои крыши",
+    "Road layers": "Слои дороги",
+    "Garden": "Сад",
+    "Road": "Дорога",
+    "Puddles": "Лужи",
+    "Snow": "Снег",
+    # Accessible diagram title and tooltips.
+    "TEB-MSU urban canopy thermal network and coupling interfaces": (
+        "Тепловая сеть городского покрова и интерфейсы сопряжения TEB-MSU"
+    ),
+    "Garden: external layered land surface model or built-in diagnostic proxy": (
+        "Модель сада с выбором внешней слоистой модели поверхности суши или встроенной диагностической схемы"
+    ),
+    "Green roof: external layered land surface model or built-in diagnostic proxy": (
+        "Модель зелёной крыши с выбором внешней слоистой модели поверхности суши или встроенной диагностической схемы"
+    ),
+    "Side view of the car on the left side of the road": "Вид сбоку на автомобиль на левой стороне дороги",
+    "Outdoor air-conditioning unit on the canyon-facing wall": "Наружный блок кондиционера на стене каньона",
+    "Condenser fan": "Вентилятор конденсатора",
+    "Window on the canyon-facing wall": "Окно на стене, выходящей в каньон",
+    "Two lower windows on the canyon-facing wall": "Два нижних окна на стене, выходящей в каньон",
+    "Right roof liquid water storage and moisture exchange with the atmosphere": (
+        "Запас жидкой воды на правой крыше и обмен влагой с атмосферой"
+    ),
+    "Right roof snow temperature and heat exchange with the atmosphere": (
+        "Температура снега на правой крыше и теплообмен с атмосферой"
+    ),
+    "Building energy exchange between indoor air and canyon air via the window and outdoor unit": (
+        "Теплообмен воздуха здания с воздухом каньона через окно и наружный блок кондиционера"
+    ),
+    "Explicit heat conduction from the road surface through the subsurface layers": (
+        "Явный расчёт теплопроводности от поверхности дороги через её слои"
+    ),
+    "Road snow temperature and heat exchange with canyon air": "Температура снега на дороге и теплообмен с каньоном",
+    "Road liquid water storage and moisture exchange with canyon air": "Запас воды на дороге и обмен влагой с каньоном",
+    "Anthropogenic sensible heat from traffic entering the canyon air balance": (
+        "Антропогенный поток явного тепла от транспорта в воздух каньона"
+    ),
+    "Aggregation of fluxes from all urban surfaces": "Агрегация потоков от всех городских поверхностей",
+}
+
+
+def draw_svg(language):
+    russian = language == "ru"
+
+    def label(caption):
+        return RUSSIAN_LABELS[caption] if russian else caption
+
+    # Allow wider transfer labels while retaining the geometry of the urban canopy.
+    left_margin = 20 if russian else 0
+    right_margin = 42 if russian else 0
+    layout_shift_x = LAYOUT_SHIFT_X + left_margin
+    canvas_width = CANVAS_WIDTH + left_margin + right_margin
+    model_x = LAND_MODEL_X - left_margin
+    atmosphere_model_width = 206 if russian else LAND_MODEL_WIDTH
+    roof_layers_y = 420 if russian else 408
+    description = RUSSIAN_DESCRIPTION if russian else ENGLISH_DESCRIPTION
+    roof = branch(
+        "Green roof", 300, "green-roof",
+        ((LAND_SURFACE_LINK_X, 300), (851, 300), (GREEN_ROOF_X, ROOF_NODE_LEVEL)),
+        ("Atmospheric", "forcing", "Exchange coeffs."), label=label, model_x=model_x, dashed_return=True,
+    )
+    garden = branch(
+        "Garden", 523, "garden",
+        ((LAND_SURFACE_LINK_X, 523), (872, 523), (872, 650), (GARDEN_SURFACE_X, 650), (GARDEN_SURFACE_X, GARDEN_SURFACE_Y)),
+        ("Canyon forcing", "(T, q, wind,", "net radiation)", "Exchange coeffs."),
+        label=label, model_x=model_x,
+    )
+    green_roof_style = f' text-anchor="end"\n            fill="{LABEL_TEXT}" font-size="{FEATURE_LABEL_SIZE}"'
+    green_roof_caption = "\n      ".join(
+        text_lines(GREEN_ROOF_X - 12, ROOF_LABEL_Y, label(("Green roof",)), attributes=green_roof_style)
+    )
+    bem_details = label(("Windows and HVAC", "Internal heat gains"))
+    bem_details_y = 437 - (len(bem_details) - 1) * 17
+    bem_details_style = f' font-size="{EXCHANGE_LABEL_SIZE}"'
+    bem_details_caption = "\n        ".join(
+        text_lines(1146, bem_details_y, bem_details, spacing=17, attributes=bem_details_style)
+    )
+    canyon_air = label(("Canyon air",))
+    canyon_air_y = 488 - (len(canyon_air) - 1) * EXCHANGE_LABEL_SPACING
+    canyon_air_style = f' fill="{LABEL_TEXT}"\n          font-size="{MODEL_HEADING_SIZE}" font-weight="700"'
+    canyon_air_caption = "\n    ".join(
+        text_lines(ATMOSPHERE_X + 12, canyon_air_y, canyon_air, attributes=canyon_air_style)
+    )
+    svg = f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="{canvas_width}" height="752"
+     viewBox="0 0 {canvas_width} 752" xml:lang="{language}" role="img" aria-labelledby="title description"
+     font-family="Arial, DejaVu Sans, sans-serif">
+  <title id="title">{label("TEB-MSU urban canopy thermal network and coupling interfaces")}</title>
+  <desc id="description">
+{description}
   </desc>
 
-  <g id="teb-msu-layout" transform="translate({LAYOUT_SHIFT_X},0)"
+  <g id="teb-msu-layout" transform="translate({layout_shift_x},0)"
      font-family="Arial, DejaVu Sans, sans-serif">
   <g fill="{EXTERNAL_MODEL_TEXT}" font-size="17.5" font-weight="700">
-    <text x="{LAND_MODEL_X}" y="211">External land</text>
-    <text x="{LAND_MODEL_X}" y="231">surface models</text>
+    <text x="{model_x}" y="211">{label("External land")}</text>
+    <text x="{model_x}" y="231">{label("surface models")}</text>
   </g>
   <g id="teb-msu-domain">
     <rect x="{DOMAIN_LEFT}" y="139" width="{DOMAIN_RIGHT-DOMAIN_LEFT}" height="598" rx="4" ry="4"
@@ -512,34 +703,34 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
   <g id="network-key" transform="translate({DOMAIN_LEFT + 26},0)"
      fill="{SECONDARY_TEXT}" font-size="{LAYER_LABEL_SIZE}">
     {model_node(4.15, 205)}
-    <text x="56" y="210">Model node</text>
+    <text x="56" y="210">{label("Model node")}</text>
     {interaction(0, 224, 44, 224)}
-    <text x="56" y="229">Physical interaction</text>
+    <text x="56" y="229">{label("Physical interaction")}</text>
     {interaction(0, 243, 44, 243, air_exchange=True)}
-    <text x="56" y="248">Turbulent exchange</text>
+    <text x="56" y="248">{label("Turbulent exchange")}</text>
   </g>
   <g id="atmospheric-coupling">
-    <rect x="{ATMOSPHERIC_INTERFACE_X - LAND_MODEL_WIDTH / 2}" y="20" width="{LAND_MODEL_WIDTH}" height="56" rx="3" ry="3"
+    <rect x="{ATMOSPHERIC_INTERFACE_X - atmosphere_model_width / 2}" y="20" width="{atmosphere_model_width}" height="56" rx="3" ry="3"
           fill="{EXTERNAL_MODEL_FILL}" stroke="{EXTERNAL_MODEL_EDGE}" stroke-width="1.6"/>
     <text x="{ATMOSPHERIC_INTERFACE_X}" y="54" text-anchor="middle" fill="{EXTERNAL_MODEL_TEXT}"
-          font-size="{MODEL_HEADING_SIZE}" font-weight="700">Atmospheric model</text>
+          font-size="{MODEL_HEADING_SIZE}" font-weight="700">{label("Atmospheric model")}</text>
     <g id="atmosphere-to-teb">
       {exchange_arrow(ATMOSPHERIC_INTERFACE_X - EXCHANGE_ARROW_OFFSET, 76,
                       ATMOSPHERIC_INTERFACE_X - EXCHANGE_ARROW_OFFSET, 185)}
-      {exchange_label(ATMOSPHERIC_INTERFACE_X - EXCHANGE_ARROW_OFFSET - 12, 98, air_to_teb, anchor="end")}
+      {exchange_label(ATMOSPHERIC_INTERFACE_X - EXCHANGE_ARROW_OFFSET - 12, 98, label(air_to_teb), anchor="end")}
     </g>
     <g id="teb-to-atmosphere">
       {exchange_arrow(ATMOSPHERIC_INTERFACE_X + EXCHANGE_ARROW_OFFSET, 185,
                       ATMOSPHERIC_INTERFACE_X + EXCHANGE_ARROW_OFFSET, 76)}
-      {exchange_label(ATMOSPHERIC_INTERFACE_X + EXCHANGE_ARROW_OFFSET + 12, 98, teb_to_air, anchor="start")}
+      {exchange_label(ATMOSPHERIC_INTERFACE_X + EXCHANGE_ARROW_OFFSET + 12, 98, label(teb_to_air), anchor="start")}
     </g>
     <g id="atmospheric-forcing-interface">
       <path id="atmospheric-level-line"
             d="{dashed_line(925, ATMOSPHERIC_LEVEL, ATMOSPHERIC_INTERFACE_LEFT, ATMOSPHERIC_LEVEL)}"
             fill="none" stroke="{OUTLINE_COLOR}" stroke-width="1.55" stroke-linecap="round"/>
       <text x="{ATMOSPHERIC_INTERFACE_LEFT-14}" y="{ATMOSPHERIC_LEVEL-13}" text-anchor="end"
-            fill="{SECONDARY_TEXT}" font-size="{FEATURE_LABEL_SIZE}">Atmospheric forcing level</text>
-      {interface_card(ATMOSPHERIC_INTERFACE_X, ATMOSPHERIC_LEVEL, "Atmosphere", "Coupling interface",
+            fill="{SECONDARY_TEXT}" font-size="{FEATURE_LABEL_SIZE}">{label("Atmospheric forcing level")}</text>
+      {interface_card(ATMOSPHERIC_INTERFACE_X, ATMOSPHERIC_LEVEL, label(("Atmosphere", "interface")),
                       width=ATMOSPHERIC_INTERFACE_WIDTH, palette=ATMOSPHERIC_INTERFACE_PALETTE)}
     </g>
   </g>
@@ -571,7 +762,7 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
                  fill="{SNOW_FILL}"/>
       </g>
     </g>
-    {traffic_vehicle()}
+    {traffic_vehicle(label)}
     <path d="M 1055,608 l 3,-4 m 16,4 l 3,-4 m 16,4 l 3,-4 m 16,4 l 3,-4 m 16,4 l 3,-4
              M 1068,595 l 3,-4 m 16,4 l 3,-4 m 16,4 l 3,-4 m 16,4 l 3,-4 m 16,4 l 3,-4
              M 1082,584 l 3,-4 m 16,4 l 3,-4 m 16,4 l 3,-4 m 16,4 l 3,-4"
@@ -584,12 +775,12 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
       <g id="left-bem-openings" transform="matrix(1,{BEM_FACADE_SLOPE:.6f},0,1,{LEFT_WALL_FACE_X},{BEM_OPENINGS_Y})"
          stroke="#4f6f7f">
         <g id="left-bem-window">
-          <title>Window on the canyon-facing wall</title>
+          <title>{label("Window on the canyon-facing wall")}</title>
           {bem_window(BEM_WINDOW_OFFSET)}
         </g>
-        {bem_outdoor_unit()}
+        {bem_outdoor_unit(label)}
         <g id="left-bem-lower-windows" transform="translate(0,75)">
-          <title>Two lower windows on the canyon-facing wall</title>
+          <title>{label("Two lower windows on the canyon-facing wall")}</title>
           {bem_window(BEM_WINDOW_OFFSET)}
           {bem_window(BEM_LOWER_WINDOW_OFFSET)}
         </g>
@@ -640,8 +831,7 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
   <g id="physical-node-interactions">
     <g id="green-roof-to-atmosphere">
       {interaction(GREEN_ROOF_X, ATMOSPHERIC_LEVEL, GREEN_ROOF_X, ROOF_NODE_LEVEL, air_exchange=True)}
-      <text x="{GREEN_ROOF_X - 12}" y="{ROOF_LABEL_Y}" text-anchor="end"
-            fill="{LABEL_TEXT}" font-size="{FEATURE_LABEL_SIZE}">Green roof</text>
+      {green_roof_caption}
     </g>
     <g id="left-roof-to-atmosphere">
       {interaction(LEFT_INDOOR_X, ATMOSPHERIC_LEVEL, LEFT_INDOOR_X, ROOF_NODE_LEVEL, air_exchange=True)}
@@ -653,15 +843,15 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
       <g id="roof-to-atmosphere">
         {interaction(RIGHT_INDOOR_X, 337, RIGHT_INDOOR_X, ROOF_NODE_LEVEL, air_exchange=True)}
         <text x="{RIGHT_INDOOR_X - 14}" y="{ROOF_LABEL_Y}" text-anchor="end" fill="{LABEL_TEXT}"
-              font-size="{FEATURE_LABEL_SIZE}">Conventional roof</text>
+              font-size="{FEATURE_LABEL_SIZE}">{label("Conventional roof")}</text>
       </g>
       <g id="roof-water-to-atmosphere">
-        <title>Right roof liquid water storage and moisture exchange with the atmosphere</title>
+        <title>{label("Right roof liquid water storage and moisture exchange with the atmosphere")}</title>
         {interaction(RIGHT_ROOF_WATER_NODE[0], 337, *RIGHT_ROOF_WATER_NODE, air_exchange=True)}
         {model_node(*RIGHT_ROOF_WATER_NODE)}
       </g>
       <g id="roof-snow-to-atmosphere">
-        <title>Right roof snow temperature and heat exchange with the atmosphere</title>
+        <title>{label("Right roof snow temperature and heat exchange with the atmosphere")}</title>
         {interaction(RIGHT_ROOF_SNOW_NODE[0], 337, *RIGHT_ROOF_SNOW_NODE, air_exchange=True)}
         {model_node(*RIGHT_ROOF_SNOW_NODE)}
       </g>
@@ -669,8 +859,8 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
     <g id="solar-panel-to-atmosphere">
       {interaction(SOLAR_PANEL_X, ATMOSPHERIC_LEVEL, SOLAR_PANEL_X, ROOF_NODE_LEVEL)}
       <g fill="{LABEL_TEXT}" font-size="{FEATURE_LABEL_SIZE}">
-        <text x="{SOLAR_PANEL_X + 14}" y="{ROOF_LABEL_Y}">Solar</text>
-        <text x="{SOLAR_PANEL_X + 14}" y="{ROOF_LABEL_Y + 18}">panel</text>
+        <text x="{SOLAR_PANEL_X + 14}" y="{ROOF_LABEL_Y}">{label("Solar")}</text>
+        <text x="{SOLAR_PANEL_X + 14}" y="{ROOF_LABEL_Y + 18}">{label("panel")}</text>
       </g>
     </g>
     <g id="canyon-to-atmosphere">
@@ -678,14 +868,14 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
     </g>
     <g id="left-wall-to-canyon">
       {interaction(1055, 500, 1224, 500, air_exchange=True)}
-      <text x="1094" y="490" text-anchor="middle" fill="{LABEL_TEXT}" font-size="{FEATURE_LABEL_SIZE}">Wall</text>
+      <text x="1094" y="490" text-anchor="middle" fill="{LABEL_TEXT}" font-size="{FEATURE_LABEL_SIZE}">{label("Wall")}</text>
     </g>
     <g id="right-wall-to-canyon">
       {interaction(1224, 500, 1393, 500, air_exchange=True)}
-      <text x="1354" y="490" text-anchor="middle" fill="{LABEL_TEXT}" font-size="{FEATURE_LABEL_SIZE}">Wall</text>
+      <text x="1354" y="490" text-anchor="middle" fill="{LABEL_TEXT}" font-size="{FEATURE_LABEL_SIZE}">{label("Wall")}</text>
     </g>
     <g id="left-bem-air-link">
-      <title>Building energy exchange between indoor air and canyon air via the window and outdoor unit</title>
+      <title>{label("Building energy exchange between indoor air and canyon air via the window and outdoor unit")}</title>
       <g class="physical-interaction" fill="none" stroke="{BEM_AIR_EXCHANGE}" stroke-width="{INTERACTION_WIDTH}"
          stroke-linecap="round" stroke-linejoin="round">
         <g id="bem-indoor-links">
@@ -705,9 +895,8 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
       <circle cx="{bem_fork[0]}" cy="{bem_fork[1]}" r="2" fill="{BEM_AIR_EXCHANGE}"/>
       <circle cx="{bem_merge_x}" cy="{ac_line_y}" r="2" fill="{BEM_AIR_EXCHANGE}"/>
       <g id="bem-label" text-anchor="middle" fill="{BEM_AIR_EXCHANGE}">
-        <text x="1146" y="401" font-size="{MODEL_HEADING_SIZE}" font-weight="700">BEM</text>
-        <text x="1146" y="420" font-size="{EXCHANGE_LABEL_SIZE}">Windows and HVAC</text>
-        <text x="1146" y="437" font-size="{EXCHANGE_LABEL_SIZE}">Internal heat gains</text>
+        <text x="1146" y="{bem_details_y - 19}" font-size="{MODEL_HEADING_SIZE}" font-weight="700">BEM</text>
+        {bem_details_caption}
       </g>
     </g>
     <path id="ground-to-canyon-bus" class="physical-interaction"
@@ -721,35 +910,35 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
       {interaction(ROAD_SURFACE_NODE[0], 540, *ROAD_SURFACE_NODE, air_exchange=True)}
     </g>
     <g id="road-layer-interactions">
-      <title>Explicit heat conduction from the road surface through the subsurface layers</title>
+      <title>{label("Explicit heat conduction from the road surface through the subsurface layers")}</title>
       {road_layer_interactions()}
     </g>
     <g id="road-snow-to-canyon">
-      <title>Road snow temperature and heat exchange with canyon air</title>
+      <title>{label("Road snow temperature and heat exchange with canyon air")}</title>
       {interaction(ROAD_SNOW_NODE[0], 540, *ROAD_SNOW_NODE, air_exchange=True)}
       {model_node(*ROAD_SNOW_NODE)}
     </g>
     <g id="road-water-to-canyon">
-      <title>Road liquid water storage and moisture exchange with canyon air</title>
+      <title>{label("Road liquid water storage and moisture exchange with canyon air")}</title>
       {interaction(ROAD_WATER_NODE[0], 540, *ROAD_WATER_NODE, air_exchange=True)}
       {model_node(*ROAD_WATER_NODE)}
     </g>
     <g id="traffic-heat-to-canyon">
-      <title>Anthropogenic sensible heat from traffic entering the canyon air balance</title>
+      <title>{label("Anthropogenic sensible heat from traffic entering the canyon air balance")}</title>
       <path id="traffic-heat-arrow" class="physical-interaction"
             d="M {CAR_X},{CAR_BASE_Y - CAR_ROOF_HEIGHT * CAR_SCALE:.3f} V 546 H {ATMOSPHERE_X} V 511"
             fill="none" stroke="{TRAFFIC_HEAT}" stroke-width="{INTERACTION_WIDTH}" stroke-linejoin="miter"/>
       <path d="M {ATMOSPHERE_X},505 L {ATMOSPHERE_X - 3.43},512 H {ATMOSPHERE_X + 3.43} Z" fill="{TRAFFIC_HEAT}"/>
-      <g id="traffic-heat-label" text-anchor="end" fill="{TRAFFIC_HEAT}" font-size="{EXCHANGE_LABEL_SIZE}" font-weight="700">
-        <text x="{CAR_X - 6}" y="554">Traffic</text>
-        <text x="{CAR_X - 6}" y="568">heat</text>
+      <g id="traffic-heat-label" text-anchor="end" fill="{TRAFFIC_HEAT}" font-size="{EXCHANGE_LABEL_SIZE}">
+        <text x="{CAR_X - 5}" y="554">{label("Traffic")}</text>
+        <text x="{CAR_X - 5}" y="568">{label("heat")}</text>
       </g>
     </g>
     <g id="left-building-thermal-nodes">
-      {building_temperature_nodes(LEFT_INDOOR_X, 1055, (1007, 1019, 1031), label_x=961)}
+      {building_temperature_nodes(LEFT_INDOOR_X, 1055, (1007, 1019, 1031), label_x=961, caption=label(("Indoor air",)))}
     </g>
     <g id="right-building-thermal-nodes">
-      {building_temperature_nodes(RIGHT_INDOOR_X, 1393, (1441, 1429, 1417), label_x=1487)}
+      {building_temperature_nodes(RIGHT_INDOOR_X, 1393, (1441, 1429, 1417), label_x=1487, caption=label(("Indoor air",)))}
     </g>
     {model_node(ATMOSPHERE_X, ATMOSPHERIC_LEVEL, 5)}
     {model_node(GREEN_ROOF_X, ROOF_NODE_LEVEL)}
@@ -757,12 +946,11 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
     {model_node(1224, 500, 5)}
     {model_node(GARDEN_SURFACE_X, GARDEN_SURFACE_Y)}
     {model_node(*ROAD_SURFACE_NODE)}
-    <text x="{ATMOSPHERE_X + 12}" y="488" fill="{LABEL_TEXT}"
-          font-size="{MODEL_HEADING_SIZE}" font-weight="700">Canyon air</text>
+    {canyon_air_caption}
   </g>
 
   <g id="urban-flux-aggregation" fill="{EXCHANGE}">
-    <title>Aggregation of fluxes from all urban surfaces</title>
+    <title>{label("Aggregation of fluxes from all urban surfaces")}</title>
     <!-- The small gaps in the brace leave the thermal wires visually separate. -->
     <path id="urban-surfaces-brace"
           d="M 921,297 C 921,287 931,283 945,283 H {GREEN_ROOF_X - 4.5}
@@ -776,34 +964,41 @@ svg = f'''<?xml version="1.0" encoding="UTF-8"?>
     <path id="urban-flux-output" d="M 1254,251 V 232" fill="none" stroke="{EXCHANGE}" stroke-width="2.7"/>
     <path d="M 1249,234 H 1259 L 1254,222 Z"/>
     <g id="aggregation-label" font-size="{FEATURE_LABEL_SIZE}" font-weight="700">
-      <text x="1270" y="239">Aggregation over</text>
-      <text x="1270" y="255">different surfaces</text>
+      <text x="1284" y="236">{label("Aggregation over")}</text>
+      <text x="1284" y="250">{label("different surfaces")}</text>
     </g>
-    <text id="aggregated-fluxes" x="1270" y="273" font-size="{MODEL_DETAIL_SIZE}">Urban heat and moisture fluxes</text>
+    <g id="aggregated-fluxes" font-size="{MODEL_DETAIL_SIZE}">
+      <text x="1284" y="265">{label("Urban heat and")}</text>
+      <text x="1284" y="279">{label("moisture fluxes")}</text>
+    </g>
   </g>
 
   <g id="structural-layer-labels" fill="{LABEL_TEXT}" font-size="{LAYER_LABEL_SIZE}">
-    <path d="M 1019,604 V 622 M 912,404 H 916 V 441 H 930 M {ROAD_NEAR_CENTRE},{ROAD_LAYER_BOTTOM} V 682"
+    <path d="M 1019,604 V 622 M 912,{roof_layers_y - 4} H 916 V 441 H 930 M {ROAD_NEAR_CENTRE},{ROAD_LAYER_BOTTOM} V 682"
           fill="none" stroke="{LAYER_EDGE}" stroke-width="1.25"/>
-    <text x="1019" y="637" text-anchor="middle">Wall layers</text>
-    <text x="906" y="408" text-anchor="end">Roof layers</text>
-    <text x="{ROAD_NEAR_CENTRE}" y="697" text-anchor="middle">Road layers</text>
+    <text x="1019" y="637" text-anchor="middle">{label("Wall layers")}</text>
+    <text x="906" y="{roof_layers_y}" text-anchor="end">{label("Roof layers")}</text>
+    <text x="{ROAD_NEAR_CENTRE}" y="697" text-anchor="middle">{label("Road layers")}</text>
   </g>
   </g>
 
   <g id="surface-interaction-labels" fill="{LABEL_TEXT}" font-size="{EXCHANGE_LABEL_SIZE}" font-weight="400" text-anchor="end">
-    <text x="{GARDEN_SURFACE_X - 7}" y="569">Garden</text>
-    <text x="{ROAD_SURFACE_NODE[0] - 7}" y="569">Road</text>
-    <text x="{ROAD_WATER_NODE[0] - 6}" y="569">Puddles</text>
-    <text x="{ROAD_SNOW_NODE[0] - 6}" y="569">Snow</text>
+    <text x="{GARDEN_SURFACE_X - 7}" y="569">{label("Garden")}</text>
+    <text x="{ROAD_SURFACE_NODE[0] - 7}" y="569">{label("Road")}</text>
+    <text x="{ROAD_WATER_NODE[0] - 6}" y="569">{label("Puddles")}</text>
+    <text x="{ROAD_SNOW_NODE[0] - 6}" y="569">{label("Snow")}</text>
   </g>
   </g>
 </svg>
 '''
 
-svg = "\n".join(line.rstrip() for line in svg.splitlines()) + "\n"
+    return "\n".join(line.rstrip() for line in svg.splitlines()) + "\n"
+
+
+svg = draw_svg("en")
 
 if __name__ == "__main__":
-    output = Path(__file__).resolve().parents[1] / "img" / "teb-msu-coupling.svg"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(svg, encoding="utf-8")
+    output = Path(__file__).resolve().parents[1] / "img"
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "teb-msu-coupling.svg").write_text(svg, encoding="utf-8")
+    (output / "teb-msu-coupling-ru.svg").write_text(draw_svg("ru"), encoding="utf-8")

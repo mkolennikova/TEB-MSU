@@ -5,9 +5,11 @@
   <title id="title">TEB-MSU urban canopy thermal network and coupling interfaces</title>
   <desc id="description">
     Each arrow between an external model and an interface is labelled with the groups of data exchanged in that direction.
-    The atmosphere supplies air state, wind, radiation and precipitation and receives urban surface fluxes, properties and exchange coefficients.
-    The external garden receives canyon air and radiative forcing and exchange coefficients. Garden and Green Roof return surface states and properties, heat and moisture fluxes and runoff.
-    A dashed arrow marks the potential return path for atmospheric forcing and exchange coefficients for the green roof.
+    The atmosphere supplies air temperature, specific humidity, surface pressure, wind, precipitation and downward radiation.
+    TEB-MSU returns urban surface fluxes, surface state, radiative properties and exchange coefficients.
+    The external garden receives canyon forcing (air temperature, specific humidity, wind and net radiation) and exchange coefficients.
+    Both external land surface models return surface state and properties, plus heat and moisture fluxes.
+    A dashed arrow marks the potential path to the external green roof for atmospheric forcing and exchange coefficients.
     The atmospheric coupling interface connects to the dashed horizontal forcing line on the right. A green brace groups the urban surfaces and one arrow carries their aggregate heat and moisture fluxes to this line.
     Purple BEM links connect indoor air in the left building to canyon air via a window and an outdoor air-conditioning unit.
     The canyon-side segments meet the centres of the window and the unit. At the matching heights, the branches run horizontally from the cut edge before turning toward the indoor air node.
@@ -52,11 +54,11 @@
           font-size="16.5" font-weight="700">Atmospheric model</text>
     <g id="atmosphere-to-teb">
       <path d="M 1581,76 L 1581.00,178.76" fill="none" stroke="#276649" stroke-width="2.3"/><path d="M 1581,185 L 1577.08,177.00 1584.92,177.00 Z" fill="#276649" stroke="none"/>
-      <g text-anchor="end" fill="#3f454b" font-size="13.5"><text x="1569" y="98">Air state and wind</text> <text x="1569" y="115">Downward radiation</text> <text x="1569" y="132">Precipitation</text></g>
+      <g text-anchor="end" fill="#3f454b" font-size="15"><text x="1569" y="98">Atmospheric forcing</text> <text x="1569" y="116">(T, q, p, wind, precipitation,</text> <text x="1569" y="134">downward radiation)</text></g>
     </g>
     <g id="teb-to-atmosphere">
       <path d="M 1603,185 L 1603.00,82.24" fill="none" stroke="#276649" stroke-width="2.3"/><path d="M 1603,76 L 1606.92,84.00 1599.08,84.00 Z" fill="#276649" stroke="none"/>
-      <g text-anchor="start" fill="#3f454b" font-size="13.5"><text x="1615" y="98">Urban surface fluxes</text> <text x="1615" y="115">Surface state</text> <text x="1615" y="132">Radiative properties</text> <text x="1615" y="149">Exchange coefficients</text></g>
+      <g text-anchor="start" fill="#3f454b" font-size="15"><text x="1615" y="98">Urban surface fluxes</text> <text x="1615" y="116">Surface state</text> <text x="1615" y="134">Radiative properties</text> <text x="1615" y="152">Exchange coeffs.</text></g>
     </g>
     <g id="atmospheric-forcing-interface">
       <path id="atmospheric-level-line"
@@ -66,8 +68,10 @@
             fill="#514a42" font-size="15.5">Atmospheric forcing level</text>
       <rect x="1518" y="185" width="148" height="74" rx="3" ry="3"
           fill="#e4eef7" stroke="#4d6885" stroke-width="1.8"/>
-    <text x="1592" y="217" text-anchor="middle" fill="#223c56" font-size="19" font-weight="700">Atmosphere</text>
-    <text x="1592" y="238" text-anchor="middle" fill="#46596b" font-size="14.5">Coupling interface</text>
+    <text text-anchor="middle" fill="#223c56" font-size="16.5" font-weight="700">
+      <tspan x="1592" y="217">Atmosphere</tspan>
+      <tspan x="1592" y="237">interface</tspan>
+    </text>
     </g>
   </g>
 
@@ -223,7 +227,7 @@
 
 
   <g id="green-roof-surface-options">
-    <title>Green Roof: external layered land surface model or built-in diagnostic proxy</title>
+    <title>Green roof: external layered land surface model or built-in diagnostic proxy</title>
     <g id="green-roof-external-model">
       <rect x="206" y="258" width="185" height="84" rx="3" ry="3"
             fill="#f2f3f3" stroke="#858a8f" stroke-width="1.6"/>
@@ -234,16 +238,16 @@
 <path d="M 252,312 l 10,-6 v 9 l -10,6 Z" fill="#7d8389"/><rect x="218" y="312" width="34" height="9" fill="#979ca1"/>
 <path d="M 218,285 l 10,-6 h 34 l -10,6 Z" fill="#f1f2f3"/></g>
       <g fill="#3f454b">
-        <text x="270" y="286" font-size="16.5" font-weight="700">External land</text>
-        <text x="270" y="305" font-size="16.5" font-weight="700">surface model</text>
-        <text x="270" y="324" font-size="13">Layered column</text>
+        <text x="266" y="286" font-size="16.5" font-weight="700">External land</text>
+        <text x="266" y="305" font-size="16.5" font-weight="700">surface model</text>
+        <text x="266" y="324" font-size="15">Layered column</text>
       </g>
     </g>
     <g id="green-roof-external-exchanges">
       <path d="M 391,289 L 514.76,289.00" fill="none" stroke="#276649" stroke-width="2.3"/><path d="M 521,289 L 513.00,292.92 513.00,285.08 Z" fill="#276649" stroke="none"/>
-      <g text-anchor="middle" fill="#3f454b" font-size="13.5"><text x="456" y="229">Surface state</text> <text x="456" y="246">and properties</text> <text x="456" y="263">Heat and moisture</text> <text x="456" y="280">fluxes and runoff</text></g>
+      <g text-anchor="middle" fill="#3f454b" font-size="15"><text x="456" y="226">Surface state</text> <text x="456" y="244">&amp; properties</text> <text x="456" y="262">Heat &amp; moisture</text> <text x="456" y="280">fluxes</text></g>
       <path d="M 521.00,311.00 L 515.00,311.00 M 511.00,311.00 L 505.00,311.00 M 501.00,311.00 L 495.00,311.00 M 491.00,311.00 L 485.00,311.00 M 481.00,311.00 L 475.00,311.00 M 471.00,311.00 L 465.00,311.00 M 461.00,311.00 L 455.00,311.00 M 451.00,311.00 L 445.00,311.00 M 441.00,311.00 L 435.00,311.00 M 431.00,311.00 L 425.00,311.00 M 421.00,311.00 L 415.00,311.00 M 411.00,311.00 L 405.00,311.00 M 401.00,311.00 L 397.24,311.00" fill="none" stroke="#276649" stroke-width="2.3"/><path d="M 391,311 L 399.00,307.08 399.00,314.92 Z" fill="#276649" stroke="none"/>
-      <g text-anchor="middle" fill="#3f454b" font-size="13.5"><text x="456" y="332">Atmospheric forcing</text> <text x="456" y="349">Exchange</text> <text x="456" y="366">coefficients</text></g>
+      <g text-anchor="middle" fill="#3f454b" font-size="15"><text x="456" y="332">Atmospheric</text> <text x="456" y="350">forcing</text> <text x="456" y="368">Exchange coeffs.</text></g>
     </g>
     <g id="green-roof-interface-links" fill="none" stroke="#276649" stroke-width="1.65" stroke-linecap="round">
       <path d="M 637.00,300.00 L 643.00,300.00 M 647.00,300.00 L 653.00,300.00 M 657.00,300.00 L 663.00,300.00 M 667.00,300.00 L 673.00,300.00 M 677.00,300.00 L 683.00,300.00 M 687.00,300.00 L 693.00,300.00 M 697.00,300.00 L 703.00,300.00 M 707.00,300.00 L 713.00,300.00 M 717.00,300.00 L 723.00,300.00 M 727.00,300.00 L 733.00,300.00 M 737.00,300.00 L 743.00,300.00 M 747.00,300.00 L 753.00,300.00 M 757.00,300.00 L 763.00,300.00 M 767.00,300.00 L 773.00,300.00 M 777.00,300.00 L 783.00,300.00 M 787.00,300.00 L 793.00,300.00 M 797.00,300.00 L 803.00,300.00 M 807.00,300.00 L 813.00,300.00"/>
@@ -254,22 +258,24 @@
 
     <rect x="521" y="263" width="116" height="74" rx="3" ry="3"
           fill="#e9f1e1" stroke="#658052" stroke-width="1.8"/>
-    <text x="579" y="295" text-anchor="middle" fill="#304a29" font-size="19" font-weight="700">Green Roof</text>
-    <text x="579" y="316" text-anchor="middle" fill="#395333" font-size="14.5">LSM interface</text>
+    <text text-anchor="middle" fill="#304a29" font-size="16.5" font-weight="700">
+      <tspan x="579" y="295">Green roof</tspan>
+      <tspan x="579" y="315">interface</tspan>
+    </text>
 
-    <rect x="645" y="348" width="168" height="59" rx="3" ry="3"
+    <rect x="619" y="348" width="194" height="59" rx="3" ry="3"
           fill="#eef5e7" stroke="#658052" stroke-width="1.6"/>
-    <path d="M 655,382 l 8,-9 h 24 l -8,9 Z" fill="#93c653" stroke="#466d36" stroke-width="1.3"/>
-    <path d="M 662,380 l 2,-3 m 5,3 l 2,-3 m 5,3 l 2,-3"
+    <path d="M 629,382 l 8,-9 h 24 l -8,9 Z" fill="#93c653" stroke="#466d36" stroke-width="1.3"/>
+    <path d="M 636,380 l 2,-3 m 5,3 l 2,-3 m 5,3 l 2,-3"
           fill="none" stroke="#4e7935" stroke-width="1.15" stroke-linecap="round"/>
-    <text x="692" y="374" fill="#304a29"
+    <text x="666" y="374" fill="#304a29"
           font-size="16.5" font-weight="700">Built-in proxy</text>
-    <text x="692" y="394" fill="#395333"
-          font-size="13">Diagnostic surface</text>
+    <text x="666" y="394" fill="#395333"
+          font-size="15">Diagnostic surface</text>
 
     <circle cx="831" cy="300" r="18" fill="#fff" stroke="#666054" stroke-width="1.6"/>
     <text x="831" y="305" text-anchor="middle" fill="#413a31"
-          font-size="13.5" font-weight="700">OR</text>
+          font-size="15" font-weight="700">OR</text>
   </g>
 
   <g id="garden-surface-options">
@@ -284,16 +290,16 @@
 <path d="M 252,535 l 10,-6 v 9 l -10,6 Z" fill="#7d8389"/><rect x="218" y="535" width="34" height="9" fill="#979ca1"/>
 <path d="M 218,508 l 10,-6 h 34 l -10,6 Z" fill="#f1f2f3"/></g>
       <g fill="#3f454b">
-        <text x="270" y="509" font-size="16.5" font-weight="700">External land</text>
-        <text x="270" y="528" font-size="16.5" font-weight="700">surface model</text>
-        <text x="270" y="547" font-size="13">Layered column</text>
+        <text x="266" y="509" font-size="16.5" font-weight="700">External land</text>
+        <text x="266" y="528" font-size="16.5" font-weight="700">surface model</text>
+        <text x="266" y="547" font-size="15">Layered column</text>
       </g>
     </g>
     <g id="garden-external-exchanges">
       <path d="M 391,512 L 514.76,512.00" fill="none" stroke="#276649" stroke-width="2.3"/><path d="M 521,512 L 513.00,515.92 513.00,508.08 Z" fill="#276649" stroke="none"/>
-      <g text-anchor="middle" fill="#3f454b" font-size="13.5"><text x="456" y="452">Surface state</text> <text x="456" y="469">and properties</text> <text x="456" y="486">Heat and moisture</text> <text x="456" y="503">fluxes and runoff</text></g>
+      <g text-anchor="middle" fill="#3f454b" font-size="15"><text x="456" y="449">Surface state</text> <text x="456" y="467">&amp; properties</text> <text x="456" y="485">Heat &amp; moisture</text> <text x="456" y="503">fluxes</text></g>
       <path d="M 521,534 L 397.24,534.00" fill="none" stroke="#276649" stroke-width="2.3"/><path d="M 391,534 L 399.00,530.08 399.00,537.92 Z" fill="#276649" stroke="none"/>
-      <g text-anchor="middle" fill="#3f454b" font-size="13.5"><text x="456" y="555">Canyon air and</text> <text x="456" y="572">radiative forcing</text> <text x="456" y="589">Exchange</text> <text x="456" y="606">coefficients</text></g>
+      <g text-anchor="middle" fill="#3f454b" font-size="15"><text x="456" y="555">Canyon forcing</text> <text x="456" y="573">(T, q, wind,</text> <text x="456" y="591">net radiation)</text> <text x="456" y="609">Exchange coeffs.</text></g>
     </g>
     <g id="garden-interface-links" fill="none" stroke="#276649" stroke-width="1.65" stroke-linecap="round">
       <path d="M 637.00,523.00 L 643.00,523.00 M 647.00,523.00 L 653.00,523.00 M 657.00,523.00 L 663.00,523.00 M 667.00,523.00 L 673.00,523.00 M 677.00,523.00 L 683.00,523.00 M 687.00,523.00 L 693.00,523.00 M 697.00,523.00 L 703.00,523.00 M 707.00,523.00 L 713.00,523.00 M 717.00,523.00 L 723.00,523.00 M 727.00,523.00 L 733.00,523.00 M 737.00,523.00 L 743.00,523.00 M 747.00,523.00 L 753.00,523.00 M 757.00,523.00 L 763.00,523.00 M 767.00,523.00 L 773.00,523.00 M 777.00,523.00 L 783.00,523.00 M 787.00,523.00 L 793.00,523.00 M 797.00,523.00 L 803.00,523.00 M 807.00,523.00 L 813.00,523.00"/>
@@ -304,22 +310,24 @@
 
     <rect x="521" y="486" width="116" height="74" rx="3" ry="3"
           fill="#e9f1e1" stroke="#658052" stroke-width="1.8"/>
-    <text x="579" y="518" text-anchor="middle" fill="#304a29" font-size="19" font-weight="700">Garden</text>
-    <text x="579" y="539" text-anchor="middle" fill="#395333" font-size="14.5">LSM interface</text>
+    <text text-anchor="middle" fill="#304a29" font-size="16.5" font-weight="700">
+      <tspan x="579" y="518">Garden</tspan>
+      <tspan x="579" y="538">interface</tspan>
+    </text>
 
-    <rect x="645" y="571" width="168" height="59" rx="3" ry="3"
+    <rect x="619" y="571" width="194" height="59" rx="3" ry="3"
           fill="#eef5e7" stroke="#658052" stroke-width="1.6"/>
-    <path d="M 655,605 l 8,-9 h 24 l -8,9 Z" fill="#93c653" stroke="#466d36" stroke-width="1.3"/>
-    <path d="M 662,603 l 2,-3 m 5,3 l 2,-3 m 5,3 l 2,-3"
+    <path d="M 629,605 l 8,-9 h 24 l -8,9 Z" fill="#93c653" stroke="#466d36" stroke-width="1.3"/>
+    <path d="M 636,603 l 2,-3 m 5,3 l 2,-3 m 5,3 l 2,-3"
           fill="none" stroke="#4e7935" stroke-width="1.15" stroke-linecap="round"/>
-    <text x="692" y="597" fill="#304a29"
+    <text x="666" y="597" fill="#304a29"
           font-size="16.5" font-weight="700">Built-in proxy</text>
-    <text x="692" y="617" fill="#395333"
-          font-size="13">Diagnostic surface</text>
+    <text x="666" y="617" fill="#395333"
+          font-size="15">Diagnostic surface</text>
 
     <circle cx="831" cy="523" r="18" fill="#fff" stroke="#666054" stroke-width="1.6"/>
     <text x="831" y="528" text-anchor="middle" fill="#413a31"
-          font-size="13.5" font-weight="700">OR</text>
+          font-size="15" font-weight="700">OR</text>
   </g>
 
   <g id="physical-node-interactions">
@@ -391,8 +399,8 @@
       <circle cx="1110" cy="453.05" r="2" fill="#713d8a"/>
       <g id="bem-label" text-anchor="middle" fill="#713d8a">
         <text x="1146" y="401" font-size="16.5" font-weight="700">BEM</text>
-        <text x="1146" y="420" font-size="13.5">Windows and HVAC</text>
-        <text x="1146" y="437" font-size="13.5">Internal heat gains</text>
+        <text x="1146" y="420" font-size="15">Windows and HVAC</text>
+        <text x="1146" y="437" font-size="15">Internal heat gains</text>
       </g>
     </g>
     <path id="ground-to-canyon-bus" class="physical-interaction"
@@ -432,9 +440,9 @@
             d="M 1190,571.896 V 546 H 1224 V 511"
             fill="none" stroke="#9f5729" stroke-width="1.8" stroke-linejoin="miter"/>
       <path d="M 1224,505 L 1220.57,512 H 1227.43 Z" fill="#9f5729"/>
-      <g id="traffic-heat-label" text-anchor="end" fill="#9f5729" font-size="13.5" font-weight="700">
-        <text x="1184" y="554">Traffic</text>
-        <text x="1184" y="568">heat</text>
+      <g id="traffic-heat-label" text-anchor="end" fill="#9f5729" font-size="15">
+        <text x="1185" y="554">Traffic</text>
+        <text x="1185" y="568">heat</text>
       </g>
     </g>
     <g id="left-building-thermal-nodes">
@@ -504,10 +512,13 @@
     <path id="urban-flux-output" d="M 1254,251 V 232" fill="none" stroke="#276649" stroke-width="2.7"/>
     <path d="M 1249,234 H 1259 L 1254,222 Z"/>
     <g id="aggregation-label" font-size="15.5" font-weight="700">
-      <text x="1270" y="239">Aggregation over</text>
-      <text x="1270" y="255">different surfaces</text>
+      <text x="1284" y="236">Aggregation over</text>
+      <text x="1284" y="250">different surfaces</text>
     </g>
-    <text id="aggregated-fluxes" x="1270" y="273" font-size="13">Urban heat and moisture fluxes</text>
+    <g id="aggregated-fluxes" font-size="15">
+      <text x="1284" y="265">Urban heat and</text>
+      <text x="1284" y="279">moisture fluxes</text>
+    </g>
   </g>
 
   <g id="structural-layer-labels" fill="#413a31" font-size="14.5">
@@ -519,7 +530,7 @@
   </g>
   </g>
 
-  <g id="surface-interaction-labels" fill="#413a31" font-size="13.5" font-weight="400" text-anchor="end">
+  <g id="surface-interaction-labels" fill="#413a31" font-size="15" font-weight="400" text-anchor="end">
     <text x="1128" y="569">Garden</text>
     <text x="1249" y="569">Road</text>
     <text x="1316" y="569">Puddles</text>

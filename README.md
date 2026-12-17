@@ -13,6 +13,8 @@ TEB-MSU is a single-layer urban canopy model developed at Lomonosov Moscow State
 
 ![TEB-MSU urban canopy and coupling interfaces](illustrations/img/teb-msu-coupling.svg)
 
+[Russian-language version of the diagram](illustrations/img/teb-msu-coupling-ru.svg)
+
 ## Key Features
 
 - **Single-layer urban canopy scheme** with idealized street canyon geometry
