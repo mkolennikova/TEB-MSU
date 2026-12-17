@@ -21,6 +21,8 @@
 !!      10/2026 -- Mikhail Varentsov (MV)
 !!        Extract configurable urban roughness/displacement calculations,
 !!        including Macdonald (1998), from the driver into a shared module.
+!!      12/2026 -- OpenAI Codex
+!!        Reuse the town-length decoder used for offline input validation.
 !!------------------------------------------------------------------------------
 USE MODD_CSTS, ONLY : XKARMAN
 !
@@ -75,83 +77,33 @@ WRITE(*,*) '   teb_ctype_z0_town = ', TRIM(CZ0)
 WRITE(*,*) '   teb_ctype_zd_town = ', TRIM(CZD)
 WRITE(*,*) '   accepted forms: <value> (m), <value>m, <value>H, H/<n>'
 WRITE(*,*) '   named parameterizations: MACDONALD1998, MACDONALD1998SQ'
-STOP
+STOP 1
 END SUBROUTINE URB_AERO_STOP
 
 SUBROUTINE URB_AERO_ONE(CVALUE, PBLD_HEIGHT, PVALUE, LSCHEME, CSCHEME)
 ! Parses one namelist entry of an urban aerodynamic length (see URB_AERO_PARAMS).
 ! If the entry is not a number, it is returned as a parameterization name.
+USE MODD_TEB_OPTION_n, ONLY: TEB_PARSE_TOWN_LENGTH
 CHARACTER(LEN=*),    INTENT(IN)  :: CVALUE       ! namelist entry
 REAL, DIMENSION(:),  INTENT(IN)  :: PBLD_HEIGHT  ! building height (m)
 REAL, DIMENSION(:),  INTENT(OUT) :: PVALUE       ! resulting length (m)
 LOGICAL,             INTENT(OUT) :: LSCHEME      ! true if CVALUE is a scheme name
 CHARACTER(LEN=16),   INTENT(OUT) :: CSCHEME      ! scheme name (upper case)
 
-INTEGER           :: IJ, ILEN, IOS, ICHR
-REAL              :: ZPVAL
-CHARACTER(LEN=16) :: YSTR, YNUM
+CHARACTER :: CFORM
+REAL :: ZPVAL
 
-YSTR = ADJUSTL(CVALUE)
-ILEN = LEN_TRIM(YSTR)
-DO IJ = 1, ILEN
-  ICHR = ICHAR(YSTR(IJ:IJ))
-  IF (ICHR >= ICHAR('a') .AND. ICHR <= ICHAR('z')) YSTR(IJ:IJ) = CHAR(ICHR - 32)
-ENDDO
-
-LSCHEME = .FALSE.
-CSCHEME = ' '
-IF (ILEN == 0) THEN
-  LSCHEME = .TRUE.
-  RETURN
-ENDIF
-
-! 'H/<n>' - building height divided by n
-IF (ILEN > 2) THEN
-  IF (YSTR(1:2) == 'H/') THEN
-    YNUM = YSTR(3:ILEN)
-    READ(YNUM,*,IOSTAT=IOS) ZPVAL
-    IF (IOS == 0 .AND. ZPVAL /= 0.) THEN
-      PVALUE = PBLD_HEIGHT / ZPVAL
-      RETURN
-    ENDIF
-  ENDIF
-ENDIF
-
-! '<value>H' - fraction of the building height
-IF (ILEN > 1) THEN
-  IF (YSTR(ILEN:ILEN) == 'H') THEN
-    YNUM = YSTR(1:ILEN-1)
-    READ(YNUM,*,IOSTAT=IOS) ZPVAL
-    IF (IOS == 0) THEN
-      PVALUE = ZPVAL * PBLD_HEIGHT
-      RETURN
-    ENDIF
-  ENDIF
-ENDIF
-
-! '<value>m' - value in metres
-IF (ILEN > 1) THEN
-  IF (YSTR(ILEN:ILEN) == 'M') THEN
-    YNUM = YSTR(1:ILEN-1)
-    READ(YNUM,*,IOSTAT=IOS) ZPVAL
-    IF (IOS == 0) THEN
-      PVALUE = ZPVAL
-      RETURN
-    ENDIF
-  ENDIF
-ENDIF
-
-! '<value>' - value in metres
-YNUM = YSTR(1:ILEN)
-READ(YNUM,*,IOSTAT=IOS) ZPVAL
-IF (IOS == 0) THEN
+CALL TEB_PARSE_TOWN_LENGTH(CVALUE,ZPVAL,CFORM,CSCHEME)
+LSCHEME = CFORM=='S'
+IF (LSCHEME) RETURN
+SELECT CASE (CFORM)
+CASE ('M')
   PVALUE = ZPVAL
-  RETURN
-ENDIF
-
-! otherwise: a parameterization name
-LSCHEME = .TRUE.
-CSCHEME = YSTR
+CASE ('H')
+  PVALUE = ZPVAL * PBLD_HEIGHT
+CASE ('/')
+  PVALUE = PBLD_HEIGHT / ZPVAL
+END SELECT
 END SUBROUTINE URB_AERO_ONE
 
 SUBROUTINE URB_AERO_SCHEME_Z0(CSCHEME, PBLD_HEIGHT, PBLD_FRAC, PFAI, PZ0, KERR)

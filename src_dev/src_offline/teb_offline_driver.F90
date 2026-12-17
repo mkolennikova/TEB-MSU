@@ -13,6 +13,7 @@
 MODULE TEB_OFFLINE_DRIVER
 USE sfc_teb, ONLY: teb_real_kind, teb_finalize, XUNDEF => teb_undef
 USE TEB_OFFLINE_HOST
+USE TEB_NAMELIST_IO, ONLY: check_humidity
 USE TEB_OFFLINE_NAMELISTS, ONLY: READ_OFFLINE_PARAMETERS
 USE TEB_OFFLINE_OUTPUT
 USE TEB_OFFLINE_SURFACES, ONLY: EXTERNAL_SURFACES
@@ -195,6 +196,7 @@ DO step=first_step,last_step
     IF(step==0) THEN
       WHERE(blocks(b)%teb_qi_bld==XUNDEF) &
         blocks(b)%teb_qi_bld=0.5*QSAT(blocks(b)%teb_ti_bld,blocks(b)%ps)
+      CALL check_humidity(cfg%param_nml,blocks(b)%teb_qi_bld,ids(:,b))
     END IF
     IF(cfg%test_mode) CALL modify(blocks(b),cfg,ids(:,b),step)
     IF(cfg%test_fault=='BROADCAST_FIRST') THEN

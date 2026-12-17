@@ -56,6 +56,7 @@ $(OBJDIR)/teb_log.o: src_api/teb_log.F90 \
     $(OBJDIR)/modd_surf_par.o
 
 $(OBJDIR)/urb_aero_params.o: src_api/urb_aero_params.F90 \
+    $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_csts.o
 
 $(OBJDIR)/abor1_sfx.o: src_driver/abor1_sfx.F90 \
@@ -1041,7 +1042,9 @@ OFFLINE_MODULES := \
     modi_read_surf_atm
 
 # Shared offline modules are consumers of the archive, never archive members.
+$(OFFLINE_OBJDIR)/teb_namelist_io.o: ../src_common/teb_namelist_io.F90
 $(OFFLINE_OBJDIR)/teb_offline_host.o: src_offline/teb_offline_host.F90 \
+    $(OFFLINE_OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/sfc_teb.o $(OBJDIR)/teb_host.o $(OBJDIR)/teb_log.o \
     $(OBJDIR)/modd_teb_optionn.o \
@@ -1052,6 +1055,8 @@ $(OFFLINE_OBJDIR)/teb_offline_host.o: src_offline/teb_offline_host.F90 \
     $(OFFLINE_OBJDIR)/ol_read_atm.o $(OFFLINE_OBJDIR)/ol_time_interp_atm.o \
     $(OFFLINE_OBJDIR)/add_forecast_to_date_surf.o
 $(OFFLINE_OBJDIR)/teb_offline_namelists.o: src_offline/teb_offline_namelists.F90 \
+    $(OBJDIR)/urb_aero_params.o \
+    $(OFFLINE_OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/modd_snow_par.o \
     $(OBJDIR)/modd_teb_optionn.o \
@@ -1062,6 +1067,7 @@ $(OFFLINE_OBJDIR)/teb_offline_surfaces.o: src_offline/teb_offline_surfaces.F90 \
 $(OFFLINE_OBJDIR)/teb_offline_output.o: src_offline/teb_offline_output.F90 \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
 $(OFFLINE_OBJDIR)/teb_offline_driver.o: src_offline/teb_offline_driver.F90 \
+    $(OFFLINE_OBJDIR)/teb_namelist_io.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o \
     $(OFFLINE_OBJDIR)/teb_offline_namelists.o \
     $(OFFLINE_OBJDIR)/teb_offline_surfaces.o \
@@ -1069,6 +1075,7 @@ $(OFFLINE_OBJDIR)/teb_offline_driver.o: src_offline/teb_offline_driver.F90 \
 $(BLOCK_OBJDIR)/run_teb_offline_block.o: src_offline/run_teb_offline_block.F90 \
     $(OFFLINE_OBJDIR)/teb_offline_driver.o
 TEB_MODULES_teb_offline_host := teb_offline_host
+TEB_MODULES_teb_namelist_io := teb_namelist_io
 TEB_MODULES_teb_offline_namelists := teb_offline_namelists
 TEB_MODULES_teb_offline_surfaces := teb_offline_surfaces
 TEB_MODULES_teb_offline_output := teb_offline_output

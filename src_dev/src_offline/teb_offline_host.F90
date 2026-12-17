@@ -24,6 +24,7 @@
 !!        Carry dynamic town roughness/displacement and per-cell stability.
 !!      12/2026 -- OpenAI Codex
 !!        Copy and checkpoint complete cell-dependent material profiles.
+!!        Use the shared reader and cadence checks for atmospheric forcing.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef
@@ -44,6 +45,7 @@ USE MODI_OL_READ_ATM, ONLY: OL_READ_ATM
 USE MODI_OL_TIME_INTERP_ATM, ONLY: OL_TIME_INTERP_ATM
 USE MODI_ADD_FORECAST_TO_DATE_SURF, ONLY: ADD_FORECAST_TO_DATE_SURF
 USE MODD_FORC_ATM, ONLY: XZREF,XUREF,XTA,XQA,XRHOA,XPS,XU,XV,XLW,XDIR_SW,XSCA_SW,XRAIN,XSNOW
+USE TEB_NAMELIST_IO, ONLY: FORCING_NAMELIST, read_forcing_namelist, forcing_cadence
 USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT32
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 IMPLICIT NONE
@@ -2993,82 +2995,35 @@ SUBROUTINE load_file(cfg,table,cadence)
 TYPE(BLOCK_CONFIG),INTENT(INOUT)::cfg
 REAL(teb_real_kind),ALLOCATABLE,INTENT(OUT)::table(:,:)
 INTEGER,INTENT(OUT)::cadence
-CHARACTER(LEN=512)::forcing_path,message
-CHARACTER(LEN=4096)::input_line
-CHARACTER(LEN=:),ALLOCATABLE::input_text
-REAL(teb_real_kind)::lon_teb(1),lat_teb(1),hlev_teb(1),forc_step
+TYPE(FORCING_NAMELIST)::input
 REAL(teb_real_kind)::zta(2,1),zqa(2,1),zwind(2,1),zdir_sw(2,1),zsca_sw(2,1),zlw(2,1)
 REAL(teb_real_kind)::zsnow(2,1),zrain(2,1),zps(2,1),zdir(2,1)
-INTEGER::teb_year,teb_month,teb_day,teb_hour,teb_min,nsteps,unit,rc,k,sub,step,total
-INTEGER::month_days(12)
-NAMELIST /tebforcing/ forcing_path,lon_teb,lat_teb,hlev_teb,teb_year,teb_month,teb_day,teb_hour,teb_min, &
-  nsteps,forc_step
-forcing_path=''
-lon_teb=1.3
-lat_teb=43.484
-hlev_teb=28.
-teb_year=-9999
-teb_month=-9999
-teb_day=-9999
-teb_hour=-9999
-teb_min=-9999
-nsteps=0
-forc_step=1800.
-OPEN(NEWUNIT=unit,FILE=TRIM(cfg%forcing_nml),STATUS='OLD',ACTION='READ',IOSTAT=rc)
-IF(rc/=0) ERROR STOP 'Cannot open forcing namelist'
-! Normalize the final record: GNU namelist input can return EOF for a valid
-! terminating slash without a final newline.
-input_text=''
-DO
-  READ(unit,'(A)',IOSTAT=rc) input_line
-  IF(rc/=0) EXIT
-  input_text=input_text//TRIM(input_line)//ACHAR(10)
-END DO
-CLOSE(unit)
-READ(input_text,NML=tebforcing,IOSTAT=rc,IOMSG=message)
-IF(rc>0) THEN
-  WRITE(*,*) TRIM(message)
-  ERROR STOP 'Invalid forcing namelist'
-END IF
-IF(LEN_TRIM(forcing_path)==0) ERROR STOP 'Missing forcing_path'
-IF(teb_year<1 .OR. teb_month<1 .OR. teb_month>12 .OR. teb_day<1 .OR. teb_day>31 .OR. &
-  teb_hour<0 .OR. teb_hour>23 .OR. teb_min<0 .OR. teb_min>59) ERROR STOP 'Invalid or missing forcing date'
-month_days=[31,28,31,30,31,30,31,31,30,31,30,31]
-IF(MOD(teb_year,4)==0 .AND. (MOD(teb_year,100)/=0 .OR. MOD(teb_year,400)==0)) month_days(2)=29
-IF(teb_day>month_days(teb_month)) ERROR STOP 'Invalid day of forcing month'
-IF(.NOT.IEEE_IS_FINITE(forc_step) .OR. forc_step<=0.) ERROR STOP 'Invalid forcing step'
-IF(.NOT.ALL(IEEE_IS_FINITE(hlev_teb)) .OR. ANY(hlev_teb<=0.)) ERROR STOP 'Invalid forcing height'
-IF(.NOT.ALL(IEEE_IS_FINITE(lon_teb)) .OR. .NOT.ALL(IEEE_IS_FINITE(lat_teb))) ERROR STOP &
-  'Invalid forcing coordinates'
-IF(ANY(ABS(lat_teb)>90.) .OR. ANY(ABS(lon_teb)>360.)) ERROR STOP 'Forcing coordinates out of range'
-IF(forc_step/cfg%dt>REAL(HUGE(cadence)-1)) ERROR STOP 'Forcing cadence exceeds integer range'
-IF(MOD(forc_step,cfg%dt)/=0.) ERROR STOP 'Forcing step must be divisible by dt'
-cadence=NINT(forc_step/cfg%dt)
-IF(nsteps<2 .OR. cadence<1) ERROR STOP 'Invalid file forcing length or cadence'
-IF(ABS(cadence*cfg%dt-forc_step)>1.E-8) ERROR STOP 'Forcing step must be divisible by dt'
-total=(nsteps-1)*cadence
+INTEGER::k,sub,step,total
+CALL read_forcing_namelist(TRIM(cfg%forcing_nml),.FALSE.,input)
+cadence=forcing_cadence(TRIM(cfg%forcing_nml),input,cfg%dt)
+total=(input%nsteps-1)*cadence
 IF(cfg%nsteps==0) cfg%nsteps=total
 IF(cfg%nsteps>total) ERROR STOP 'Requested more steps than file forcing supplies'
-cfg%lon=lon_teb(1)
-cfg%lat=lat_teb(1)
-cfg%height=hlev_teb(1)
-cfg%year=teb_year
-cfg%month=teb_month
-cfg%day=teb_day
-cfg%hour=teb_hour
-cfg%minute=teb_min
+cfg%lon=input%lon
+cfg%lat=input%lat
+cfg%height=input%height
+cfg%year=input%year
+cfg%month=input%month
+cfg%day=input%day
+cfg%hour=input%hour
+cfg%minute=input%minute
 ALLOCATE(table(11,cfg%nsteps))
-CALL OPEN_CLOSE_BIN_ASC_FORC('OPEN ','ASCII ',1,'R',TRIM(forcing_path))
+CALL OPEN_CLOSE_BIN_ASC_FORC('OPEN ','ASCII ',1,'R',input%path)
 CALL OL_ALLOC_ATM(1,1,1)
 ! Set the host-owned heights before the first interpolation, as in ordinary offline.
-XZREF=hlev_teb
-XUREF=hlev_teb
-CALL OL_READ_ATM('ASCII ','ASCII ',1,TRIM(forcing_path),zta,zqa,zwind,zdir_sw,zsca_sw,zlw,zsnow,zrain, &
+XZREF=input%height
+XUREF=input%height
+CALL OL_READ_ATM('ASCII ','ASCII ',1,input%path,zta,zqa,zwind,zdir_sw,zsca_sw,zlw,zsnow,zrain, &
                  zps,zdir)
-XRHOA=zps(1,:)/(zta(1,:)*XRD*(1.+(XRV/XRD-1.)*zqa(1,:))+hlev_teb*XG)
+XRHOA=zps(1,:)/(zta(1,:)*XRD*(1.+(XRV/XRD-1.)*zqa(1,:))+input%height*XG)
 step=0
-outer: DO k=1,nsteps-1
-  CALL OL_READ_ATM('ASCII ','ASCII ',k,TRIM(forcing_path),zta,zqa,zwind,zdir_sw,zsca_sw,zlw,zsnow,zrain, &
+outer: DO k=1,input%nsteps-1
+  CALL OL_READ_ATM('ASCII ','ASCII ',k,input%path,zta,zqa,zwind,zdir_sw,zsca_sw,zlw,zsnow,zrain, &
                    zps,zdir)
   DO sub=1,cadence
     CALL OL_TIME_INTERP_ATM(sub,cadence,zta,zqa,zwind,zdir_sw,zsca_sw,zlw,zsnow,zrain,zps,zdir)
@@ -3078,7 +3033,7 @@ outer: DO k=1,nsteps-1
     IF(step==cfg%nsteps) EXIT outer
   END DO
 END DO outer
-CALL OPEN_CLOSE_BIN_ASC_FORC('CLOSE ','ASCII ',1,'R',TRIM(forcing_path))
+CALL OPEN_CLOSE_BIN_ASC_FORC('CLOSE ','ASCII ',1,'R',input%path)
 END SUBROUTINE
 
 SUBROUTINE forcing(c,cfg,step,table)

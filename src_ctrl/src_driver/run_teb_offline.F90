@@ -24,17 +24,25 @@
 !!        Read the split parameter file through a single path.
 !!      12/2026 -- OpenAI Codex
 !!        Forward offline material profiles and record the applied layers.
+!!      12/2026 -- OpenAI Codex
+!!        Read and validate model and forcing input through the shared scanner.
+!!        Check numerical inputs before the first physics call.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
 USE sfc_teb,        ONLY : teb_interface
 USE MODD_TEB_n,     ONLY : TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
+USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, &
+                          days_in_month, assignment_text, line_of, supplied, fail, check_values, check_geometry, &
+                          check_roughness, check_fai, check_timestep, fail_read, &
+                          check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
+                          check_town_lengths, check_humidity
 USE MODI_OL_READ_ATM
 USE MODI_OL_TIME_INTERP_ATM
 USE MODD_SURF_PAR, ONLY: XUNDEF, teb_snow_check
-USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, TEB_EXCH_VALID, TEB_Z0H_RULE_t, &
-                             TEB_PARSE_Z0H, TEB_Z0_RATIO_VALID, TZ0H_OFFLINE
+USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, TEB_RESOLVE_TOWN_LENGTH, TEB_Z0H_RULE_t, &
+                             TEB_PARSE_Z0H, TZ0H_OFFLINE
 USE MODD_CSTS,     ONLY : XCPD, XSTEFAN, XPI, XDAY, XKARMAN,   &
                           XLVTT, XLSTT, XLMTT, XRV, XRD, XG, XP00
 USE MODE_THERMOS,  ONLY : QSAT
@@ -47,7 +55,6 @@ USE MODD_PROXI_SVAT_PAR, ONLY : urb_z0_town, urb_zd_town,                       
                                 teb_type_garden, teb_type_greenroof,           &
                                 urb_z0_rd, urb_z0_rf, XZ0_GD_FRICTION, urb_z0_o_z0h_gdn
 USE MODD_SNOW_PAR, ONLY : XZ0SN
-USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY : IEEE_IS_FINITE
 USE MODD_FORC_ATM, ONLY: CSV         ,&  ! name of all scalar variables
                          XDIR_ALB    ,&  ! direct albedo for each band
                          XSCA_ALB    ,&  ! diffuse albedo for each band
@@ -356,10 +363,9 @@ REAL, DIMENSION(:,:), ALLOCATABLE :: ZDIR  ! wind direction
 ! -----------------------------------------------------------                        
 ! Namelist paths                                                                            
 ! -----------------------------------------------------------                                      
-INTEGER                           :: fu, rc
+INTEGER                           :: rc
 CHARACTER(LEN=*), PARAMETER       :: namelist_path = 'namelist/namelist.nml'
 CHARACTER(LEN=*), PARAMETER       :: namelist_forcing_path = 'namelist/namelist_forcing.nml'
-CHARACTER(LEN=100)                :: forcing_path   ! Forcing filepath that we read from namelist
 CHARACTER(:), allocatable         :: forcing_path2  ! Forcing filepath with adjusted length
 ! -----------------------------------------------------------
 ! Command line of the executable
@@ -385,26 +391,19 @@ REAL                             :: forc_dir
 ! -----------------------------------------------------------
 ! Namelist groups of the run and their paths
 ! -----------------------------------------------------------
-INTEGER, PARAMETER                :: inml_unset = -999999
 CHARACTER(LEN=256)                :: namelist_path_local
 CHARACTER(LEN=256)                :: namelist_forcing_path_local
 REAL                              :: forc_step  ! IN forcing time-step (s), /tebforcing/
-!* items of /tebforcing/ (used by the diagnostics of the strict reading; the list is
-!* checked against the namelist file by python_tests/check_namelist.py)
-CHARACTER(LEN=*), PARAMETER :: nml_forcing_items =                                  &
-  'forcing_path,lon_teb,lat_teb,hlev_teb,teb_year,teb_month,teb_day,teb_hour,'// &
-  'teb_min,nsteps,forc_step'
-!* items of /tebforcing/ that have a sentinel (inml_unset) when they are not read
-CHARACTER(LEN=*), PARAMETER :: nml_forcing_value_items =                            &
-  'teb_year,teb_month,teb_day,teb_hour,teb_min,nsteps'
-!* The two groups are declared here (and not next to the READ that uses them): a
-!* NAMELIST statement belongs to the specification part of the program, i.e. it must
-!* appear before the first executable statement.
+! NAMELIST statements belong to the specification part of this program.
+TYPE(FORCING_NAMELIST) :: forcing_input
+TYPE(NML_ASSIGNMENT), ALLOCATABLE :: nml_options(:),nml_parameters(:)
+INTEGER :: item
 ! Common options and explicit overrides of the reference exchange algorithm.
-CHARACTER(LEN=:),ALLOCATABLE :: nml_options_text,nml_parameters_text
+CHARACTER(LEN=:),ALLOCATABLE :: nml_text
 CHARACTER(LEN=1024) :: nml_message
-LOGICAL :: garden_z0_explicit
 TYPE(TEB_MATERIAL_PROFILES_t) :: material_profiles
+REAL :: z0_input(nvec), zd_input(nvec)
+LOGICAL :: valid_length, default_ti
 INTEGER :: material_unit
 REAL :: urb_z0_snow
 CHARACTER(LEN=3) :: teb_ctype_bem
@@ -420,8 +419,6 @@ CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_rd, teb_ctype_z0_o_z0h_rf, teb_ctype_z0_
 LOGICAL :: teb_lcbs_scheme=.FALSE.
 LOGICAL :: teb_lwrite_output=.TRUE.,teb_lwrite_emu=.TRUE.,teb_lwrite_runoff=.TRUE.
 LOGICAL :: teb_lwrite_test_dump=.FALSE.
-NAMELIST /tebforcing/ forcing_path, lon_teb, lat_teb, hlev_teb, teb_year,   &
-                      teb_month, teb_day, teb_hour, teb_min, nsteps, forc_step
 NAMELIST /tebopts/ &
   dt, &
   teb_lbem_ac, teb_lshade, teb_lgarden, &
@@ -466,20 +463,8 @@ NAMELIST /tebparams/ &
 ! Basic Settings of Location and Forcing
 !============================================================
 !============================================================
-lon_teb(:)  = 1.3                    ! Longitude (deg)
-lat_teb(:)  = 43.484                 ! Latitude (deg)
-hlev_teb(:) = 28.0                   ! Atm. Forcing height above roof level
-teb_year    = 2004                   ! Current year (UTC)
-teb_month   = 2                      ! Current month (UTC)
-teb_day     = 20                     ! Current day (UTC)
-teb_hour    = 0                      ! Current hour (UTC)
-teb_min     = 0                      ! Current minute (UTC)
 teb_sec     = 0                      ! Current seconds (UTC)
-dt          = 300.                   ! Forcing time-steps
-nsteps      = 17999                  ! Number of Forcing time-steps
-INB_ATM     = 6                      ! number time the driver calls the TEB
-!                                    ! routines during a forcing time-step
-!                                    ! --> it defines the time-step for TEB
+dt          = 300.                   ! Model timestep
 !============================================================
 ! Settings for Coupled Model (do not change in offline mode) 
 !============================================================
@@ -715,56 +700,31 @@ WRITE(*,*) '  Output directory: ', TRIM(output_dir)
 ! READ NAMELIST FORCING PARAMETERS
 !===========================================================================
 !===========================================================================
-!* A failed READ is an ERROR (and not a warning followed by a run with a wrong
-!* date): the namelist is only read up to the faulty entry, so every item that
-!* follows it in the file keeps the value of the program (inml_unset for the
-!* date/time items), which is detected by the validation below.
-OPEN(action='read', file=namelist_forcing_path_local, iostat=rc, newunit=fu)
-IF (rc /= 0) THEN
-  WRITE(*,*) 'ERROR: Cannot open forcing namelist file: ', TRIM(namelist_forcing_path_local)
-  WRITE(*,*) 'IOSTAT = ', rc
-  STOP 1
-END IF
-READ(nml=tebforcing, iostat=rc, unit=fu)
-CLOSE(fu)
-IF (rc > 0) THEN
-  WRITE(*,*) 'ERROR: cannot read the forcing namelist: ', TRIM(namelist_forcing_path_local)
-  WRITE(*,*) '       IOSTAT = ', rc
-  CALL NML_PRINT_DIAG('tebforcing', namelist_forcing_path_local, nml_forcing_items, &
-                      'the namelist could not be read completely', &
-                      NML_FORCING_VALUES(), nml_forcing_value_items)
-  STOP 1
-END IF
-IF (.NOT. NML_FORCING_OK()) THEN
-  WRITE(*,*) 'ERROR: the forcing namelist does not define a valid configuration'
-  WRITE(*,*) '       (IOSTAT of the READ = ', rc, ')'
-  CALL NML_PRINT_DIAG('tebforcing', namelist_forcing_path_local, nml_forcing_items, &
-                      'a required item is missing, not read, or out of range', &
-                      NML_FORCING_VALUES(), nml_forcing_value_items)
-  STOP 1
-END IF
-IF (rc < 0) THEN
-  WRITE(*,'(A)') ' TEB-MSU offline: note: the namelist file does not end with an' &
-    //' end-of-line (IOSTAT = -1 of the READ); all required items were read'
-END IF
-CALL NML_REPORT_ABSENT('tebforcing', namelist_forcing_path_local, nml_forcing_items)
+CALL read_forcing_namelist(TRIM(namelist_forcing_path_local),.TRUE.,forcing_input)
+lon_teb=forcing_input%lon
+lat_teb=forcing_input%lat
+hlev_teb=forcing_input%height
+teb_year=forcing_input%year
+teb_month=forcing_input%month
+teb_day=forcing_input%day
+teb_hour=forcing_input%hour
+teb_min=forcing_input%minute
+nsteps=forcing_input%nsteps
+forc_step=forcing_input%step
+forcing_path2=forcing_input%path
 WRITE(*,'(A,A)') ' TEB-MSU offline: forcing namelist = ', TRIM(namelist_forcing_path_local)
 WRITE(*,'(A,I4,A,I2.2,A,I2.2,A,I2.2,A,I2.2,A)')                                &
   ' TEB-MSU offline: start date ', teb_year, '-', teb_month, '-', teb_day,     &
   ' ', teb_hour, ':', teb_min, ' (teb_year/month/day/hour/min of the namelist)'
 WRITE(*,'(A,I10,A,F12.1,A,A)') ' TEB-MSU offline: nsteps = ', nsteps,             &
   '   forc_step = ', forc_step, ' s', ' (forcing window of the run)'
-WRITE(*,'(A,A)') ' TEB-MSU offline: forcing_path = ', TRIM(forcing_path)
-CALL NML_PRINT_END_DATE()
-forcing_path2=trim(forcing_path)
+WRITE(*,'(A,A)') ' TEB-MSU offline: forcing_path = ', forcing_path2
 !===========================================================================
 !===========================================================================
 ! READ NAMELIST PARAMETERS
 !===========================================================================
 !===========================================================================
-!* Same policy as for /tebforcing/ above: a failed READ of the parameter namelist
-!* stops the run (the namelist is only read up to the faulty entry, so every item
-!* that follows it in the file would keep the value of the driver default).
+!* Check each user assignment before applying the configuration.
 teb_ctype_exch_rd=CTEB_EXCH_DEFAULT
 teb_ctype_exch_rf=CTEB_EXCH_DEFAULT
 teb_ctype_exch_canyon=CTEB_EXCH_DEFAULT
@@ -772,8 +732,7 @@ teb_ctype_z0_o_z0h_rd='200'
 teb_ctype_z0_o_z0h_rf='200'
 teb_ctype_z0_o_z0h_town='200'
 urb_z0_snow=XZ0SN
-CALL CTRL_PREPARE_NAMELISTS(TRIM(namelist_path_local), &
-                            nml_options_text,nml_parameters_text,garden_z0_explicit,material_profiles)
+CALL CTRL_PREPARE_NAMELISTS(TRIM(namelist_path_local),nml_options,nml_parameters,material_profiles)
 teb_ctype_bem=teb_itype_bem
 teb_ctype_natvent=teb_itype_natvent
 teb_ctype_bem_cool=teb_itype_bem_cool
@@ -783,17 +742,15 @@ teb_ctype_garden=teb_type_garden
 teb_ctype_greenroof=teb_type_greenroof
 teb_ctype_z0_town=urb_z0_town
 teb_ctype_zd_town=urb_zd_town
-READ(nml_options_text,NML=tebopts,IOSTAT=rc,IOMSG=nml_message)
-IF(rc/=0) THEN
-  WRITE(*,*) 'ERROR: tebopts in ',TRIM(namelist_path_local),': ',TRIM(nml_message)
-  ERROR STOP 'Invalid control-tree options'
-END IF
-IF (.NOT. TEB_EXCH_VALID(teb_ctype_exch_rd)) &
-  ERROR STOP 'Invalid teb_ctype_exch_rd: expected MASC95 or DELAGE'
-IF (.NOT. TEB_EXCH_VALID(teb_ctype_exch_rf)) &
-  ERROR STOP 'Invalid teb_ctype_exch_rf: expected MASC95 or DELAGE'
-IF (.NOT. TEB_EXCH_VALID(teb_ctype_exch_canyon)) &
-  ERROR STOP 'Invalid teb_ctype_exch_canyon: expected MASC95 or DELAGE'
+DO item=1,SIZE(nml_options)
+  IF(nml_options(item)%name=='nvec') CYCLE
+  nml_text=assignment_text('tebopts',nml_options(item))
+  READ(nml_text,NML=tebopts,IOSTAT=rc,IOMSG=nml_message)
+  IF(rc/=0) CALL fail_read(namelist_path_local,nml_options(item),nml_message)
+END DO
+CALL check_timestep(namelist_path_local,nml_options,dt(1))
+INB_ATM=forcing_cadence(TRIM(namelist_forcing_path_local),forcing_input,dt(1))
+CALL NML_PRINT_END_DATE()
 CALL READ_Z0H_RULE('teb_ctype_z0_o_z0h_rd',teb_ctype_z0_o_z0h_rd,TZ0H_OFFLINE%RD)
 CALL READ_Z0H_RULE('teb_ctype_z0_o_z0h_rf',teb_ctype_z0_o_z0h_rf,TZ0H_OFFLINE%RF)
 CALL READ_Z0H_RULE('teb_ctype_z0_o_z0h_town',teb_ctype_z0_o_z0h_town,TZ0H_OFFLINE%TOWN)
@@ -813,37 +770,61 @@ CASE('WANG')
 CASE DEFAULT
   ERROR STOP 'Invalid teb_ctype_wind: expected DEF or WANG'
 END SELECT
-IF(teb_lcbs_scheme) ERROR STOP 'src_ctrl does not implement CBS; set teb_lcbs_scheme=.FALSE.'
-IF(.NOT.teb_lwrite_output .OR. .NOT.teb_lwrite_emu .OR. .NOT.teb_lwrite_runoff .OR. teb_lwrite_test_dump) &
-  ERROR STOP 'src_ctrl retains its merged CSV; independent output switches and block dumps are unsupported'
-READ(nml_parameters_text,NML=tebparams,IOSTAT=rc,IOMSG=nml_message)
-IF(rc/=0) THEN
-  WRITE(*,*) 'ERROR: parameter namelist ',TRIM(namelist_path_local),': ',TRIM(nml_message)
-  ERROR STOP 'Invalid control-tree parameters'
-END IF
-CALL CHECK_Z0_INPUT('urb_z0_rd',urb_z0_rd)
-CALL CHECK_Z0_INPUT('urb_z0_rf',urb_z0_rf)
-CALL CHECK_Z0_INPUT('urb_z0_snow',urb_z0_snow)
-IF (.NOT. TEB_Z0_RATIO_VALID(urb_z0_o_z0h_gdn)) &
-  ERROR STOP 'Invalid urb_z0_o_z0h_gdn: expected a finite ratio >= 1'
+IF(teb_lcbs_scheme) CALL fail(namelist_path_local,'teb_lcbs_scheme',line_of(nml_options,'teb_lcbs_scheme'), &
+  'src_ctrl does not implement CBS; set teb_lcbs_scheme=.FALSE.')
+IF(.NOT.teb_lwrite_output) CALL fail(namelist_path_local,'teb_lwrite_output',line_of(nml_options,'teb_lwrite_output'), &
+  'src_ctrl requires its merged CSV output')
+IF(.NOT.teb_lwrite_emu) CALL fail(namelist_path_local,'teb_lwrite_emu',line_of(nml_options,'teb_lwrite_emu'), &
+  'src_ctrl writes external-surface fields in its merged CSV')
+IF(.NOT.teb_lwrite_runoff) CALL fail(namelist_path_local,'teb_lwrite_runoff',line_of(nml_options,'teb_lwrite_runoff'), &
+  'src_ctrl writes runoff fields in its merged CSV')
+IF(teb_lwrite_test_dump) CALL fail(namelist_path_local,'teb_lwrite_test_dump', &
+  line_of(nml_options,'teb_lwrite_test_dump'),'src_ctrl does not support block dumps')
+DO item=1,SIZE(nml_parameters)
+  IF(nml_parameters(item)%material_cell>=0) CYCLE
+  nml_text=assignment_text('tebparams',nml_parameters(item))
+  READ(nml_text,NML=tebparams,IOSTAT=rc,IOMSG=nml_message)
+  IF(rc/=0) CALL fail_read(namelist_path_local,nml_parameters(item),nml_message)
+END DO
+ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
+  CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr,teb_fr_panel,teb_frac_gz, &
+    teb_lgarden,teb_lgreenroof,teb_lsolar_panel,teb_ctype_bem)
+  CALL check_values(path,a,'teb_road_dir',teb_road_dir)
+  CALL check_roughness(path,a,urb_z0_rd,urb_z0_rf,urb_z0_snow)
+  CALL check_values(path,a,'ahf_traffic',ahf_traffic)
+  CALL check_values(path,a,'ahf_industry',ahf_industry)
+  CALL check_values(path,a,'teb_theat_target',teb_theat_target)
+  CALL check_values(path,a,'teb_dt_res',teb_dt_res)
+  CALL check_values(path,a,'teb_dt_off',teb_dt_off)
+  CALL check_building(path,a,teb_ctype_bem,teb_lbem_ac,teb_ctype_bem_cool,teb_ctype_bem_heat, &
+    teb_zresidential,teb_bem_inf,teb_bem_vent,teb_bem_cop,teb_cap_sys_rat,teb_m_sys_rat,teb_cap_sys_heat)
+  CALL check_irrigation(path,a,teb_lroad_irrig,teb_rd_irrig_start_m,teb_rd_irrig_end_m, &
+    teb_rd_irrig_start_h,teb_rd_irrig_end_h,teb_rd_irrig_sum)
+  CALL check_surface(path,a,'rf',urb_alb_rf_so,urb_emis_rf,urb_alb_rf_th,0.03,urb_hcap_rf,urb_hcon_rf)
+  CALL check_surface(path,a,'rd',urb_alb_rd_so,urb_emis_rd,urb_alb_rd_th,0.04,urb_hcap_rd,urb_hcon_rd)
+  CALL check_surface(path,a,'wl',urb_alb_wl_so,urb_emis_wl,urb_alb_wl_th,0.03,urb_hcap_wl,urb_hcon_wl)
+  CALL check_vegetation(path,a,'gdn',[urb_z0_gdn],[urb_alb_gdn],[urb_emis_gdn],[urb_z0_o_z0h_gdn])
+  IF(teb_lgarden .AND. (teb_ctype_garden=='EXT' .OR. teb_ctype_garden=='EXT_NEU')) &
+    CALL check_values(path,a,'urb_z0_gdn',[urb_z0_gdn],'external garden requires z0 < XUNDEF',hi=XUNDEF,open_hi=.TRUE.)
+  CALL check_vegetation(path,a,'grf',[urb_z0_grf],[urb_alb_grf],[urb_emis_grf])
+  CALL check_fai(path,a,teb_fai(1,:))
+  CALL TEB_RESOLVE_TOWN_LENGTH(teb_ctype_z0_town,urb_h_bld,z0_input,valid_length)
+  IF(.NOT.valid_length) CALL fail(path,'teb_ctype_z0_town',line_of(o,'teb_ctype_z0_town'), &
+    'expected a length, fraction of H or H/n in src_ctrl, got '//TRIM(teb_ctype_z0_town))
+  CALL TEB_RESOLVE_TOWN_LENGTH(teb_ctype_zd_town,urb_h_bld,zd_input,valid_length)
+  IF(.NOT.valid_length) CALL fail(path,'teb_ctype_zd_town',line_of(o,'teb_ctype_zd_town'), &
+    'expected a length, fraction of H or H/n in src_ctrl, got '//TRIM(teb_ctype_zd_town))
+  CALL check_town_lengths(path,o,1,urb_h_bld(1),z0_input(1),zd_input(1))
+  CALL check_initial_state(path,a,teb_ti_bld_init,teb_qi_bld_init,teb_tcool_target,XUNDEF,default_ti)
+END ASSOCIATE
 XZ0SN=urb_z0_snow
 ! An explicit garden roughness supplies the same z0 for both calculations.
-IF (garden_z0_explicit) THEN
-  CALL CHECK_Z0_INPUT('urb_z0_gdn',urb_z0_gdn)
-  XZ0_GD_FRICTION=urb_z0_gdn
-END IF
-IF (ALL(teb_ti_bld_init /= XUNDEF)) THEN
-  WRITE(*,'(A)') ' TEB-MSU offline: teb_ti_bld_init given in the namelist'
-ELSE IF (ANY(teb_ti_bld_init == XUNDEF)) THEN
+IF(supplied(nml_parameters,'urb_z0_gdn')) XZ0_GD_FRICTION=urb_z0_gdn
+IF(default_ti) THEN
   WRITE(*,'(A,F7.2,A)') ' TEB-MSU offline: teb_ti_bld_init not given; using teb_tcool_target = ', &
     teb_tcool_target(1), ' K'
-END IF
-WHERE (teb_ti_bld_init == XUNDEF)
-  teb_ti_bld_init = teb_tcool_target
-END WHERE
-IF (ANY(teb_ti_bld_init < 150. .OR. teb_ti_bld_init > 350.)) THEN
-  WRITE(*,*) 'ERROR: teb_ti_bld_init is outside the plausible range 150-350 K'
-  STOP 1
+ELSE
+  WRITE(*,'(A)') ' TEB-MSU offline: teb_ti_bld_init given in the namelist'
 END IF
 teb_ti_bld(:) = teb_ti_bld_init(:)
 teb_qi_bld(:) = teb_qi_bld_init(:)
@@ -852,16 +833,8 @@ IF (ALL(teb_qi_bld_init /= XUNDEF)) THEN
 ELSE IF (ANY(teb_qi_bld_init == XUNDEF)) THEN
   WRITE(*,'(A)') ' TEB-MSU offline: teb_qi_bld_init not given; 0.5*QSAT(TI_BLD, ps) is used at the first sub-step'
 END IF
-!* dt comes from tebopts: forc_step/dt must be an integer
-!* number of model sub-steps per forcing step.
-IF (dt(1) <= 0. .OR. MOD(forc_step, dt(1)) /= 0.) THEN
-  WRITE(*,*) 'ERROR: inconsistent time steps: dt = ', dt(1), ' s (tebopts),'
-  WRITE(*,*) '       forc_step = ', forc_step, ' s (forcing namelist):'
-  WRITE(*,*) '       dt must be > 0 and forc_step must be a multiple of dt'
-  STOP 1
-END IF
 WRITE(*,'(A,F10.1,A,F12.1,A,I0,A)') ' TEB-MSU offline: dt = ', dt(1), ' s, forc_step = ', &
-  forc_step, ' s -> INB_ATM = ', NINT(forc_step / dt(1)), ' model sub-steps per forcing step'
+  forc_step, ' s -> INB_ATM = ', INB_ATM, ' model sub-steps per forcing step'
 
 !===========================================================================
 !===========================================================================
@@ -872,7 +845,7 @@ WRITE(*,'(A,F10.1,A,F12.1,A,I0,A)') ' TEB-MSU offline: dt = ', dt(1), ' s, forc_
 !* base-model one: it applies the namelist items (urb_z0_gdn / urb_alb_gdn /
 !* urb_emis_gdn for the garden, urb_z0_grf / urb_alb_grf / urb_emis_grf for the
 !* greenroof), whose defaults are the base-model values of the first commit
-!* (0.80/0.15/0.90 and 0.01/0.15/0.90, see MODD_PROXI_SVAT_PAR). An absent item
+!* (0.80/0.15/0.98 and 0.01/0.15/0.98, see MODD_PROXI_SVAT_PAR). An absent item
 !* therefore keeps the physics of the first commit.
 teb_z0_gd (:) = urb_z0_gdn
 teb_alb_gd(:) = urb_alb_gdn
@@ -886,15 +859,6 @@ WRITE(*,'(A,F8.3,A,F6.3,A,F6.3,A)') ' TEB-MSU offline: garden  z0/alb/emis = ', 
 WRITE(*,'(A,F8.3,A,F6.3,A,F6.3,A)') ' TEB-MSU offline: greenroof z0/alb/emis = ', urb_z0_grf, &
   ' m / ', urb_alb_grf, ' / ', urb_emis_grf
 
-!* The namelist items urb_emis_rf / urb_emis_rd / urb_emis_wl give the emissivity
-!* of the roof / road / wall material, i.e. the quantity called ZEMIS_ROOF /
-!* ZEMIS_ROAD / ZEMIS_WALL in the upstream 2018/2020 namelists. The interface
-!* keeps receiving the longwave albedo, which is derived here. Giving both the
-!* emissivity and the legacy thermal albedo of the same surface is an error.
-CALL NML_RESOLVE_EMIS('urb_emis_rf', 'urb_alb_rf_th', 'roof', urb_emis_rf, urb_alb_rf_th, 0.03)
-CALL NML_RESOLVE_EMIS('urb_emis_rd', 'urb_alb_rd_th', 'road', urb_emis_rd, urb_alb_rd_th, 0.04)
-CALL NML_RESOLVE_EMIS('urb_emis_wl', 'urb_alb_wl_th', 'wall', urb_emis_wl, urb_alb_wl_th, 0.03)
-
 !* The control tree has a SINGLE internal parameterization for the garden and for
 !* the greenroof ('PROXY_OLD' and 'PROXY_NEW' are the same code here). The two
 !* external modes of the dev tree are available as well: 'EXT' and 'EXT_NEU' make
@@ -907,23 +871,6 @@ CALL NML_RESOLVE_EMIS('urb_emis_wl', 'urb_alb_wl_th', 'wall', urb_emis_wl, urb_a
 !* emulator reproduces the internal 'PROXY_OLD' garden.
 !* ('EXT' and 'EXT_NEU' are equivalent in this tree: the dev tree only
 !* distinguishes them by the exchange coefficients it exports for diagnostics.)
-IF (teb_type_garden /= 'PROXY_OLD' .AND. teb_type_garden /= 'PROXY_NEW' .AND. &
-    teb_type_garden /= 'EXT' .AND. teb_type_garden /= 'EXT_NEU') THEN
-  WRITE(*,*) 'ERROR: teb_type_garden = ', TRIM(teb_type_garden), &
-    ' is not available in the control tree (src_ctrl)'
-  WRITE(*,*) '       accepted: PROXY_OLD, PROXY_NEW, EXT, EXT_NEU'
-  STOP 1
-END IF
-IF (teb_type_greenroof /= 'PROXY_OLD' .AND. teb_type_greenroof /= 'PROXY_NEW' .AND. &
-    teb_type_greenroof /= 'EXT' .AND. teb_type_greenroof /= 'EXT_NEU') THEN
-  WRITE(*,*) 'ERROR: teb_type_greenroof = ', TRIM(teb_type_greenroof), &
-    ' is not available in the control tree (src_ctrl)'
-  WRITE(*,*) '       accepted: PROXY_OLD, PROXY_NEW, EXT, EXT_NEU'
-  STOP 1
-END IF
-!* external garden / greenroof: the legacy flags teb_lgarden_ext and
-!* teb_lgreenroof_ext are the ones TEB_GARDEN tests (OGARDEN_EXT /
-!* OGREENROOF_EXT); they are set here from the model type
 IF (teb_type_garden == 'EXT' .OR. teb_type_garden == 'EXT_NEU') THEN
   teb_lgarden_ext = .TRUE.
   WRITE(*,'(A,A,A)') ' TEB-MSU offline: external garden (teb_type_garden = ', &
@@ -1066,7 +1013,6 @@ teb_hour_seconds = teb_hour * 3600. + teb_min * 60. + teb_sec
 !* multiple of dt), and the output covers the forcing window [1, nsteps-1]: the
 !* forcing file read at step nstep is interpolated over its own window, and the
 !* state written at the end of step nstep is stamped start + nstep*forc_step.
-INB_ATM = NINT(forc_step / dt(1))
 DO ntstep = 1, nsteps - 1
   WRITE(*,FMT='(I5,A1,I5)') ntstep,'/',nsteps - 1
   WRITE(*,FMT='(I5,A1,I5)') ntstep,'/',nsteps
@@ -1094,10 +1040,7 @@ DO ntstep = 1, nsteps - 1
       WHERE (teb_qi_bld == XUNDEF)
         teb_qi_bld = 0.5 * QSAT(teb_ti_bld, ps)
       END WHERE
-      IF (ANY(teb_qi_bld < 0. .OR. teb_qi_bld > 0.2)) THEN
-        WRITE(*,*) 'ERROR: teb_qi_bld_init is outside the plausible range 0-0.2 kg/kg'
-        STOP 1
-      END IF
+      CALL check_humidity(namelist_path_local,teb_qi_bld)
       WRITE(*,'(A,F12.8,A)') ' TEB-MSU offline: initial indoor specific humidity QI_BLD = ', &
         teb_qi_bld(1), ' kg/kg'
     END IF
@@ -1263,386 +1206,9 @@ TYPE(TEB_Z0H_RULE_t), INTENT(OUT) :: rule
 LOGICAL :: valid
 
 CALL TEB_PARSE_Z0H(spec,rule,valid)
-IF (valid) RETURN
-WRITE(*,'(A,A,A,A,A)') 'ERROR namelist ',TRIM(namelist_path_local),': ',key, &
-                      ': expected a finite ratio >= 1, KANDA07 or BRUT82'
-ERROR STOP 1
+IF (.NOT.valid) CALL fail(namelist_path_local,key,line_of(nml_options,key), &
+  'expected a finite ratio >= 1, KANDA07 or BRUT82, got '//TRIM(spec))
 END SUBROUTINE READ_Z0H_RULE
-
-SUBROUTINE CHECK_Z0_INPUT(key,z0)
-CHARACTER(LEN=*), INTENT(IN) :: key
-REAL, INTENT(IN) :: z0
-
-IF (IEEE_IS_FINITE(z0)) THEN
-  IF (z0 > 0.) RETURN
-END IF
-WRITE(*,'(A,A,A,A,A)') 'ERROR namelist ',TRIM(namelist_path_local),': ',key, &
-                      ': expected a finite positive roughness in m'
-ERROR STOP 1
-END SUBROUTINE CHECK_Z0_INPUT
-
-INTEGER FUNCTION NML_DAYS_IN_MONTH(kyear, kmonth)
-INTEGER, INTENT(IN) :: kyear   ! year
-INTEGER, INTENT(IN) :: kmonth  ! month (1-12)
-SELECT CASE (kmonth)
-CASE (4, 6, 9, 11)
-  NML_DAYS_IN_MONTH = 30
-CASE (1, 3, 5, 7:8, 10, 12)
-  NML_DAYS_IN_MONTH = 31
-CASE (2)
-  IF (MOD(kyear, 4) == 0 .AND. (MOD(kyear, 100) /= 0 .OR. MOD(kyear, 400) == 0)) THEN
-    NML_DAYS_IN_MONTH = 29
-  ELSE
-    NML_DAYS_IN_MONTH = 28
-  END IF
-CASE DEFAULT
-  NML_DAYS_IN_MONTH = 0
-END SELECT
-END FUNCTION NML_DAYS_IN_MONTH
-
-!> .TRUE. if the /tebforcing/ group defines a valid configuration: the start
-!! date/time of the run was read from the namelist and is a valid date, the forcing
-!! window is consistent and the location / forcing path are usable.
-!! The items teb_year/teb_month/teb_day/teb_hour/teb_min/nsteps are INTEGER items
-!! and have no default value any more: an item that is missing from the file - or
-!! that was not read because the READ stopped on an earlier faulty entry (e.g. a
-!! real value like 'teb_hour = 0.0' for an INTEGER item) - keeps the sentinel
-!! inml_unset and this function returns .FALSE.
-LOGICAL FUNCTION NML_FORCING_OK()
-NML_FORCING_OK = .FALSE.
-IF (teb_year  == inml_unset .OR. teb_month == inml_unset .OR. &
-    teb_day   == inml_unset .OR. teb_hour  == inml_unset .OR. &
-    teb_min   == inml_unset .OR. nsteps    == inml_unset) RETURN
-IF (teb_year  < 1900 .OR. teb_year  > 2200) RETURN
-IF (teb_month < 1    .OR. teb_month > 12)   RETURN
-IF (teb_day   < 1    .OR. teb_day   > NML_DAYS_IN_MONTH(teb_year, teb_month)) RETURN
-IF (teb_hour  < 0    .OR. teb_hour  > 23)   RETURN
-IF (teb_min   < 0    .OR. teb_min   > 59)   RETURN
-IF (nsteps    < 2)                          RETURN
-IF (forc_step <= 0.)                        RETURN
-IF (LEN_TRIM(forcing_path) == 0)            RETURN      ! blank path: not given
-IF (ABS(lat_teb(1)) > 90. .OR. ABS(lon_teb(1)) > 360.) RETURN
-IF (hlev_teb(1) <= 0.)                      RETURN
-NML_FORCING_OK = .TRUE.
-END FUNCTION NML_FORCING_OK
-
-!> Diagnostic of a namelist group after a failed READ: for every declared item it
-!! prints the line of the file and whether it was read, whether the READ stopped
-!! before it (its value is then the driver default) or whether it is not present in
-!! the file. The failing entry is located by re-reading prefixes of the group (see
-!! NML_FIND_STOP). `vals` (optional, with `valued_items`) holds the values of the
-!! items that have a sentinel: an item whose value is inml_unset was not read.
-SUBROUTINE NML_PRINT_DIAG(group, path, items, reason, vals, valued_items)
-CHARACTER(LEN=*), INTENT(IN) :: group, path, items, reason
-INTEGER, OPTIONAL, INTENT(IN) :: vals(:)
-CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: valued_items
-CHARACTER(LEN=256), ALLOCATABLE :: body(:)
-INTEGER, ALLOCATABLE :: lineno(:), vcopy(:)
-INTEGER :: nb, nit, i, k, istop, pos, vt, ival, nvals
-LOGICAL :: found, hasval, lnotread
-CHARACTER(LEN=32) :: name, vname, stopname
-CHARACTER(LEN=64) :: state
-!* the values are copied here: the prefix reads of NML_FIND_STOP assign the
-!* variables of the group (vcopy keeps the values at call time)
-nvals = 0
-IF (PRESENT(vals)) nvals = SIZE(vals)
-ALLOCATE(vcopy(MAX(nvals, 1)))
-vcopy = 0
-IF (nvals > 0) vcopy(1:nvals) = vals
-CALL NML_SCAN_GROUP(path, group, body, lineno, nb, found)
-istop = NML_FIRST_FAIL_LINE(group, body, lineno, nb)
-WRITE(*,'(2A)') '       reason: ', TRIM(reason)
-WRITE(*,'(3A)') '       group /', TRIM(group), '/ of the file:'
-WRITE(*,'(2A)') '         ', TRIM(path)
-IF (.NOT. found) THEN
-  WRITE(*,'(3A)') '       ERROR: the group /', TRIM(group), &
-    '/ is not present in this file'
-  RETURN
-END IF
-nit = NML_ITEM_COUNT(items)
-WRITE(*,'(A,I0,A,I0,A)') '         ', nb, ' lines in the group, ', nit, &
-  ' declared items:'
-DO i = 1, nit
-  name = NML_ITEM_PICK(items, i)
-  pos = 0
-  DO k = 1, nb
-    IF (NML_LINE_HAS(body(k), name)) THEN
-      pos = lineno(k)
-      EXIT
-    END IF
-  END DO
-  hasval = .FALSE.
-  ival = 0
-  IF (PRESENT(valued_items) .AND. nvals > 0) THEN
-    DO vt = 1, NML_ITEM_COUNT(valued_items)
-      vname = NML_ITEM_PICK(valued_items, vt)
-      IF (vname == name .AND. vt <= nvals) THEN
-        hasval = .TRUE.
-        ival = vcopy(vt)
-        EXIT
-      END IF
-    END DO
-  END IF
-  lnotread = hasval .AND. (ival == inml_unset)
-  IF (pos == 0) THEN
-    state = 'not in the file: driver default used'
-  ELSE IF (lnotread) THEN
-    state = 'NOT READ: value not set'
-  ELSE IF (istop > 0 .AND. pos >= istop) THEN
-    state = 'not read: at/after the failing entry'
-  ELSE
-    state = 'read'
-  END IF
-  IF (pos > 0) THEN
-    WRITE(*,'(3A,I0,2A)') '         - ', TRIM(name), ' (line ', pos, ') : ', &
-      TRIM(state)
-  ELSE
-    WRITE(*,'(4A)') '         - ', TRIM(name), ' : ', TRIM(state)
-  END IF
-END DO
-IF (istop > 0) THEN
-  stopname = ''
-  DO k = 1, nb
-    IF (lineno(k) == istop) THEN
-      stopname = NML_ITEM_NAME_OF(body(k))
-      EXIT
-    END IF
-  END DO
-  WRITE(*,'(A,I0,A)') '       -> the READ fails from line ', istop, ' on:'
-  WRITE(*,'(2A)') '          first failing entry: "', TRIM(stopname)//'"'
-  WRITE(*,'(A)') '          this entry and every entry that follows it in the file' &
-    //' keep the value of the program (the driver default)'
-ELSE IF (found) THEN
-  WRITE(*,'(A)') '       -> the failing line of the group could not be located'
-END IF
-WRITE(*,'(A)') '       reminder: INTEGER namelist items must be written without a' &
-  //' decimal point (teb_hour = 0, not teb_hour = 0.0)'
-END SUBROUTINE NML_PRINT_DIAG
-
-!> Name of the item that a body line assigns (empty for a continuation line)
-FUNCTION NML_ITEM_NAME_OF(line) RESULT(name)
-CHARACTER(LEN=*), INTENT(IN) :: line
-CHARACTER(LEN=32) :: name
-INTEGER :: j
-name = ''
-IF (.NOT. NML_LINE_ASSIGNS(line)) RETURN
-j = INDEX(line, '=')
-name = NML_LOWER(TRIM(ADJUSTL(line(1:j-1))))
-END FUNCTION NML_ITEM_NAME_OF
-
-!> Resolves the longwave (thermal) albedo of one built surface from either the
-!! emissivity item (urb_emis_*) or the legacy thermal albedo item (urb_alb_*_th).
-!! Giving both is an error; giving neither keeps the driver default. The interface
-!! keeps receiving the thermal albedo: alb_th = 1 - emissivity.
-SUBROUTINE NML_RESOLVE_EMIS(name_emis, name_alb, label, emis, alb_th, default_alb)
-CHARACTER(LEN=*), INTENT(IN)      :: name_emis, name_alb, label
-REAL, DIMENSION(:), INTENT(INOUT) :: emis, alb_th
-REAL, INTENT(IN)                  :: default_alb
-LOGICAL :: lemis, lalb
-lemis = ANY(emis   /= XUNDEF)
-lalb  = ANY(alb_th /= XUNDEF)
-IF (lemis .AND. lalb) THEN
-  WRITE(*,*) 'ERROR: the namelist gives both ', TRIM(name_emis), ' (emissivity) and ', &
-    TRIM(name_alb), ' (longwave albedo) for the ', TRIM(label)
-  WRITE(*,*) '       specify only one of them: the emissivity is the primary item'
-  WRITE(*,*) '       and the longwave albedo is derived as 1 - emissivity'
-  STOP 1
-END IF
-IF ((lemis .AND. .NOT. ALL(emis /= XUNDEF)) .OR. (lalb .AND. .NOT. ALL(alb_th /= XUNDEF))) THEN
-  WRITE(*,*) 'ERROR: ', TRIM(name_emis), ' / ', TRIM(name_alb), &
-    ' must be given as one value for all the cells'
-  STOP 1
-END IF
-IF (lemis) THEN
-  IF (ANY(emis <= 0. .OR. emis > 1.)) THEN
-    WRITE(*,*) 'ERROR: ', TRIM(name_emis), ' = ', emis(1), ' is not a valid ', TRIM(label), ' emissivity'
-    WRITE(*,*) '       ', TRIM(name_emis), ' must be > 0 and <= 1'
-    STOP 1
-  END IF
-  alb_th(:) = 1. - emis(:)
-  WRITE(*,'(A,A,A,F8.4,A,F8.4,A)') ' TEB-MSU offline: ', TRIM(label), ' emissivity = ', &
-    emis(1), ' -> alb_th = ', alb_th(1), ' (derived)'
-ELSE IF (lalb) THEN
-  IF (ANY(alb_th < 0. .OR. alb_th >= 1.)) THEN
-    WRITE(*,*) 'ERROR: ', TRIM(name_alb), ' = ', alb_th(1), ' is not a valid ', TRIM(label), ' longwave albedo'
-    WRITE(*,*) '       ', TRIM(name_alb), ' must be >= 0 and < 1'
-    STOP 1
-  END IF
-  emis(:) = 1. - alb_th(:)
-  WRITE(*,'(A,A,A,F8.4,A,F8.4,A)') ' TEB-MSU offline: ', TRIM(label), ' alb_th = ', &
-    alb_th(1), ' -> emissivity = ', emis(1), ' (legacy item)'
-ELSE
-  alb_th(:) = default_alb
-  emis(:)   = 1. - default_alb
-  WRITE(*,'(A,A,A,F8.4,A,F8.4,A)') ' TEB-MSU offline: ', TRIM(label), ' alb_th = ', &
-    alb_th(1), ' -> emissivity = ', emis(1), ' (driver default)'
-END IF
-END SUBROUTINE NML_RESOLVE_EMIS
-
-!> Reports the declared items of a group that are NOT present in the namelist file:
-!! their value is the value of the program, i.e. the driver default. Informational
-!! only - a namelist file may legitimately give only part of the declared items.
-SUBROUTINE NML_REPORT_ABSENT(group, path, items)
-CHARACTER(LEN=*), INTENT(IN) :: group, path, items
-CHARACTER(LEN=256), ALLOCATABLE :: body(:)
-INTEGER, ALLOCATABLE :: lineno(:)
-INTEGER :: nb, nit, i, k, nabs
-LOGICAL :: found, lhere
-CHARACTER(LEN=32) :: name
-CHARACTER(LEN=1024) :: list
-CALL NML_SCAN_GROUP(path, group, body, lineno, nb, found)
-IF (.NOT. found) RETURN
-nit = NML_ITEM_COUNT(items)
-nabs = 0
-list = ''
-DO i = 1, nit
-  name = NML_ITEM_PICK(items, i)
-  lhere = .FALSE.
-  DO k = 1, nb
-    IF (NML_LINE_HAS(body(k), name)) THEN
-      lhere = .TRUE.
-      EXIT
-    END IF
-  END DO
-  IF (.NOT. lhere) THEN
-    nabs = nabs + 1
-    IF (LEN_TRIM(list) == 0) THEN
-      list = TRIM(name)
-    ELSE
-      list = TRIM(list)//', '//TRIM(name)
-    END IF
-  END IF
-END DO
-IF (nabs == 0) RETURN
-WRITE(*,'(A,I0,2A)') ' TEB-MSU offline: '//TRIM(group)//' namelist: ', nabs, &
-  ' item(s) are not in the file, the driver default is used: ', TRIM(list)
-END SUBROUTINE NML_REPORT_ABSENT
-
-!> Lowercase copy of a string (to search the namelist file without case sensitivity)
-FUNCTION NML_LOWER(str) RESULT(out)
-CHARACTER(LEN=*), INTENT(IN) :: str
-CHARACTER(LEN=LEN(str))      :: out
-INTEGER :: j, ic
-out = str
-DO j = 1, LEN(str)
-  ic = IACHAR(out(j:j))
-  IF (ic >= IACHAR('A') .AND. ic <= IACHAR('Z')) out(j:j) = ACHAR(ic + 32)
-END DO
-END FUNCTION NML_LOWER
-
-!> .TRUE. if the character can be part of a namelist item name
-LOGICAL FUNCTION NML_IS_NAME_CHAR(c)
-CHARACTER, INTENT(IN) :: c
-NML_IS_NAME_CHAR = (c >= 'a' .AND. c <= 'z') .OR. (c >= 'A' .AND. c <= 'Z') &
-  .OR. (c >= '0' .AND. c <= '9') .OR. c == '_'
-END FUNCTION NML_IS_NAME_CHAR
-
-!> .TRUE. if the (lowercase) line of a namelist *starts* a new item, i.e. it begins
-!! with an item name followed by '=' (a continuation line with the remaining values
-!! of the previous item returns .FALSE.)
-LOGICAL FUNCTION NML_LINE_ASSIGNS(line)
-CHARACTER(LEN=*), INTENT(IN) :: line
-INTEGER :: j, k
-CHARACTER(LEN=64) :: head
-NML_LINE_ASSIGNS = .FALSE.
-j = INDEX(line, '=')
-IF (j == 0) RETURN
-head = TRIM(ADJUSTL(line(1:j-1)))
-IF (LEN_TRIM(head) == 0) RETURN
-IF (INDEX(TRIM(head), ' ') > 0) RETURN       ! several words: not a single item name
-IF (INDEX(TRIM(head), ',') > 0) RETURN
-IF (INDEX(TRIM(head), '=') > 0) RETURN
-DO k = 1, LEN_TRIM(head)
-  IF (.NOT. NML_IS_NAME_CHAR(head(k:k))) RETURN
-END DO
-NML_LINE_ASSIGNS = .TRUE.
-END FUNCTION NML_LINE_ASSIGNS
-
-!> Number of items of a comma separated list of namelist item names
-INTEGER FUNCTION NML_ITEM_COUNT(items)
-CHARACTER(LEN=*), INTENT(IN) :: items
-INTEGER :: j, k
-NML_ITEM_COUNT = 0
-IF (LEN_TRIM(items) == 0) RETURN
-NML_ITEM_COUNT = 1
-k = 1
-DO
-  j = INDEX(items(k:), ',')
-  IF (j == 0) EXIT
-  NML_ITEM_COUNT = NML_ITEM_COUNT + 1
-  k = k + j
-END DO
-END FUNCTION NML_ITEM_COUNT
-
-!> i-th item (lowercase, trimmed) of a comma separated list
-FUNCTION NML_ITEM_PICK(items, i) RESULT(name)
-CHARACTER(LEN=*), INTENT(IN) :: items
-INTEGER, INTENT(IN) :: i
-CHARACTER(LEN=32) :: name
-INTEGER :: j, k, n
-name = ''
-IF (i < 1) RETURN
-k = 1
-n = 0
-DO
-  j = INDEX(items(k:), ',')
-  n = n + 1
-  IF (n == i) THEN
-    IF (j == 0) THEN
-      name = items(k:)
-    ELSE
-      name = items(k:k+j-2)
-    END IF
-    name = NML_LOWER(TRIM(ADJUSTL(name)))
-    RETURN
-  END IF
-  IF (j == 0) RETURN
-  k = k + j
-END DO
-END FUNCTION NML_ITEM_PICK
-
-!> .TRUE. if the (lowercase) line of a namelist contains the item "name" assigned,
-!! i.e. "name" followed by blanks and '=' - the item must not be part of a longer
-!! name ("teb_hour" does not match "teb_hour_seconds")
-LOGICAL FUNCTION NML_LINE_HAS(line, name)
-CHARACTER(LEN=*), INTENT(IN) :: line  ! lowercase line
-CHARACTER(LEN=*), INTENT(IN) :: name  ! lowercase item name
-INTEGER :: ip, jp, k, ln, ll
-LOGICAL :: lstart
-NML_LINE_HAS = .FALSE.
-ln = LEN_TRIM(name)
-ll = LEN_TRIM(line)
-jp = 1
-DO WHILE (jp <= ll)
-  ip = INDEX(line(jp:ll), name(1:ln))
-  IF (ip == 0) RETURN
-  ip = jp + ip - 1
-!* be a name character, but there is no character at all when the item starts the
-!* line (ip = 1). The test must not evaluate LINE(0:0) in that case: Fortran does
-!* not guarantee the short-circuit evaluation of .OR. (gfortran evaluates both
-!* operands), and reading one byte before the string faults intermittently
-!* (SIGSEGV) depending on the memory layout - the string here is a slice of a
-!* heap buffer of namelist lines.
-  IF (ip == 1) THEN
-    lstart = .TRUE.
-  ELSE
-    lstart = .NOT. NML_IS_NAME_CHAR(line(ip-1:ip-1))
-  END IF
-  IF (lstart) THEN
-    k = ip + ln
-    DO WHILE (k <= ll .AND. line(k:k) == ' ')
-      k = k + 1
-    END DO
-    IF (k <= ll) THEN
-      IF (line(k:k) == '=') THEN
-        NML_LINE_HAS = .TRUE.
-        RETURN
-      END IF
-    END IF
-  END IF
-  jp = ip + 1
-END DO
-END FUNCTION NML_LINE_HAS
 
 !> Adds a time interval (idays days, isec seconds) to a date, using the length of
 !! the month (leap years included). The date increment of the model itself is
@@ -1655,7 +1221,7 @@ INTEGER, INTENT(IN)    :: isec_in  ! number of seconds to add
 INTEGER :: j, isec
 isec = khr*3600 + kmi*60 + ksec + isec_in
 DO j = 1, idays + isec/86400
-  IF (kda < NML_DAYS_IN_MONTH(kyr, kmo)) THEN
+  IF (kda < days_in_month(kyr,kmo)) THEN
     kda = kda + 1
   ELSE IF (kmo < 12) THEN
     kda = 1
@@ -1690,139 +1256,6 @@ WRITE(*,'(A,I4,A,I2.2,A,I2.2,A,I2.2,A,I2.2,A,I2.2,A)')                        &
   kmi, ':', ksec, ' UTC (= start + (nsteps-1)*forc_step)'
 WRITE(*,'(A)') ' TEB-MSU offline: the first output line is stamped start + forc_step'
 END SUBROUTINE NML_PRINT_END_DATE
-
-!> Body of one namelist group of a file: the lines between '&group' and the line
-!! whose first non blank character is '/', with the comments removed and the blank
-!! lines dropped, together with their line numbers in the file. Restriction of this
-!! diagnostic scan: the end of the group is the first line that starts with '/'
-!! (the syntax of every namelist file of the project), so that a '/' inside a
-!! character value (e.g. a directory path) does not end the group.
-SUBROUTINE NML_SCAN_GROUP(path, group, body, lineno, nb, found)
-CHARACTER(LEN=*), INTENT(IN)  :: path, group
-CHARACTER(LEN=256), ALLOCATABLE, INTENT(OUT) :: body(:)
-INTEGER, ALLOCATABLE, INTENT(OUT) :: lineno(:)
-INTEGER, INTENT(OUT) :: nb
-LOGICAL, INTENT(OUT) :: found
-INTEGER, PARAMETER :: nmax = 2048
-CHARACTER(LEN=256) :: line, low, tail
-INTEGER :: fu, rc, i, k, j
-ALLOCATE(body(nmax), lineno(nmax))
-nb = 0
-found = .FALSE.
-OPEN(action='read', file=path, iostat=rc, newunit=fu)
-IF (rc /= 0) THEN
-  CLOSE(fu, iostat=rc)
-  RETURN
-END IF
-i = 0
-DO
-  READ(fu, '(A)', iostat=rc) line
-  IF (rc /= 0) EXIT
-  i = i + 1
-  low = NML_LOWER(line)
-  k = INDEX(low, '!')
-  IF (k > 0) low = low(1:k-1)
-  IF (.NOT. found) THEN
-    j = INDEX(low, '&'//TRIM(group))
-    IF (j > 0) THEN
-      found = .TRUE.
-      low = low(j + 1 + LEN_TRIM(group):)             ! drop the '&group' header
-    ELSE
-      CYCLE
-    END IF
-  END IF
-  tail = ADJUSTL(low)
-  IF (tail(1:1) == '/') EXIT                          ! end of the group
-  IF (LEN_TRIM(tail) > 0 .AND. nb < nmax) THEN
-    nb = nb + 1
-    body(nb) = tail
-    lineno(nb) = i
-  END IF
-END DO
-CLOSE(fu, iostat=rc)
-END SUBROUTINE NML_SCAN_GROUP
-
-!> Text of a namelist group built from its first `nbody` body lines: the header
-!! '&group', the lines themselves and the terminating '/'.
-FUNCTION NML_BUILD_TEXT(group, body, nbody) RESULT(buf)
-CHARACTER(LEN=*), INTENT(IN) :: group
-CHARACTER(LEN=*), INTENT(IN) :: body(:)
-INTEGER, INTENT(IN) :: nbody
-CHARACTER(LEN=:), ALLOCATABLE :: buf
-INTEGER :: j, l, n
-n = MIN(MAX(nbody, 0), SIZE(body))
-l = LEN_TRIM(group) + 8
-DO j = 1, n
-  l = l + LEN_TRIM(body(j)) + 1
-END DO
-ALLOCATE(CHARACTER(LEN=l) :: buf)
-buf = '&'//TRIM(group)//ACHAR(10)
-DO j = 1, n
-  buf = TRIM(buf)//TRIM(body(j))//ACHAR(10)
-END DO
-buf = TRIM(buf)//ACHAR(10)//'/'
-END FUNCTION NML_BUILD_TEXT
-
-!> .TRUE. if the first `nbody` lines of a group can be read as a namelist.
-!! NOTE: such a read assigns the variables of the group (it is used by the
-!! diagnostics only, on the error path, where the run stops right after).
-LOGICAL FUNCTION NML_TEXT_OK(group, body, nbody)
-CHARACTER(LEN=*), INTENT(IN) :: group
-CHARACTER(LEN=*), INTENT(IN) :: body(:)
-INTEGER, INTENT(IN) :: nbody
-CHARACTER(LEN=:), ALLOCATABLE :: buf
-INTEGER :: rc
-buf = NML_BUILD_TEXT(group, body, nbody)
-READ(buf, nml=tebforcing, iostat=rc)
-DEALLOCATE(buf)
-NML_TEXT_OK = (rc <= 0)
-END FUNCTION NML_TEXT_OK
-
-!> First line of the group at which the READ fails (0 = the group reads completely).
-!! Simple implementation: the group is read again from an internal file, cutting it
-!! after each item (the items start at the lines that begin with an item name); the
-!! first cut that cannot be read gives the failing line. The namelist reader reports
-!! the error at that record or at the record just before it, so the diagnostic below
-!! reports "from line N on" - the exact item is identified by the sentinel check for
-!! the items that have one (the date/time items of /tebforcing/).
-INTEGER FUNCTION NML_FIRST_FAIL_LINE(group, body, lineno, nb)
-CHARACTER(LEN=*), INTENT(IN) :: group
-CHARACTER(LEN=*), INTENT(IN) :: body(:)
-INTEGER, INTENT(IN) :: lineno(:), nb
-INTEGER, ALLOCATABLE :: ibeg(:)
-INTEGER :: nbeg, j, k
-NML_FIRST_FAIL_LINE = 0
-IF (nb < 1) RETURN
-IF (NML_TEXT_OK(group, body, nb)) RETURN          ! no failure
-ALLOCATE(ibeg(nb + 1))
-nbeg = 0
-DO j = 1, nb
-  IF (NML_LINE_ASSIGNS(body(j))) THEN
-    nbeg = nbeg + 1
-    ibeg(nbeg) = j
-  END IF
-END DO
-IF (nbeg == 0) RETURN
-ibeg(nbeg + 1) = nb + 1
-DO k = 1, nbeg
-  IF (.NOT. NML_TEXT_OK(group, body, ibeg(k + 1) - 1)) THEN
-    NML_FIRST_FAIL_LINE = lineno(ibeg(k))
-    RETURN
-  END IF
-END DO
-END FUNCTION NML_FIRST_FAIL_LINE
-
-!> Values of the items listed in nml_forcing_value_items (the INTEGER ones),
-!! used by the diagnostic to detect an item that was not read (sentinel inml_unset)
-FUNCTION NML_FORCING_VALUES() RESULT(v)
-INTEGER :: v(6)
-v(1) = teb_year
-v(2) = teb_month
-v(3) = teb_day
-v(4) = teb_hour
-v(5) = teb_min
-v(6) = nsteps
-END FUNCTION NML_FORCING_VALUES
 
 SUBROUTINE PRINT_USAGE()
 WRITE(*,*) ''

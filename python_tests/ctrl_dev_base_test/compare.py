@@ -291,6 +291,154 @@ def run_model(binary: Path, label: str, case: str, stage: str, forcing: Path,
     return output
 
 
+def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env: dict[str, str]) -> dict:
+    """Run the same input-contract cases through both offline entry points."""
+    params = read_template(paths["params"]["base"])
+    forcing = apply_namelist_overrides(read_template(paths["smoke"]), "tebforcing", {
+        "teb_year": "2004", "teb_month": "2", "teb_day": "29", "teb_hour": "0",
+        "teb_min": "0", "nsteps": "2", "forc_step": "1800", "hlev_teb": "28.",
+    })
+    cases = {"leap_day_without_final_newline": (params, forcing.rstrip("\r\n"), None)}
+    for key in ("teb_year", "teb_month", "teb_day", "teb_hour", "teb_min"):
+        missing = upstream.remove_namelist_items(forcing, "tebforcing", [key])
+        cases["missing_" + key] = (params, missing, f"{key}: required in &tebforcing")
+    for tag, overrides, error in (
+        ("longitude_max", {"lon_teb": "360."}, None),
+        ("bad_longitude", {"lon_teb": "-360.1"}, "&tebforcing lon_teb:"),
+        ("bad_latitude", {"lat_teb": "90.1"}, "&tebforcing lat_teb:"),
+        ("bad_record_count", {"nsteps": "1"}, "&tebforcing nsteps:"),
+        ("excessive_cadence", {"forc_step": "1.e30"}, "forcing cadence exceeds integer range"),
+        ("excessive_steps", {"nsteps": "500000000"}, "total model step count"),
+        ("nonfinite_step", {"forc_step": "Inf"}, "&tebforcing forc_step:"),
+        ("bad_calendar_date", {"teb_year": "1900"}, "invalid day of forcing month"),
+        ("bad_time", {"teb_min": "60"}, "teb_min: expected 0..59"),
+        ("fractional_hour", {"teb_hour": "0.5"}, "teb_hour:"),
+        ("nonfinite_height", {"hlev_teb": "NaN"}, "hlev_teb: expected a finite positive value"),
+        ("nondivisible_forcing", {"forc_step": "1850"}, "forcing step must be divisible by dt"),
+    ):
+        cases[tag] = (params, apply_namelist_overrides(forcing, "tebforcing", overrides), error)
+    newline = "\r\n" if "\r\n" in forcing else "\n"
+    duplicate = forcing.replace("&tebforcing" + newline, "&tebforcing" + newline + " nsteps=3," + newline, 1)
+    cases["duplicate_forcing_key"] = (params, duplicate, "nsteps: duplicate parameter")
+    cases["duplicate_forcing_group"] = (params, forcing + forcing, "duplicate namelist group")
+    native = upstream.remove_namelist_items(forcing, "tebforcing", ["hlev_teb"])
+    native = apply_namelist_overrides(native, "tebforcing", {"hlev_teb(1)": "1*28."})
+    cases["existing_native_forcing_form"] = (params, native, None)
+    cases["forcing_ampersand_end"] = (params, forcing.rsplit("/", 1)[0] + "&end" + newline, None)
+    dollar = re.sub(r"(?im)^([ \t]*)&tebforcing\b", r"\1$tebforcing", forcing, count=1)
+    cases["forcing_dollar_end"] = (params, dollar.rsplit("/", 1)[0] + "$end" + newline, None)
+    cases["missing_forcing_step"] = (
+        params, upstream.remove_namelist_items(forcing, "tebforcing", ["forc_step"]),
+        {"ctrl": "forc_step: required in &tebforcing for src_ctrl", "dev_bugs": None},
+    )
+    for key, value, error in (
+        ("teb_hroad_dir", "'BAD'", "expected UNIF or ORIE"),
+        ("teb_wall_opt", "'BAD'", "expected UNIF or TWO"),
+        ("teb_ctype_z0_town", "'BAD'", "teb_ctype_z0_town: expected a length"),
+        ("teb_ctype_exch_rd", "'masc95'", "expected MASC95 or DELAGE"),
+        ("urb_h_bld", "20.", "belongs in &tebparams"),
+        ("unknown_option", "1", "unknown parameter in &tebopts"),
+    ):
+        changed = apply_namelist_overrides(params, "tebopts", {key: value})
+        cases["reject_" + key] = (changed, forcing, error)
+
+    for key, value in (
+        ("urb_h_bld", "0."), ("urb_h2w", "-1."), ("urb_fr_bld", "1."),
+        ("fr_garden", "-0.1"), ("teb_frac_gr", "1.1"), ("teb_fr_panel", "-1."),
+        ("teb_frac_gz", "1.1"), ("teb_zresidential", "-0.1"), ("teb_road_dir", "NaN"),
+        ("teb_ti_bld_init", "350.1"), ("teb_qi_bld_init", "-0.01"),
+        ("teb_tcool_target", "149."), ("teb_theat_target", "Inf"),
+        ("teb_dt_res", "NaN"), ("teb_dt_off", "Inf"),
+        ("urb_alb_rd_so", "1.1"), ("urb_alb_wl_th", "1."),
+        ("urb_emis_gdn", "0."), ("urb_alb_grf", "1."),
+        ("urb_z0_rd", "0."), ("urb_z0_rf", "NaN"), ("urb_z0_snow", "-1."),
+        ("urb_z0_gdn", "-1."), ("urb_z0_grf", "0."), ("urb_z0_o_z0h_gdn", ".99"),
+        ("teb_bem_inf", "-1."), ("teb_bem_vent", "-1."), ("teb_bem_cop", "0."),
+        ("teb_cap_sys_heat", "NaN"), ("teb_m_sys_rat", "Inf"),
+        ("teb_rd_irrig_sum", "NaN"), ("ahf_traffic", "Inf"), ("ahf_industry", "NaN"),
+        *((f"urb_{kind}_{surface}", "0.") for kind in ("hcap", "hcon") for surface in ("rf", "rd", "wl")),
+    ):
+        changed = apply_namelist_overrides(params, "tebparams", {key: value})
+        messages = (f"&tebparams {key}:", "value=")
+        if key not in {"urb_z0_rd", "urb_z0_rf", "urb_z0_snow"}:
+            messages += ("cell=1",)
+        cases["range_" + key] = (changed, forcing, messages)
+
+    for name, changes, error in (
+        ("timestep", {"dt": "NaN"}, "&tebopts dt:"),
+        ("ratio", {"teb_ctype_z0_o_z0h_rf": "'0.5'"}, "&tebopts teb_ctype_z0_o_z0h_rf:"),
+        ("zero_divisor", {"teb_ctype_zd_town": "'H/0'"}, "&tebopts teb_ctype_zd_town:"),
+        ("displacement", {"teb_ctype_zd_town": "'1H'"}, "expected 0 <= zd < H"),
+        ("roughness", {"teb_ctype_z0_town": "'0.51H'"}, "expected 0 < z0 <= 0.5*H"),
+        ("log_limit", {"teb_ctype_zd_town": "'0.9H'"}, "H - zd - z0"),
+        ("garden_off", {"fr_garden": ".1"}, "teb_lgarden"),
+        ("no_road", {"teb_lgarden": "T", "fr_garden": ".38"}, "urb_fr_bld + fr_garden"),
+        ("greenroof_off", {"teb_frac_gr": ".1"}, "teb_lgreenroof"),
+        ("panels_off", {"teb_fr_panel": ".1"}, "teb_lsolar_panel"),
+        ("glazing_def", {"teb_ctype_bem": "'DEF'"}, "teb_ctype_bem"),
+        ("direction", {"teb_fai": ".2,.3,.2,-.1,.2,.3,.2,.1"}, ("teb_fai:", "direction=4")),
+        ("cooling", {"teb_ctype_bem_cool": "'DXCOIL'", "teb_cap_sys_rat": "0."}, "teb_cap_sys_rat:"),
+        ("heating", {"teb_ctype_bem_heat": "'FINCAP'", "teb_cap_sys_heat": "-1."}, "teb_cap_sys_heat:"),
+        ("month", {"teb_lroad_irrig": "T", "teb_rd_irrig_end_m": "13."}, "teb_rd_irrig_end_m:"),
+        ("hour", {"teb_lroad_irrig": "T", "teb_rd_irrig_start_h": "-1."}, "teb_rd_irrig_start_h:"),
+        ("amount", {"teb_lroad_irrig": "T", "teb_rd_irrig_sum": "-1."}, "teb_rd_irrig_sum:"),
+        ("inactive", {"teb_lbem_ac": "F", "teb_bem_cop": "0.", "teb_cap_sys_rat": "0.",
+                      "teb_cap_sys_heat": "-1.", "teb_rd_irrig_end_m": "13."}, None),
+        ("signed", {"teb_road_dir": "-20.", "teb_dt_res": "-1.", "ahf_traffic": "-1.",
+                    "teb_dt_off": "-1.", "ahf_industry": "-1."}, None),
+        ("wrap", {"teb_lroad_irrig": "T", "teb_rd_irrig_start_m": "12.", "teb_rd_irrig_end_m": "1.",
+                  "teb_rd_irrig_start_h": "23.5", "teb_rd_irrig_end_h": "0.5"}, None),
+        ("bounds", {"urb_alb_rf_so": "1.", "urb_alb_rd_so": "0.", "urb_alb_wl_th": "0.",
+                    "urb_z0_o_z0h_gdn": "1.", "teb_ctype_z0_o_z0h_rf": "'1'"}, None),
+    ):
+        cases[name] = (apply_model_overrides(params, changes), forcing, error)
+    cases["excessive_duration"] = (
+        apply_model_overrides(params, {"dt": "1.e30"}),
+        apply_namelist_overrides(forcing, "tebforcing", {"forc_step": "1.e30"}),
+        "forcing duration exceeds integer day range",
+    )
+    for name, changes, messages in (
+        ("cell_length", {"teb_ctype_z0_town": "'5m'", "urb_h_bld": "20.,5.,20."},
+         ("teb_ctype_z0_town:", "cell=2")),
+        ("cell_property", {"urb_hcap_rd": "1.e6,1.e6,0."}, ("urb_hcap_rd:", "cell=3")),
+        ("cell_disabled", {"teb_rd_irrig_sum": "0.,Inf,1."}, ("teb_rd_irrig_sum:", "cell=2")),
+    ):
+        changed = apply_model_overrides(params, {"nvec": "3", **changes})
+        cases[name] = (changed, forcing, {"ctrl": "src_ctrl supports nvec=1 only", "dev_bugs": messages})
+    for selector, error in (("(:)", ("urb_hcon_rd:", "layer=3")),
+                            ("(:,1)", {"ctrl": "only the material selector (:)",
+                                       "dev_bugs": ("urb_hcon_rd:", "layer=3", "cell=1")})):
+        profile = upstream.remove_namelist_items(params, "tebparams", ["urb_hcon_rd"])
+        profile = apply_model_overrides(profile, {"urb_hcon_rd" + selector: ".1,.2,NaN,.4,.5"})
+        cases["profile_" + ("common" if selector == "(:)" else "cell")] = (profile, forcing, error)
+
+    results = {}
+    for name, (parameter_text, forcing_text, error) in cases.items():
+        results[name] = {}
+        for label, binary in binaries.items():
+            directory = out / "runs" / "namelist_inputs" / name / label
+            write_template(directory / "parameters.nml", parameter_text)
+            write_template(directory / "forcing.nml", forcing_text)
+            command = [str(binary), "-forcing_nml", "forcing.nml",
+                       "-param_nml", "parameters.nml", "-output", "."]
+            result = subprocess.run(command, cwd=directory, env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, timeout=30, check=False)
+            log = result.stdout.decode("utf-8", errors="replace")
+            write_template(directory / "run.log", log)
+            expected = error[label] if isinstance(error, dict) else error
+            complete = "ENDS CORRECTLY" in log
+            if expected is None:
+                passed = result.returncode == 0 and complete
+            else:
+                messages = (expected,) if isinstance(expected, str) else expected
+                passed = result.returncode != 0 and not complete and all(t in log for t in messages)
+            if not passed:
+                raise RuntimeError(f"Unexpected namelist result for {name}/{label}: {directory / 'run.log'}")
+            results[name][label] = {"exit_code": result.returncode, "completed": complete}
+    print(f"Namelist inputs: {len(cases)} cases passed in both trees", flush=True)
+    return results
+
+
 def checked_header(reader: csv.DictReader, path: Path) -> list[str]:
     header = reader.fieldnames
     if header is None or len(header) != len(set(header)):
@@ -525,6 +673,7 @@ def main() -> int:
                                   replacement_wind, args.upstream_nml)
         binaries = get_binaries(build_root) if args.skip_build else build_binaries(out, build_root, env, args.jobs)
         report = {"status": "pass", "comparison_status": "pass", "activity_status": "pass",
+                  "namelist_inputs": check_namelist_inputs(binaries, paths, out, env),
                   "cases": {case: {} for case in paths["params"]},
                   "forcing_source": str(paths["forcing_source"]),
                   "upstream_namelist": str(args.upstream_nml.resolve()) if args.upstream_nml else None,

@@ -47,8 +47,6 @@ IMPLICIT NONE
 !--------------------------------------------------------------------------
 
 INTEGER, PARAMETER :: TEB_MATERIAL_LAYERS = 5
-CHARACTER(LEN=11), PARAMETER :: TEB_MATERIAL_KEYS(6) = [ &
-  'urb_hcap_rf', 'urb_hcon_rf', 'urb_hcap_rd', 'urb_hcon_rd', 'urb_hcap_wl', 'urb_hcon_wl']
 
 ! A zero first element leaves the corresponding reference profile in effect.
 TYPE TEB_MATERIAL_PROFILES_t

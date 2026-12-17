@@ -34,6 +34,8 @@
 !!        Configure reference road, roof and canyon exchange independently.
 !!      11/2026 -- OpenAI Codex
 !!        Configure thermal roughness independently of the exchange algorithm.
+!!      12/2026 -- OpenAI Codex
+!!        Decode and resolve town lengths for the driver and input checks.
 !
 !*       0.   DECLARATIONS
 !             ------------
@@ -179,6 +181,76 @@ CASE DEFAULT
 END SELECT
 OVALID = .TRUE.
 END SUBROUTINE TEB_PARSE_Z0H
+
+SUBROUTINE TEB_PARSE_TOWN_LENGTH(spec,value,form,scheme)
+! Return metres (M), a height multiplier (H), a height divisor (/), or a name (S).
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+CHARACTER(LEN=*),INTENT(IN)::spec
+REAL,INTENT(OUT)::value
+CHARACTER,INTENT(OUT)::form
+CHARACTER(LEN=*),INTENT(OUT)::scheme
+CHARACTER(LEN=16)::token,number
+CHARACTER::numeric_form
+INTEGER::j,n,code,rc
+token=ADJUSTL(spec)
+n=LEN_TRIM(token)
+DO j=1,n
+  code=IACHAR(token(j:j))
+  IF(code>=IACHAR('a') .AND. code<=IACHAR('z')) token(j:j)=ACHAR(code-32)
+END DO
+scheme=token
+form='S'
+value=0.
+IF(n==0) RETURN
+numeric_form='M'
+number=token
+IF(token(1:2)=='H/') THEN
+  numeric_form='/'
+  number=token(3:)
+ELSE IF(token(n:n)=='H') THEN
+  numeric_form='H'
+  number=token(:n-1)
+ELSE IF(token(n:n)=='M') THEN
+  number=token(:n-1)
+END IF
+number=ADJUSTL(number)
+IF(SCAN(number,'0123456789')==0 .OR. VERIFY(TRIM(number),'0123456789+-.eEdD')/=0) RETURN
+READ(number,*,IOSTAT=rc) value
+IF(rc/=0) RETURN
+IF(.NOT.IEEE_IS_FINITE(value)) RETURN
+IF(numeric_form=='/' .AND. value==0.) RETURN
+form=numeric_form
+END SUBROUTINE TEB_PARSE_TOWN_LENGTH
+
+LOGICAL FUNCTION TEB_TOWN_LENGTH_VALID(spec) RESULT(valid)
+CHARACTER(LEN=*),INTENT(IN)::spec
+CHARACTER(LEN=16)::scheme
+CHARACTER::form
+REAL::value
+CALL TEB_PARSE_TOWN_LENGTH(spec,value,form,scheme)
+valid=form/='S'
+END FUNCTION TEB_TOWN_LENGTH_VALID
+
+SUBROUTINE TEB_RESOLVE_TOWN_LENGTH(spec,height,length,valid)
+! Keep H/n as division so the reference zd is rounded as in CALL_DRIVER.
+CHARACTER(LEN=*),INTENT(IN)::spec
+REAL,INTENT(IN)::height(:)
+REAL,INTENT(OUT)::length(:)
+LOGICAL,INTENT(OUT)::valid
+CHARACTER(LEN=16)::scheme
+CHARACTER::form
+REAL::value
+CALL TEB_PARSE_TOWN_LENGTH(spec,value,form,scheme)
+valid=form/='S'
+SELECT CASE(form)
+CASE('M')
+  length=value
+CASE('H')
+  length=value*height
+CASE('/')
+  length=height/value
+END SELECT
+END SUBROUTINE TEB_RESOLVE_TOWN_LENGTH
 
 PURE LOGICAL FUNCTION TEB_EXCH_VALID(HEXCH)
 CHARACTER(LEN=*), INTENT(IN) :: HEXCH

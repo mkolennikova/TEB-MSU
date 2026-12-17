@@ -152,6 +152,7 @@ COMMON_SRC := \
     src_teb/window_shading_availability.F90
 
 OFFLINE_SRC := \
+    ../src_common/teb_namelist_io.F90 \
     src_offline/add_forecast_to_date_surf.F90 \
     src_offline/modd_forc_atm.F90 \
     src_offline/ol_alloc_atm.F90 \

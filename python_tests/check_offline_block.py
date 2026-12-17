@@ -473,11 +473,11 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         source, count = re.subn(r'(?im)^(\s*CALL CALL_DRIVER\b)', guard + r'\1', source, count=1)
         if count != 1:
             raise AssertionError('Review the memory probe: CALL_DRIVER entry was not found')
-        objects = [Path(paths['BLOCK_OBJDIR']) / (name + '.o')
-                   for name in ('run_teb_offline_block',)]
-        objects += sorted(p for p in Path(paths['OFFLINE_OBJDIR']).glob('*.o') if p.stem != 'run_teb_offline')
-        if len(objects) != 14 or not all(p.is_file() for p in objects):
+        block_main = Path(paths['BLOCK_OBJDIR']) / 'run_teb_offline_block.o'
+        offline_dir = Path(paths['OFFLINE_OBJDIR'])
+        if not block_main.is_file() or not (offline_dir / 'teb_offline_driver.o').is_file():
             raise RuntimeError('Memory probe requires the matching block and offline helper objects')
+        objects = [block_main, *sorted(p for p in offline_dir.glob('*.o') if p.stem != 'run_teb_offline')]
         compiler = paths['FC']
         if 'gfortran' not in compiler:
             raise RuntimeError('Memory instrumentation currently supports gfortran; use --skip-memory-probe for another compiler')

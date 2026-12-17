@@ -55,8 +55,8 @@ In both trees, `teb_fai` takes eight directional values when supplied.
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `nvec` | Integer | >= 1 | `1` | — | Number of cells in the block. |
-| `dt` | Real | s | `300` | — | Model timestep; `forc_step/dt` must be an integer. |
+| `nvec` | Integer | >= 1 | `1` | — | Number of cells in the block. Only `1` is supported in `src_ctrl`. |
+| `dt` | Real | s, > 0 | `300` | — | Model timestep; `forc_step/dt` must be an integer. |
 | `teb_nroof_layer` | Integer | >= 1 | `5` | — | Number of roof material layers in `src_dev`; [layer configuration](#29-layer-configuration). |
 | `teb_nwall_layer` | Integer | >= 1 | `5` | — | Number of wall material layers in `src_dev`; [layer configuration](#29-layer-configuration). |
 | `teb_nroad_layer` | Integer | >= 1 | `5` | — | Number of road material layers in `src_dev`; [layer configuration](#29-layer-configuration). |
@@ -104,12 +104,12 @@ In both trees, each `teb_ctype_exch_*` key selects the `SURFACE_*` routines
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `urb_h_bld` | Real | m | `20` | ✓ | Average building/canyon height. |
-| `urb_fr_bld` | Real | 1 | `0.62` | ✓ | Building plan-area fraction. |
-| `urb_h2w` | Real | 1 | `1.38158` | ✓ | Canyon height-to-width ratio. |
+| `urb_h_bld` | Real | m, > 0 | `20` | ✓ | Average building/canyon height. |
+| `urb_fr_bld` | Real | (0, 1) | `0.62` | ✓ | Building plan-area fraction. The sum with `fr_garden` must be less than 1. |
+| `urb_h2w` | Real | > 0 | `1.38158` | ✓ | Canyon height-to-width ratio. |
 | `teb_road_dir` | Real | ° | `0.0` | ✓ | Canyon azimuth for `teb_hroad_dir='ORIE'`. |
-| `teb_ti_bld_init` | Real | K | `teb_tcool_target` | ✓ | Initial indoor temperature; [initialization](#22-initial-conditions-and-bem). |
-| `teb_qi_bld_init` | Real | kg/kg | `0.5*qsat(T_init, ps)` | ✓ | Initial indoor specific humidity; [initialization](#22-initial-conditions-and-bem). |
+| `teb_ti_bld_init` | Real | 150–350 K | `teb_tcool_target` | ✓ | Initial indoor temperature; [initialization](#22-initial-conditions-and-bem). |
+| `teb_qi_bld_init` | Real | 0–0.2 kg/kg | `0.5*qsat(T_init, ps)` | ✓ | Initial indoor specific humidity; [initialization](#22-initial-conditions-and-bem). |
 
 #### 1.2.2 Urban Aerodynamics
 
@@ -126,41 +126,41 @@ Both trees read the road, roof and snow momentum roughness lengths from
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `urb_alb_rf_so` | Real | 1 | `0.40` | ✓ | Roof shortwave albedo. |
-| `urb_alb_rf_th` | Real | 1 | `0.03` | ✓ | Roof longwave albedo; [alternative to emissivity](#28-emissivity-and-longwave-albedo). |
-| `urb_emis_rf` | Real | 1 | `0.97` | ✓ | Roof emissivity; [input rule](#28-emissivity-and-longwave-albedo). |
-| `urb_hcap_rf` | Real | J/(m³ K) | `1580000` | ✓ | Roof material volumetric heat capacity; [layer assignment](#29-layer-configuration). |
-| `urb_hcon_rf` | Real | W/(m K) | `1.15` | ✓ | Roof material thermal conductivity; [layer assignment](#29-layer-configuration). |
+| `urb_alb_rf_so` | Real | [0, 1] | `0.40` | ✓ | Roof shortwave albedo. |
+| `urb_alb_rf_th` | Real | [0, 1) | `0.03` | ✓ | Roof longwave albedo; [alternative to emissivity](#28-emissivity-and-longwave-albedo). |
+| `urb_emis_rf` | Real | (0, 1] | `0.97` | ✓ | Roof emissivity; [input rule](#28-emissivity-and-longwave-albedo). |
+| `urb_hcap_rf` | Real | J/(m³ K), > 0 | `1580000` | ✓ | Roof material volumetric heat capacity; [layer assignment](#29-layer-configuration). |
+| `urb_hcon_rf` | Real | W/(m K), > 0 | `1.15` | ✓ | Roof material thermal conductivity; [layer assignment](#29-layer-configuration). |
 | `urb_d_rf` | Real array | m, finite and positive | `0.001, 0.098, 0.132, 0.098, 0.001` | — | Roof depth profile shared by all `src_dev` cells; [layer configuration](#29-layer-configuration). |
-| `urb_alb_rd_so` | Real | 1 | `0.08` | ✓ | Road shortwave albedo. |
-| `urb_alb_rd_th` | Real | 1 | `0.04` | ✓ | Road longwave albedo; [alternative to emissivity](#28-emissivity-and-longwave-albedo). |
-| `urb_emis_rd` | Real | 1 | `0.96` | ✓ | Road emissivity; [input rule](#28-emissivity-and-longwave-albedo). |
-| `urb_hcap_rd` | Real | J/(m³ K) | `1740000` | ✓ | Road material volumetric heat capacity; [layer assignment](#29-layer-configuration). |
-| `urb_hcon_rd` | Real | W/(m K) | `0.82` | ✓ | Road material thermal conductivity; [layer assignment](#29-layer-configuration). |
+| `urb_alb_rd_so` | Real | [0, 1] | `0.08` | ✓ | Road shortwave albedo. |
+| `urb_alb_rd_th` | Real | [0, 1) | `0.04` | ✓ | Road longwave albedo; [alternative to emissivity](#28-emissivity-and-longwave-albedo). |
+| `urb_emis_rd` | Real | (0, 1] | `0.96` | ✓ | Road emissivity; [input rule](#28-emissivity-and-longwave-albedo). |
+| `urb_hcap_rd` | Real | J/(m³ K), > 0 | `1740000` | ✓ | Road material volumetric heat capacity; [layer assignment](#29-layer-configuration). |
+| `urb_hcon_rd` | Real | W/(m K), > 0 | `0.82` | ✓ | Road material thermal conductivity; [layer assignment](#29-layer-configuration). |
 | `urb_d_rd` | Real array | m, finite and positive | `0.001, 0.045296296, 0.092592593, 0.27777778, 0.83333333` | — | Road depth profile shared by all `src_dev` cells; [layer configuration](#29-layer-configuration). |
-| `urb_alb_wl_so` | Real | 1 | `0.32` | ✓ | Wall shortwave albedo. |
-| `urb_alb_wl_th` | Real | 1 | `0.03` | ✓ | Wall longwave albedo; [alternative to emissivity](#28-emissivity-and-longwave-albedo). |
-| `urb_emis_wl` | Real | 1 | `0.97` | ✓ | Wall emissivity; [input rule](#28-emissivity-and-longwave-albedo). |
-| `urb_hcap_wl` | Real | J/(m³ K) | `1580000` | ✓ | Wall material volumetric heat capacity; [layer assignment](#29-layer-configuration). |
-| `urb_hcon_wl` | Real | W/(m K) | `1.15` | ✓ | Wall material thermal conductivity; [layer assignment](#29-layer-configuration). |
+| `urb_alb_wl_so` | Real | [0, 1] | `0.32` | ✓ | Wall shortwave albedo. |
+| `urb_alb_wl_th` | Real | [0, 1) | `0.03` | ✓ | Wall longwave albedo; [alternative to emissivity](#28-emissivity-and-longwave-albedo). |
+| `urb_emis_wl` | Real | (0, 1] | `0.97` | ✓ | Wall emissivity; [input rule](#28-emissivity-and-longwave-albedo). |
+| `urb_hcap_wl` | Real | J/(m³ K), > 0 | `1580000` | ✓ | Wall material volumetric heat capacity; [layer assignment](#29-layer-configuration). |
+| `urb_hcon_wl` | Real | W/(m K), > 0 | `1.15` | ✓ | Wall material thermal conductivity; [layer assignment](#29-layer-configuration). |
 | `urb_d_wl` | Real array | m, finite and positive | `0.001, 0.098, 0.132, 0.098, 0.001` | — | Wall depth profile shared by all `src_dev` cells; [layer configuration](#29-layer-configuration). |
 
 #### 1.2.4 Building Energy Model (BEM)
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `teb_frac_gz` | Real | 1 | `0.1` | ✓ | Glazing fraction. |
+| `teb_frac_gz` | Real | [0, 1] | `0.1` | ✓ | Glazing fraction. Set to zero for `teb_ctype_bem='DEF'`. |
 | `teb_tcool_target` | Real | K | `297.16` | ✓ | Cooling setpoint. |
 | `teb_theat_target` | Real | K | `292.16` | ✓ | Heating setpoint. |
-| `teb_zresidential` | Real | 1 | `1` | ✓ | Residential fraction of building use. |
+| `teb_zresidential` | Real | [0, 1] | `1` | ✓ | Residential fraction of building use. |
 | `teb_dt_res` | Real | K | `3` | ✓ | Unoccupied residential temperature offset. |
 | `teb_dt_off` | Real | K | `3` | ✓ | Unoccupied office temperature offset. |
-| `teb_bem_inf` | Real | air changes/h | `0.5` | ✓ | Infiltration rate. |
-| `teb_bem_vent` | Real | air changes/h | `0.0` | ✓ | Ventilation rate. |
-| `teb_bem_cop` | Real | 1 | `2.5` | ✓ | Nominal cooling coefficient of performance. |
-| `teb_cap_sys_rat` | Real | W/m²(floor) | `100` | ✓ | Initial rated cooling capacity for `DXCOIL`; [BEM initialization](#22-initial-conditions-and-bem). |
+| `teb_bem_inf` | Real | air changes/h, >= 0 in BEM | `0.5` | ✓ | Infiltration rate. |
+| `teb_bem_vent` | Real | air changes/h, >= 0 in BEM | `0.0` | ✓ | Ventilation rate. |
+| `teb_bem_cop` | Real | > 0 for active cooling | `2.5` | ✓ | Rated COP for BEM with `teb_lbem_ac=.TRUE.`. |
+| `teb_cap_sys_rat` | Real | W/m²(floor) | `100` in `src_dev`, unspecified in `src_ctrl` | ✓ | Positive for active `DXCOIL` cooling. See [BEM initialization](#22-initial-conditions-and-bem). |
 | `teb_m_sys_rat` | Real | kg/(m²(building) s) | `0.0067` | ✓ | Initial rated HVAC mass-flow parameter; [BEM initialization](#22-initial-conditions-and-bem). |
-| `teb_cap_sys_heat` | Real | W/m²(building) | `90` | ✓ | Heating system capacity. |
+| `teb_cap_sys_heat` | Real | W/m²(building) | `90` | ✓ | Heating system capacity, >= 0 for BEM with `FINCAP`. |
 
 #### 1.2.5 Anthropogenic Heat Fluxes
 
@@ -174,56 +174,56 @@ Both trees read the road, roof and snow momentum roughness lengths from
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `teb_fai` | Real | 1 | [From cell geometry](#24-cbs-and-canopy-wind) | — | Eight directional frontal-area indices. |
+| `teb_fai` | Real | >= 0 | [From cell geometry](#24-cbs-and-canopy-wind) | — | Eight directional frontal-area indices. Each defaults to `0.5` in `src_ctrl`. |
 
 #### 1.2.7 Green Infrastructure
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `fr_garden` | Real | 1 | `0.2` | ✓ | Garden area fraction. |
-| `urb_z0_gdn` | Real | m | `0.1` | ✓ | Garden momentum roughness; [surface properties](#25-garden-and-greenroof-schemes). |
+| `fr_garden` | Real | [0, 1] | `0.2` | ✓ | Garden area fraction. Set to zero when `teb_lgarden` is false. |
+| `urb_z0_gdn` | Real | m, > 0 | `0.1` | ✓ | Garden momentum roughness; [surface properties](#25-garden-and-greenroof-schemes). |
 | `urb_z0_o_z0h_gdn` | Real | Finite ratio >= 1 | `4.0` | ✓ | Garden momentum/thermal roughness ratio. In `src_ctrl`, a scalar for external garden exchange. |
-| `urb_alb_gdn` | Real | 1 | `0.15` | ✓ | Garden albedo. |
-| `urb_emis_gdn` | Real | 1 | `0.98` | ✓ | Garden emissivity. |
-| `teb_frac_gr` | Real | 1 | `0.0` | ✓ | Greenroof fraction of roofs. |
-| `urb_z0_grf` | Real | m | `0.01` | ✓ | Greenroof momentum roughness. |
-| `urb_alb_grf` | Real | 1 | `0.15` | ✓ | Greenroof albedo. |
-| `urb_emis_grf` | Real | 1 | `0.98` | ✓ | Greenroof emissivity. |
+| `urb_alb_gdn` | Real | [0, 1) | `0.15` | ✓ | Garden albedo. |
+| `urb_emis_gdn` | Real | (0, 1] | `0.98` | ✓ | Garden emissivity. |
+| `teb_frac_gr` | Real | [0, 1] | `0.0` | ✓ | Greenroof fraction of roofs. Set to zero when `teb_lgreenroof` is false. |
+| `urb_z0_grf` | Real | m, > 0 | `0.01` | ✓ | Greenroof momentum roughness. |
+| `urb_alb_grf` | Real | [0, 1) | `0.15` | ✓ | Greenroof albedo. |
+| `urb_emis_grf` | Real | (0, 1] | `0.98` | ✓ | Greenroof emissivity. |
 | `urb_z0_o_z0h_grf` | Real | Finite ratio >= 1 | `4.0` | ✓ | Greenroof momentum/thermal roughness ratio in `src_dev`. |
-| `proxy_phu_gdn` | Real | 0 < PHU <= 1 | `0.7` | — | Garden proxy surface relative humidity. |
-| `proxy_phu_grf` | Real | 0 < PHU <= 1 | `0.7` | — | Greenroof proxy surface relative humidity. |
+| `proxy_phu_gdn` | Real | 0 < PHU <= 1 | `0.7` | — | Garden proxy surface relative humidity in `src_dev`. |
+| `proxy_phu_grf` | Real | 0 < PHU <= 1 | `0.7` | — | Greenroof proxy surface relative humidity in `src_dev`. |
 
 #### 1.2.8 Solar Panels
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `teb_fr_panel` | Real | 1 | `0` | ✓ | Solar-panel fraction of roofs; [panel notes](#26-solar-panels-and-road-watering). |
+| `teb_fr_panel` | Real | [0, 1] | `0` | ✓ | Set to zero when `teb_lsolar_panel` is false. See [panel notes](#26-solar-panels-and-road-watering). |
 
 #### 1.2.9 Street Watering
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `teb_rd_irrig_start_m` | Real | month | `6` | ✓ | First watering month, included. |
-| `teb_rd_irrig_end_m` | Real | month | `8` | ✓ | Last watering month, included. |
-| `teb_rd_irrig_start_h` | Real | h | `6` | ✓ | Daily watering start hour, included. |
-| `teb_rd_irrig_end_h` | Real | h | `9` | ✓ | Daily watering end hour, excluded. |
-| `teb_rd_irrig_sum` | Real | L/m²/day | `1` | ✓ | Daily road-watering amount; [schedule](#26-solar-panels-and-road-watering). |
+| `teb_rd_irrig_start_m` | Real | month | `6` | ✓ | First watering month, included. Use 1–12 when enabled. |
+| `teb_rd_irrig_end_m` | Real | month | `8` | ✓ | Last watering month, included. Use 1–12 when enabled. |
+| `teb_rd_irrig_start_h` | Real | h | `6` | ✓ | Daily watering start hour, included. Use 0–24 when enabled. |
+| `teb_rd_irrig_end_h` | Real | h | `9` | ✓ | Daily watering end hour, excluded. Use 0–24 when enabled. |
+| `teb_rd_irrig_sum` | Real | L/m²/day | `1` | ✓ | Daily amount >= 0 when enabled. See [schedule](#26-solar-panels-and-road-watering). |
 
 ### 1.3 tebforcing
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
 | `forcing_path` | Character | path | Required | — | Directory containing the ASCII forcing files. |
-| `lon_teb` | Real | ° east | `1.3` | — | Longitude. |
-| `lat_teb` | Real | ° north | `43.484` | — | Latitude. |
-| `hlev_teb` | Real | m | `28` | — | Atmospheric forcing reference height above roof level. |
-| `teb_year` | Integer | year | Required | — | UTC start year. |
+| `lon_teb` | Real | ° east, [-360, 360] | `1.3` | — | Longitude. |
+| `lat_teb` | Real | ° north, [-90, 90] | `43.484` | — | Latitude. |
+| `hlev_teb` | Real | m, > 0 | `28` | — | Atmospheric forcing reference height above roof level. |
+| `teb_year` | Integer | 1900–2200 in `src_ctrl`, >= 1 in `src_dev` | Required | — | UTC start year. |
 | `teb_month` | Integer | 1–12 | Required | — | UTC start month. |
-| `teb_day` | Integer | day | Required | — | UTC start day. |
+| `teb_day` | Integer | 1 to last day of month | Required | — | UTC start day. |
 | `teb_hour` | Integer | 0–23 | Required | — | UTC start hour. |
 | `teb_min` | Integer | 0–59 | Required | — | UTC start minute. |
-| `nsteps` | Integer | >= 2 | Required | — | Number of forcing records; [time sampling](#31-files-and-time-sampling). |
-| `forc_step` | Real | s | `1800` | — | Forcing interval; a positive integer multiple of `dt`. |
+| `nsteps` | Integer | >= 2 | Required in `src_dev`, `17999` in `src_ctrl` | — | Number of forcing records; [time sampling](#31-files-and-time-sampling). |
+| `forc_step` | Real | s, > 0 | `1800` in `src_dev`, required in `src_ctrl` | — | Forcing interval; a positive integer multiple of `dt`. |
 
 In both offline drivers (`src_dev` and `src_ctrl`), `Forc_DIR.txt` gives the
 meteorological direction the wind blows **from**, in degrees clockwise from
@@ -243,16 +243,44 @@ interpolated components.
 
 A model namelist requires `&tebparams`. Omit `&tebopts` or individual options to
 use their documented defaults. Scheme selectors are common to the block and use
-the uppercase names shown in the tables.
+the uppercase names shown in the tables. The town length expressions and the
+`OFF` / `ZIL2008` selectors retain their case-insensitive spelling rules.
+Both offline drivers validate selectors before starting the calculation and
+report invalid input with a nonzero exit status.
+
+All supplied real numbers must be finite, including inputs to disabled
+schemes and numeric parts of character selectors. A bracket includes a
+range endpoint and a parenthesis excludes it. The drivers check each
+original input cell after expanding scalar values. Error messages identify
+the file, assignment line, group and key. For range errors they include
+the value and, where applicable, the cell, layer or direction. Line 0
+denotes an input without an explicit assignment, such as a derived default.
+
+The building and garden fractions must leave room for a road in every
+cell (`urb_fr_bld + fr_garden < 1`). When disabling a surface or glazing,
+explicitly set the corresponding fraction to zero if its default is
+positive. Traffic and industrial heat fluxes, azimuths and temperature
+offsets accept signed values. The UTC offset remains an integer in hours.
 
 For list-enabled parameters, supply one literal or exactly `nvec` literals.
-Repetition syntax (`3*10.`), missing elements (`,,`), indexed assignments,
-duplicate keys/groups and incorrect list lengths are rejected in the model
-namelist. Comments, line breaks and a trailing comma are allowed.
+Repetition syntax (`3*10.`), missing elements (`,,`), duplicate keys/groups
+and incorrect list lengths are rejected in the model namelist. The indexed
+forms are reserved for the six [material properties](#29-layer-configuration).
+Comments, line breaks and a trailing comma are allowed.
 
-In `&tebforcing`, write integer items without a decimal point
-(`teb_hour=0`). Supply a valid UTC start date/time and at least two records.
-Use finite physical values and a positive `dt` with integer `forc_step/dt`.
+In `&tebforcing`, explicitly supply all five UTC start fields in both trees
+(`teb_year`, `teb_month`, `teb_day`, `teb_hour`, `teb_min`). Write integer
+items without a decimal point (`teb_hour=0`). End the group with `/` or
+use the supported Fortran delimiters `&end` and `$end`. The reference driver accepts
+years 1900–2200, and the development driver accepts positive years. Supply at
+least two forcing records and use a positive `dt` with integer `forc_step/dt`.
+The cadence, total number of model steps and duration in whole days
+(including any carry from the start time) must fit the driver's integer
+range. Each key and the forcing group may occur once. Relative forcing paths are
+resolved from the run directory.
+
+In the diagnostic `&block_test` input, the effective model timestep and
+main CSV switch come from `dt` and `teb_lwrite_output` in `&tebopts`.
 
 #### Migrating `&tebparam` files
 
@@ -290,6 +318,11 @@ If `teb_ti_bld_init` is omitted, it takes the cell's `teb_tcool_target`.
 If `teb_qi_bld_init` is omitted, it is set to `0.5*qsat(T_init, ps)` using
 the initial indoor temperature and first forcing pressure. Initial indoor
 temperature also anchors the building's cold-start material temperatures.
+The same fallback applies to an initial value equal to the model's
+`XUNDEF` marker. The resolved temperature must be in [150, 350] K and
+specific humidity in [0, 0.2] kg/kg. Cooling and heating targets accept
+any finite value except when the cooling target supplies the initial
+temperature.
 
 `teb_ctype_bem='BEM'` enables the building energy model. With `'DEF'`,
 set `teb_frac_gz=0`. The shading, air-conditioning and ventilation switches
@@ -298,10 +331,20 @@ direct-expansion cooling coil, and `FINCAP` selects finite-capacity heating.
 With `teb_ctype_bem='DEF'`, the `src_ctrl` CSV reports zeros for `HVAC_COOL`,
 `HVAC_HEAT` and `H_WASTE`.
 
-The capacity and mass-flow entries initialize BEM state. During cold start,
-cooling capacity is scaled by the number of floors and the rated HVAC mass
-flow is initialized to `0.0067 kg/(m²(building) s)`; the model can subsequently
-update these state variables.
+BEM requires nonnegative infiltration and ventilation rates. With BEM
+and `teb_lbem_ac=.TRUE.`, the rated COP must be positive for both cooling
+schemes. A supplied `teb_cap_sys_rat` must also be positive for `DXCOIL`.
+BEM with `FINCAP` requires nonnegative `teb_cap_sys_heat`, independently of
+the cooling switch. Outside these modes only finiteness is checked for
+these quantities.
+
+The development driver initializes `teb_cap_sys_rat` to 100 W/m²(floor).
+The reference driver has no defined input default for this quantity.
+Supply it explicitly in `src_ctrl` for reproducible initialization. The
+cold start scales the capacity by the number of floors. In both trees,
+a supplied `teb_m_sys_rat` must be finite. Cold start sets the rated HVAC
+mass flow to `0.0067 kg/(m²(building) s)` regardless of that input. The
+model can subsequently update both state variables.
 
 ### 2.3 Urban Aerodynamics
 
@@ -318,6 +361,11 @@ building height `H=urb_h_bld` of each cell.
 | Height divided by a number | `'H/3'` | One third of the building height. |
 | Staggered-array scheme | `'MACDONALD1998'` | Macdonald et al. roughness/displacement parameterization in `src_dev`. |
 | Square-array scheme | `'MACDONALD1998SQ'` | Square-array coefficients of the same parameterization in `src_dev`. |
+
+The divisor in `H/n` must be nonzero. For every cell the resolved neutral
+values must satisfy `0 < z0 <= 0.5*H`, `0 <= zd < H` and
+`H - zd - z0 > SPACING(H)`. The last condition keeps the roof-level wind
+logarithm positive beyond round-off.
 
 Displacement height is measured from road level. In `src_dev`, a fixed
 length or height expression can be combined with a scheme name in the other
@@ -379,7 +427,7 @@ deprecated keys, including when the replacement is present.
 
 In `src_dev`, set `teb_lcbs_scheme`, `teb_cbs_hw_thresh` and
 `teb_cbs_hw_width` in `&tebopts`. The threshold and width are finite
-scalars shared by the block. The API and the metadata in `parameters.csv`
+scalars shared by the block. Both allow zero and negative values. The API and the metadata in `parameters.csv`
 use the `teb_tau_hw_*` names. See the [CBS scheme description](schemes/TEB_MSU_CBS_scheme_T_CAN_reformulation.md).
 
 `DEF` selects the basic canopy wind scheme. `WANG` selects the Wang (2012)
@@ -387,7 +435,8 @@ profile. The expanded `teb_ctype_wind` selector in `src_dev` appears in
 `parameters.csv`. The Wang profile evaluates `U_CANYON` at half building height and `U_CAN_PED` /
 `U_CAN_10M` at 1.1 m / 10 m above the road. These height-specific outputs are
 undefined above roof level. A supplied `teb_fai` is one set of eight
-directional indices shared by the entire block, including when `nvec=8`.
+nonnegative directional indices shared by the entire block, including
+when `nvec=8`. This check also applies with `teb_ctype_wind='DEF'`.
 When omitted in `src_dev`, each cell uses `XWALL_O_HOR / pi` in all eight
 directions. The wall area index `XWALL_O_HOR` is
 `2 * urb_h2w * (1 - urb_fr_bld)` per horizontal area of the urban tile. This
@@ -419,7 +468,8 @@ emissivity in `(0,1]`. For each vegetation surface that uses thermal roughness,
 
 In `src_dev`, `PROXY_NEW`, `EXT` and `EXT_NEU` use the cell's ratio. The
 offline emulators use the same cell values in the external modes. Each ratio
-must satisfy `1 <= R < XUNDEF`. Supply one value for all cells or exactly
+must satisfy `1 <= R < XUNDEF`. Garden and greenroof momentum roughness
+must also be below `XUNDEF` in this tree. Supply one value for all cells or exactly
 `nvec` values in input-cell order. The expanded values appear in
 `parameters.csv`.
 
@@ -449,7 +499,8 @@ applies to both canyon and forcing-level exchange.
 
 Omitting `urb_z0_gdn` in `src_ctrl` uses `0.80` m for external-garden exchange
 and `0.10` m for garden friction. An explicit `urb_z0_gdn` in `&tebparams`
-supplies both lengths. The historical `&tebparam` driver used `0.10` m for
+supplies both lengths. An active external garden also requires a roughness
+below `XUNDEF`. The historical `&tebparam` driver used `0.10` m for
 friction even when the user supplied an exchange length. During migration,
 an explicit `0.10` m preserves both CAPITOUL values, and omission reproduces
 the `0.80` m exchange and `0.10` m friction pair. To reproduce an old
@@ -468,8 +519,12 @@ Solar panels are enabled by `teb_lsolar_panel` with roof coverage
 `teb_fr_panel`. `SOLAR_PROD` is reported when this switch is enabled.
 
 Road watering requires `teb_lroad_irrig=.TRUE.`. The start/end months are
-included; the daily hour interval includes its start and excludes its end.
-`teb_rd_irrig_sum` is the daily amount per unit road area.
+included. The daily hour interval includes its start and excludes its end.
+When watering is enabled, months must be in [1, 12], hours in [0, 24] and
+the daily amount `teb_rd_irrig_sum` must be nonnegative. Month and hour
+inputs remain real. Fractional times, equal endpoints and intervals
+crossing midnight or New Year are accepted. With watering disabled,
+only finiteness is checked.
 
 ### 2.7 Snowfall Filter
 
@@ -483,7 +538,9 @@ snow cover receives the full snowfall rate.
 For each built surface, choose either `urb_emis_*` or `urb_alb_*_th`.
 Supplying both is an error. The driver computes the other quantity from
 `albedo=1-emissivity`. If both are omitted, the table defaults apply.
-Emissivity must be in `(0,1]`; longwave albedo must be in `[0,1)`.
+Emissivity must be in `(0,1]` and longwave albedo in `[0,1)`. The
+shortwave albedo of each built surface may include both endpoints of
+`[0,1]`.
 
 ### 2.9 Layer Configuration
 
@@ -499,7 +556,8 @@ other layer count, supply the corresponding complete vector. In `src_ctrl`,
 the roof, wall and road each keep their five reference layer depths. The
 floor and internal mass retain their five layers in both trees.
 
-In both trees, the six `urb_hcap_*` and `urb_hcon_*` keys accept `(:)` in
+The six `urb_hcap_*` and `urb_hcon_*` keys require finite, strictly positive
+values for scalars, cell lists and every layer. In both trees, use `(:)` in
 `&tebparams` to specify a common material profile. Use one finite positive
 value for every layer, or one value per layer in depth order. Heat capacity
 is volumetric and is given in J/(m³ K). Thermal conductivity is given in

@@ -54,9 +54,6 @@ TYPE TEB_Z0_t
   REAL :: XSNOW = 0.       ! Zero uses the roughness in MODD_SNOW_PAR.
 END TYPE TEB_Z0_t
 
-CHARACTER(LEN=11), PARAMETER :: TEB_MATERIAL_KEYS(6) = [ &
-  'urb_hcap_rf', 'urb_hcon_rf', 'urb_hcap_rd', 'urb_hcon_rd', 'urb_hcap_wl', 'urb_hcon_wl']
-
 TYPE TEB_MATERIAL_PROFILES_t
   REAL, ALLOCATABLE :: HCAP_RF(:,:), HCON_RF(:,:)
   REAL, ALLOCATABLE :: HCAP_RD(:,:), HCON_RD(:,:)

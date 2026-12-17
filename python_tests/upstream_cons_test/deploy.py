@@ -314,9 +314,11 @@ def materialize(layout: bc.Layout, args) -> dict:
         raise SystemExit(f'ERROR: no control tree in the repository: '
                          f'{bc.CTRL_SRC}')
     count = copy_tree(bc.CTRL_SRC, layout.ctrl_src)
+    shared_count = copy_tree(bc.REPO / 'src_common', layout.ctrl_src.parent / 'src_common')
     print(f'control tree: {count} files copied to '
           f'{bc.rel(layout.ctrl_src, layout.root)}')
     info['ctrl_src_files'] = count
+    info['shared_src_files'] = shared_count
 
     # -- templates ----------------------------------------------------------
     layout.templates.mkdir(parents=True, exist_ok=True)
@@ -538,6 +540,7 @@ driver reads its own `&parameters` input.
 | `config/templates/` | namelist templates of the two drivers |
 | `data/capitoul/input/` | the CAPITOUL forcing (11 files, 18000 steps of 1800 s) |
 | `src/teb_msu_ctrl/src_ctrl/` | control tree, built with `{cppdefs}` |
+| `src/teb_msu_ctrl/src_common/` | shared offline namelist reader |
 | `src/teb_orig_2020/` | upstream clone at revision `{teb_revision}` |
 | `tools/` | test scripts and the shared `teb_namelist.py` helper |
 | `build/`, `cases/`, `report/` | executable, run directories, reports |

@@ -57,6 +57,7 @@ config/provenance.json      revisions, input/executable sha256 hashes, tool vers
 config/templates/           namelist templates for both models
 data/capitoul/input/        repository CAPITOUL forcing (11 files, 18000 steps)
 src/teb_msu_ctrl/src_ctrl/  copy of the control tree
+src/teb_msu_ctrl/src_common/ shared offline namelist reader
 src/teb_orig_2020/          TEB 4.0.0 clone (tag 4.0.0)
 tools/                      common.py, cases.py, deploy.py, sensitivity.py, teb_namelist.py
 build/, cases/, report/     control executable, run directories, reports

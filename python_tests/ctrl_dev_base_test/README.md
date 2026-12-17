@@ -30,6 +30,15 @@ parameter file is checked after copying to each case. Precision/FPE flags are
 preserved and bounds checks are enabled; ignored Make recipe errors also count
 as failure.
 
+Before comparing model outputs, the bench checks the same namelist cases in
+both drivers. These cover the five mandatory UTC start fields, forcing
+defaults, duplicate assignments, dates, timestep compatibility and invalid
+scheme names. They also cover numeric bounds, non-finite values, derived
+town lengths, fractions with their activation switches, material profiles,
+BEM and watering schedules. Rejection cases verify a nonzero exit status
+and the expected diagnostic, including the cell, direction or layer for
+indexed values. Results are recorded under `namelist_inputs` in `report.json`.
+
 `--upstream-nml <CAPITOUL input.nml>` adds the `upstream_materials` case.
 Use the CAPITOUL namelist from the TEB revision pinned by
 [upstream_cons_test](../upstream_cons_test/README.md). The bench writes

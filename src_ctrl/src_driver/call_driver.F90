@@ -79,6 +79,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !        Pass explicit exchange selections into the reference TEB options.
 !      12/2026 -- OpenAI Codex
 !        Accept full material profiles and report the resolved layer inputs.
+!        Resolve town lengths with the same routine as the input checks.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -1575,20 +1576,17 @@ SUBROUTINE URB_AERO_PARAMS(CZ0, CZD, PBLD_HEIGHT, PZ0, PZD)
 ! NOTE: the named parameterizations of the dev tree (MACDONALD1998,
 !       MACDONALD1998SQ) are NOT implemented in the control tree: they stop the
 !       run here instead of silently giving a different z0/zd.
+USE MODD_TEB_OPTION_n, ONLY: TEB_RESOLVE_TOWN_LENGTH
 CHARACTER(LEN=*),    INTENT(IN)  :: CZ0, CZD     ! namelist entries
 REAL, DIMENSION(:),  INTENT(IN)  :: PBLD_HEIGHT  ! building height (m)
 REAL, DIMENSION(:),  INTENT(OUT) :: PZ0, PZD     ! resulting z0 and zd (m)
 
-LOGICAL           :: LSCHEME
-CHARACTER(LEN=16) :: CSCHEME
+LOGICAL :: LVALID
 
-! z0 of the town: explicit value or (unsupported) scheme name
-CALL URB_AERO_ONE(CZ0, PBLD_HEIGHT, PZ0, LSCHEME, CSCHEME)
-IF (LSCHEME) CALL URB_AERO_STOP('teb_ctype_z0_town', CZ0, CZD)
-
-! displacement height: explicit value or (unsupported) scheme name
-CALL URB_AERO_ONE(CZD, PBLD_HEIGHT, PZD, LSCHEME, CSCHEME)
-IF (LSCHEME) CALL URB_AERO_STOP('teb_ctype_zd_town', CZ0, CZD)
+CALL TEB_RESOLVE_TOWN_LENGTH(CZ0, PBLD_HEIGHT, PZ0, LVALID)
+IF (.NOT.LVALID) CALL URB_AERO_STOP('teb_ctype_z0_town', CZ0, CZD)
+CALL TEB_RESOLVE_TOWN_LENGTH(CZD, PBLD_HEIGHT, PZD, LVALID)
+IF (.NOT.LVALID) CALL URB_AERO_STOP('teb_ctype_zd_town', CZ0, CZD)
 END SUBROUTINE URB_AERO_PARAMS
 
 SUBROUTINE URB_AERO_STOP(CNAME, CZ0, CZD)
@@ -1604,82 +1602,5 @@ WRITE(*,*) '   note: the named parameterizations of src_dev (MACDONALD1998,'
 WRITE(*,*) '         MACDONALD1998SQ) are not implemented in src_ctrl'
 STOP 1
 END SUBROUTINE URB_AERO_STOP
-
-
-SUBROUTINE URB_AERO_ONE(CVALUE, PBLD_HEIGHT, PVALUE, LSCHEME, CSCHEME)
-! Parses one namelist entry of an urban aerodynamic length (see URB_AERO_PARAMS).
-! If the entry is not a number, it is returned as a parameterization name.
-CHARACTER(LEN=*),    INTENT(IN)  :: CVALUE       ! namelist entry
-REAL, DIMENSION(:),  INTENT(IN)  :: PBLD_HEIGHT  ! building height (m)
-REAL, DIMENSION(:),  INTENT(OUT) :: PVALUE       ! resulting length (m)
-LOGICAL,             INTENT(OUT) :: LSCHEME      ! true if CVALUE is a scheme name
-CHARACTER(LEN=16),   INTENT(OUT) :: CSCHEME      ! scheme name (upper case)
-
-INTEGER           :: IJ, ILEN, IOS, ICHR
-REAL              :: ZPVAL
-CHARACTER(LEN=16) :: YSTR, YNUM
-
-YSTR = ADJUSTL(CVALUE)
-ILEN = LEN_TRIM(YSTR)
-DO IJ = 1, ILEN
-  ICHR = ICHAR(YSTR(IJ:IJ))
-  IF (ICHR >= ICHAR('a') .AND. ICHR <= ICHAR('z')) YSTR(IJ:IJ) = CHAR(ICHR - 32)
-ENDDO
-
-LSCHEME = .FALSE.
-CSCHEME = ' '
-IF (ILEN == 0) THEN
-  LSCHEME = .TRUE.
-  RETURN
-ENDIF
-
-! 'H/<n>' - building height divided by n
-IF (ILEN > 2) THEN
-  IF (YSTR(1:2) == 'H/') THEN
-    YNUM = YSTR(3:ILEN)
-    READ(YNUM,*,IOSTAT=IOS) ZPVAL
-    IF (IOS == 0 .AND. ZPVAL /= 0.) THEN
-      PVALUE = PBLD_HEIGHT / ZPVAL
-      RETURN
-    ENDIF
-  ENDIF
-ENDIF
-
-! '<value>H' - fraction of the building height
-IF (ILEN > 1) THEN
-  IF (YSTR(ILEN:ILEN) == 'H') THEN
-    YNUM = YSTR(1:ILEN-1)
-    READ(YNUM,*,IOSTAT=IOS) ZPVAL
-    IF (IOS == 0) THEN
-      PVALUE = ZPVAL * PBLD_HEIGHT
-      RETURN
-    ENDIF
-  ENDIF
-ENDIF
-
-! '<value>m' - value in metres
-IF (ILEN > 1) THEN
-  IF (YSTR(ILEN:ILEN) == 'M') THEN
-    YNUM = YSTR(1:ILEN-1)
-    READ(YNUM,*,IOSTAT=IOS) ZPVAL
-    IF (IOS == 0) THEN
-      PVALUE = ZPVAL
-      RETURN
-    ENDIF
-  ENDIF
-ENDIF
-
-! '<value>' - value in metres
-YNUM = YSTR(1:ILEN)
-READ(YNUM,*,IOSTAT=IOS) ZPVAL
-IF (IOS == 0) THEN
-  PVALUE = ZPVAL
-  RETURN
-ENDIF
-
-! otherwise: a parameterization name (not implemented in the control tree)
-LSCHEME = .TRUE.
-CSCHEME = YSTR
-END SUBROUTINE URB_AERO_ONE
 
 END SUBROUTINE CALL_DRIVER
