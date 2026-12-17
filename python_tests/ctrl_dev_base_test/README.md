@@ -37,9 +37,14 @@ scheme names. They also cover numeric bounds, non-finite values, derived
 town lengths, fractions with their activation switches, material profiles,
 BEM and watering schedules. A warm indoor start with `DXCOIL` checks that
 omitting `teb_cap_sys_rat` produces the same time series as setting it to
-100 W/m² of floor area. Rejection cases verify a nonzero exit status
-and the expected diagnostic, including the cell, direction or layer for
-indexed values. Results are recorded under `namelist_inputs` in `report.json`.
+100 W/m² of floor area. With `IDEAL`, the same 310 K indoor temperature
+is used to check the `teb_m_sys_rat` default of `0.0067` kg/(m² s) of building
+footprint and the response to doubling the flow. Cases with cooling off,
+`DEF` and an invalid cell in a list check when the flow must be positive
+and finite.
+Rejection cases verify a nonzero exit status and the expected diagnostic,
+including the cell, direction or layer for indexed values. Results are
+recorded under `namelist_inputs` in `report.json`.
 
 `--upstream-nml <CAPITOUL input.nml>` adds the `upstream_materials` case.
 Use the CAPITOUL namelist from the TEB revision pinned by

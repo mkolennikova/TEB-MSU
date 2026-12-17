@@ -605,6 +605,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'urb_alb_rf_so': [.1 + .04*j for j in range(7)],
             'ahf_traffic': [5.*j for j in range(7)],
             'teb_tcool_target': [294. + j for j in range(7)],
+            'teb_m_sys_rat': [.004 + .001*j for j in range(7)],
             'urb_z0_gdn': [.05 + .02*j for j in range(7)],
             'urb_z0_grf': [.01 + .005*j for j in range(7)],
             'urb_z0_o_z0h_gdn': [1. + j for j in range(7)],
@@ -647,6 +648,11 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                 expected = float(common['teb_fai'].split(',')[direction-1])
                 if record.data[block.field(f'teb_fai[{direction}]')] != expected:
                     raise AssertionError('FAI profile was not broadcast across the block')
+        flow = block.field('teb_m_sys_rat')
+        for record in block.after:
+            cell = record.meta[2]
+            if record.data[flow] != series['teb_m_sys_rat'][cell-1]:
+                raise AssertionError(f'Rated HVAC flow changed for cell {cell}')
         self.record('heterogeneous_namelist_and_all_csv', nvec=7, nblocks=2,
                     independent_processes=7, varied_parameters=len(series))
 

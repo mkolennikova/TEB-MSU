@@ -769,8 +769,8 @@ CALL check_values(path,a,'teb_bem_vent',vent,'expected >= 0 for BEM',0.,enabled=
 CALL check_values(path,a,'teb_bem_cop',cop,'expected > 0 for BEM cooling',0.,open_lo=.TRUE.,enabled=active.AND.ac)
 CALL check_values(path,a,'teb_cap_sys_rat',capacity, &
   'expected > 0 for DXCOIL',0.,open_lo=.TRUE.,enabled=active.AND.ac.AND.cool=='DXCOIL')
-! The reference driver assigns the rated air flow only at cold start.
-IF(supplied(a,'teb_m_sys_rat')) CALL check_values(path,a,'teb_m_sys_rat',flow)
+! Mixing and heating use the air flow even when cooling is disabled.
+CALL check_values(path,a,'teb_m_sys_rat',flow,'expected > 0 for BEM',0.,open_lo=.TRUE.,enabled=active)
 CALL check_values(path,a,'teb_cap_sys_heat',heating,'expected >= 0 for FINCAP',0.,enabled=active.AND.heat=='FINCAP')
 END SUBROUTINE check_building
 

@@ -159,7 +159,7 @@ Both trees read the road, roof and snow momentum roughness lengths from
 | `teb_bem_vent` | Real | air changes/h, >= 0 in BEM | `0.0` | ✓ | Ventilation rate. |
 | `teb_bem_cop` | Real | > 0 for active cooling | `2.5` | ✓ | Rated COP for BEM with `teb_lbem_ac=.TRUE.`. |
 | `teb_cap_sys_rat` | Real | W/m²(floor) | `100` | ✓ | Rated cooling capacity. Must be positive for active `DXCOIL` cooling. See [BEM initialization](#22-initial-conditions-and-bem). |
-| `teb_m_sys_rat` | Real | kg/(m²(building) s) | `0.0067` | ✓ | Rated HVAC air mass flow. [Cold start](#22-initial-conditions-and-bem) overwrites the input with `0.0067`. |
+| `teb_m_sys_rat` | Real | kg/(m²(building) s) | `0.0067` | ✓ | Rated HVAC air mass flow per unit building footprint. Must be positive for [BEM](#22-initial-conditions-and-bem), even with cooling off. |
 | `teb_cap_sys_heat` | Real | W/m²(building) | `90` | ✓ | Heating system capacity, >= 0 for BEM with `FINCAP`. |
 
 #### 1.2.5 Anthropogenic Heat Fluxes
@@ -344,11 +344,20 @@ to obtain the rated capacity per unit building footprint. For example,
 a 20 m building has seven floors in this calculation, so the default
 becomes 700 W/m² of footprint. `IDEAL` cooling ignores this capacity limit.
 
-Both drivers accept finite `teb_m_sys_rat` values. At cold start, both
-replace the input with `0.0067 kg/(m²(building) s)` before BEM uses it.
-In `src_dev`, `parameters.csv` records the input before this reset.
-On subsequent steps the rated flow is carried in the model state.
-`DXCOIL` may adjust the working air flow for the current step.
+Both offline drivers use `teb_m_sys_rat` from `&tebparams` at cold start.
+The default is `0.0067` kg/(m² s) of building footprint, independent of
+the number of floors. In `src_dev`, a scalar applies to every cell and
+a list supplies one value per cell. `parameters.csv` records the values
+at the start of each run segment.
+
+With `teb_ctype_bem='BEM'`, the rated flow must be finite and positive.
+Air mixing and heating divide by the flow even with `teb_lbem_ac=.FALSE.`.
+With `'DEF'`, any finite value is accepted and the flow is unused.
+The rated flow is carried in the model state. `DXCOIL` can limit the
+working flow for a step without changing the rated value.
+
+Earlier versions replaced user-supplied values at cold start. To reproduce
+those runs, omit `teb_m_sys_rat` or set it to `0.0067`.
 
 ### 2.3 Urban Aerodynamics
 

@@ -42,6 +42,8 @@
 !!        Bind the dynamic town roughness and displacement height schemes.
 !!      11/2026 -- OpenAI Codex
 !!        Share the canyon wall area index with offline FAI initialization.
+!!      12/2026 -- OpenAI Codex
+!!        Preserve the host's rated HVAC air flow at cold start.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
@@ -815,7 +817,6 @@ DO J = KSTART, KEND
   TSTATE%TSNOW_ROOF%EMIS(J)    = XUNDEF
   TSTATE%TSNOW_ROAD%ALB(J)     = XUNDEF
   TSTATE%TSNOW_ROAD%EMIS(J)    = XUNDEF
-  BSTATE%XM_SYS_RAT(J)         = 0.0067
   BSTATE%XT_WIN1(J)            = FORC%XTA(J)
   BSTATE%XT_WIN2(J)            = BSTATE%XTI_BLD(J)
   BSTATE%XNATVENT(J)           = 0.

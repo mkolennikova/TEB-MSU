@@ -378,6 +378,10 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         ("glazing_def", {"teb_ctype_bem": "'DEF'"}, "teb_ctype_bem"),
         ("direction", {"teb_fai": ".2,.3,.2,-.1,.2,.3,.2,.1"}, ("teb_fai:", "direction=4")),
         ("cooling", {"teb_ctype_bem_cool": "'DXCOIL'", "teb_cap_sys_rat": "0."}, "teb_cap_sys_rat:"),
+        ("flow_zero", {"teb_m_sys_rat": "0."}, "teb_m_sys_rat: expected > 0 for BEM"),
+        ("flow_no_ac", {"teb_lbem_ac": "F", "teb_m_sys_rat": "-.01"}, "teb_m_sys_rat: expected > 0 for BEM"),
+        ("flow_def", {"teb_ctype_bem": "'DEF'", "teb_frac_gz": "0.", "teb_m_sys_rat": "0."}, None),
+        ("flow_def_nan", {"teb_ctype_bem": "'DEF'", "teb_frac_gz": "0.", "teb_m_sys_rat": "NaN"}, "teb_m_sys_rat:"),
         ("heating", {"teb_ctype_bem_heat": "'FINCAP'", "teb_cap_sys_heat": "-1."}, "teb_cap_sys_heat:"),
         ("month", {"teb_lroad_irrig": "T", "teb_rd_irrig_end_m": "13."}, "teb_rd_irrig_end_m:"),
         ("hour", {"teb_lroad_irrig": "T", "teb_rd_irrig_start_h": "-1."}, "teb_rd_irrig_start_h:"),
@@ -401,6 +405,12 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     cases["capacity_default"] = (
         upstream.remove_namelist_items(cooling, "tebparams", ["teb_cap_sys_rat"]), forcing, None,
     )
+    airflow = apply_model_overrides(cooling, {"teb_ctype_bem_cool": "'IDEAL'", "teb_m_sys_rat": "0.0067"})
+    cases["flow_explicit"] = (airflow, forcing, None)
+    cases["flow_default"] = (
+        upstream.remove_namelist_items(airflow, "tebparams", ["teb_m_sys_rat"]), forcing, None,
+    )
+    cases["flow_double"] = (apply_model_overrides(airflow, {"teb_m_sys_rat": "0.0134"}), forcing, None)
     cases["excessive_duration"] = (
         apply_model_overrides(params, {"dt": "1.e30"}),
         apply_namelist_overrides(forcing, "tebforcing", {"forc_step": "1.e30"}),
@@ -410,6 +420,7 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         ("cell_length", {"teb_ctype_z0_town": "'5m'", "urb_h_bld": "20.,5.,20."},
          ("teb_ctype_z0_town:", "cell=2")),
         ("cell_property", {"urb_hcap_rd": "1.e6,1.e6,0."}, ("urb_hcap_rd:", "cell=3")),
+        ("cell_flow", {"teb_m_sys_rat": ".00335,0.,.0134"}, ("teb_m_sys_rat:", "cell=2")),
         ("cell_disabled", {"teb_rd_irrig_sum": "0.,Inf,1."}, ("teb_rd_irrig_sum:", "cell=2")),
     ):
         changed = apply_model_overrides(params, {"nvec": "3", **changes})
@@ -452,6 +463,11 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         reference = explicit.read_bytes()
         if len(reference.splitlines()) != 2 or reference != default.read_bytes():
             raise RuntimeError(f"DXCOIL default differs from teb_cap_sys_rat=100 in {label}")
+        rated_flow = (inputs / "flow_explicit" / label / filename).read_bytes()
+        if len(rated_flow.splitlines()) != 2 or rated_flow != (inputs / "flow_default" / label / filename).read_bytes():
+            raise RuntimeError(f"BEM default differs from teb_m_sys_rat=0.0067 in {label}")
+        if rated_flow == (inputs / "flow_double" / label / filename).read_bytes():
+            raise RuntimeError(f"Doubling teb_m_sys_rat has no effect on the warm indoor start in {label}")
     print(f"Namelist inputs: {len(cases)} cases passed in both trees", flush=True)
     return results
 

@@ -28,6 +28,7 @@
 !!        per-column stability history.
 !!      12/2026 -- OpenAI Codex
 !!        Accept optional full material arrays through the host adapter.
+!!        Validate the host's rated HVAC air flow for BEM.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -436,6 +437,12 @@ CALL INI_CSTS
 CALL TEB_HOST_ENSURE(1, teb_nroof_layer, teb_nroad_layer, teb_nwall_layer, teb_nfloor_layer)
 DO i = ivstart, ivend
   IF (.NOT. (sa_uc(i) > 0.)) CYCLE
+  IF (teb_itype_bem == 'BEM') THEN
+    IF (.NOT. IEEE_IS_FINITE(teb_m_sys_rat(i))) &
+      ERROR STOP 'TEB_INTERFACE: teb_m_sys_rat must be finite for BEM'
+    IF (teb_m_sys_rat(i) <= 0.) &
+      ERROR STOP 'TEB_INTERFACE: teb_m_sys_rat must be positive for BEM'
+  END IF
   IF (ANY(.NOT. IEEE_IS_FINITE([urb_hcap_rf(i), urb_hcap_rd(i), urb_hcap_wl(i), &
                                urb_hcon_rf(i), urb_hcon_rd(i), urb_hcon_wl(i)]))) &
     ERROR STOP 'TEB_INTERFACE: material properties must be finite'

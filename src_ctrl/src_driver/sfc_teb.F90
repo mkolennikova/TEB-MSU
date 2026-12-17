@@ -13,6 +13,7 @@
 !!        Pass optional per-surface exchange algorithms to reference physics.
 !!      12/2026 -- OpenAI Codex
 !!        Forward optional profiles to the reference material setup.
+!!        Validate the host's rated HVAC air flow for BEM.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -70,6 +71,7 @@ SUBROUTINE teb_interface (ntstep, nvec, iblock, dt, teb_year, teb_month, teb_day
                           teb_rd_irrig_sum, teb_solar_prod, teb_utc_hour, teb_lshade, &
                           teb_ctype_exch_road, teb_ctype_exch_roof, teb_ctype_exch_canyon, &
                           material_profiles, material_output_unit)
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 USE MODD_TEB_n, ONLY : TEB_MATERIAL_PROFILES_t
 USE MODD_TEB_OPTION_n, ONLY : TEB_EXCH_METHOD
 
@@ -325,6 +327,12 @@ material_unit=0
 IF(PRESENT(material_output_unit)) material_unit=material_output_unit
 
 DO i = ivstart, ivend
+  IF (teb_itype_bem == 'BEM') THEN
+    IF (.NOT. IEEE_IS_FINITE(teb_m_sys_rat(i))) &
+      ERROR STOP 'TEB_INTERFACE: teb_m_sys_rat must be finite for BEM'
+    IF (teb_m_sys_rat(i) <= 0.) &
+      ERROR STOP 'TEB_INTERFACE: teb_m_sys_rat must be positive for BEM'
+  END IF
   CALL CALL_DRIVER (ntstep, i, iblock, dt, teb_year, teb_month, teb_day, teb_hour,                                &
                     teb_min, teb_sec, teb_hour_seconds, sa_uc(i), lon_teb(i), lat_teb(i), hlev_teb(i),                      &
                     u(i), v(i), t(i), qv(i), ps(i), rho(i), prr_con(i), prs_con(i), prr_gsp(i), prs_gsp(i), prg_gsp(i),     &

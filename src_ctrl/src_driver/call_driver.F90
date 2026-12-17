@@ -80,6 +80,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !      12/2026 -- OpenAI Codex
 !        Accept full material profiles and report the resolved layer inputs.
 !        Resolve town lengths with the same routine as the input checks.
+!        Preserve the host's rated HVAC air flow at cold start.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -1036,7 +1037,6 @@ IF (ntstep == 0) THEN
   ! -----------------------------------------------------------
   ! Default at first time-step for BEM Model
   ! -----------------------------------------------------------
-  ZM_SYS_RAT = 0.0067                   ! Rated HVAC mass flow rate [kg s-1 m-2(bld)]	
   ZT_WIN1    = t                        ! External window temperature
   ZT_WIN2    = ZTI_BLD            ! Internal window temperature
   ZALB_WIN   = XUNDEF

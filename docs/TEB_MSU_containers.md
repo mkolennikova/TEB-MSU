@@ -127,6 +127,8 @@ Before filling containers, the API checks window bounds, five floor layers and c
 
 **Cold start.** `TEB_INIT_STATE(KSTART, KEND)` fills window state on the first model step. It is called inside the `teb_interface` urban loop under `ntstep == 0`, before that column's `CALL_DRIVER`. Offline passes `(nstep-1)*INB_ATM + (JSURF_STEP-1)`; a coupled host supplies its own zero-based step number. On restart with `nstart > 0`, initialization is not called. `teb_interface` calls `INI_CSTS` before parameter/forcing preparation at every step, including a first call with urban points and nonzero step number. After that column's `CALL_DRIVER` at `ntstep == 0`, it synchronizes `DMT%XTSTOWN_S_NOW` with post-`TEB_GARDEN` `DMT%XTSTOWN_S`. Initial roof/wall profiles, internal-window temperature and `XT_FLOOR`/`XT_MASS` are anchored to `XTI_BLD` (initial `teb_ti_bld_init`, falling back to `XTCOOL_TARGET`); `XUNDEF` is resolved for `XTI_BLD`/`XQI_BLD` before state is filled. `src_ctrl` implements the same order in `CALL_DRIVER` under `IF (ntstep == 0)`.
 
+**Rated HVAC air flow.** In both trees, the host supplies `teb_m_sys_rat` as an INOUT field in kg/(m² s) of building footprint. For each processed BEM column the API requires a finite positive value on every call, including step zero and runs with cooling disabled. The host must initialize it before the first call. The [offline default](TEB_MSU_variables_description.md#22-initial-conditions-and-bem) is `0.0067`. In `src_dev`, `TEB_BIND_STATE` loads `BSTATE%XM_SYS_RAT`, `TEB_INIT_STATE` preserves it and `TEB_UNBIND_STATE` returns it. On restart, pass the saved field with nonzero `ntstep`.
+
 ---
 
 ## 4. Containers through the call chain
@@ -135,7 +137,7 @@ The common API/physics chain is built as static library `libteb.a`. The offline 
 
 ```
 run_teb_offline
-  → teb_interface (211: 158 required + 44 OPTIONAL OUT + 8 OPTIONAL IN + 1 OPTIONAL INOUT) src_api/sfc_teb.F90
+  → teb_interface (src_api/sfc_teb.F90)
       → block/layer validation; ivstart:ivend mask, sa_uc>0
       → TEB_LOG_AT_CADENCE(ntstep)   one decision for all blocks of the step
       → INI_CSTS             physical constants
@@ -291,7 +293,7 @@ The **layer** (`TEB_FILL_EXT`) fills this container; only physics reads it. It r
 
 | Procedure | File | Arguments |
 | --- | --- | --- |
-| `teb_interface` | `src_api/sfc_teb.F90` | **212** (158 required + 44 OPTIONAL OUT + 9 OPTIONAL IN + 1 OPTIONAL INOUT), including `teb_inv_l_town_prev` for `ZIL2008` |
+| `teb_interface` | `src_api/sfc_teb.F90` | **213** (158 required + 44 OPTIONAL OUT + 10 OPTIONAL IN + 1 OPTIONAL INOUT). `teb_m_sys_rat` is required. `teb_inv_l_town_prev` is optional except with `ZIL2008`. |
 | `CALL_DRIVER` | `src_driver/call_driver.F90` | **28** dummy = 14 transient + 2 host-export + 1 host-state + 11 container |
 | `TEB_GARDEN` | `src_teb/teb_garden.F90` | **29** = 2 indices + 11 containers + 5 flags/strings + 4 coupling coefficients + 1 `KSW` + 2 (`PH_TRAFFIC`, `PTSTEP`) + 2 (`KDAY`, `PTIME`) + 2 conductances (`PCH_GD`, `PCD_GD`) |
 
