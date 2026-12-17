@@ -544,7 +544,8 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
 
     def restart(self):
         cfg = dict(nvec=7, nblocks=2, profile='COMBINED_EXT', scenario='RAMP',
-                   parameter='t', delta=.15, permute_step=6)
+                   parameter='t', delta=.15, permute_step=6,
+                   parameters={'urb_z0_rd': '.08', 'urb_z0_rf': '.22', 'urb_z0_snow': '.003'})
         continuous = self.run(**cfg)
         checkpoint = self.work / 'checks' / 'checkpoint.bin'
         first = self.run(**cfg, stop_after=24, checkpoint_file=str(checkpoint))
@@ -726,6 +727,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
 
         aero = self.run(nvec=2, nsteps=3, profile='CBS', model_log=True, parameters={
             'urb_z0_rd': '0.12',
+            'urb_h_bld': '12., 2.',  # The second cell caps road z0 at 0.1 m.
             'urb_z0_rf': '0.25',
             'teb_ctype_exch_rd': "'DELAGE'",
             'teb_ctype_z0_o_z0h_rd': "'80'",
@@ -740,9 +742,42 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                 raise AssertionError(f'Expected three rows of exchange diagnostics in {path}')
             for row in rows:
                 for name in ('ZZ0H_ROAD_CAN', 'ZZ0H_ROAD_ATM'):
-                    if float(row[name]) != 0.12 / 80.:
+                    if float(row[name]) != (0.12 if cell == 1 else 0.1) / 80.:
                         raise AssertionError(f'Unexpected road thermal roughness in {path}: {name}={row[name]}')
-        self.record('named_and_numeric_z0h_rules', nvec=2, road_paths=2, road_z0h=0.12 / 80.)
+        self.record('named_and_numeric_z0h_rules', nvec=2, road_paths=2, road_z0h=[0.12 / 80., 0.1 / 80.])
+
+    def surface_roughness(self):
+        defaults = {'urb_z0_rd': .05, 'urb_z0_rf': .15, 'urb_z0_snow': .001}
+
+        def check_inputs(dump, lengths):
+            for name, value in lengths.items():
+                field = dump.field(name)
+                if dump.schema[field]['intent'] != 'IN' or any(r.data[field] != value for r in dump.records):
+                    raise AssertionError(f'Incorrect nominal roughness in API dump: {name}')
+            with (dump.directory / 'parameters.csv').open(encoding='utf-8', newline='') as stream:
+                actual = {(int(row['block']), int(row['cell']), row['parameter']): float(row['value'])
+                          for row in csv.DictReader(stream, delimiter=';') if row['parameter'] in lengths}
+            expected = {(b, cell, key): value for b in range(1, dump.nblocks + 1)
+                        for cell in dump.cells for key, value in lengths.items()}
+            if actual != expected:
+                raise AssertionError('Incorrect surface roughness in parameters.csv')
+
+        cfg = dict(nvec=3, nblocks=2, profile='SNOW', nsteps=12, permute_step=4)
+        implicit = self.run(**cfg, parameters=dict.fromkeys(defaults))
+        explicit = self.run(**cfg)
+        check_inputs(implicit, defaults)
+        self.comparisons += compare_reference(implicit, dict.fromkeys(implicit.cells, explicit))
+        for key, value, fields in (
+                ('urb_z0_rd', .12, ('teb_shfl',)), ('urb_z0_rf', .27, ('teb_shfl_rf',)),
+                ('urb_z0_snow', .004, ('teb_tsnow_road', 'teb_tsnow_roof'))):
+            changed = self.run(**cfg, parameters={key: repr(value)})
+            check_inputs(changed, {**defaults, key: value})
+            for name in fields:
+                field = changed.field(name)
+                if not any(a.data[field] != b.data[field] for a, b in zip(changed.after, explicit.after)):
+                    raise AssertionError(f'{name} did not respond to {key}')
+        self.record('surface_roughness', defaults=defaults, snow_surfaces=2)
+
 
     def layers(self):
         def profiles(nr, nd, nw):
@@ -768,7 +803,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             serial = self.run(nvec=7, profile='BEM', layout='SERIAL', parameters=params)
             self.comparisons += compare_reference(block, dict.fromkeys(range(1, 8), scalar))
             self.comparisons += compare_reference(serial, dict.fromkeys(range(1, 8), scalar))
-            expected = 200 + 2*counts[0] + 3*counts[1] + 3*counts[2]
+            expected = 203 + 2*counts[0] + 3*counts[1] + 3*counts[2]
             if len(block.schema) != expected:
                 raise AssertionError('The diagnostic schema truncated material layers')
             for suffix, count in zip(('rf', 'rd', 'wl'), counts):
@@ -1009,6 +1044,9 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'zd_town_list': ("&tebopts nvec=2 teb_ctype_zd_town='H/3','0.4H' / &tebparams /",
                              'expected 1 or 1'),
         })
+        for key in ('urb_z0_rd', 'urb_z0_rf', 'urb_z0_snow'):
+            cases[key + '_list'] = (f'&tebopts nvec=2 / &tebparams {key}=.05,.06 /', 'expected 1 or 1')
+            cases[key + '_zero'] = (f'&tebparams {key}=0. /', 'finite positive roughness')
         for key in ('teb_itype_bem', 'teb_itype_natvent', 'teb_itype_bem_cool',
                     'teb_itype_bem_heat', 'teb_itype_wind', 'teb_type_garden', 'teb_type_greenroof'):
             cases['legacy_key_' + key] = (f"&tebopts {key}='DEF' / &tebparams /", key)
@@ -1111,6 +1149,7 @@ def main():
     try:
         suite.layers()
         suite.material_profiles()
+        suite.surface_roughness()
         suite.uniform()
         suite.sensitivity()
         suite.memory()

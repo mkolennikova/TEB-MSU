@@ -25,12 +25,13 @@
 !!      12/2026 -- OpenAI Codex
 !!        Copy and checkpoint complete cell-dependent material profiles.
 !!        Use the shared reader and cadence checks for atmospheric forcing.
+!!        Pass and checkpoint cell-specific road, roof and snow roughness.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef
-USE TEB_HOST, ONLY: TEB_HOST_FINAL, TEB_BIND_Z0, TEB_BIND_Z0H, TEB_Z0H_BINDING_t, &
+USE TEB_HOST, ONLY: TEB_HOST_FINAL, TEB_BIND_Z0H, TEB_Z0H_BINDING_t, &
                    TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL
-USE MODD_TEB_PARAMS_n, ONLY: TEB_Z0_t, TEB_MATERIAL_PROFILES_t
+USE MODD_TEB_PARAMS_n, ONLY: TEB_MATERIAL_PROFILES_t
 USE TEB_LOG, ONLY: TEB_LOG_INIT, TEB_LOG_FINAL
 USE MODD_SURF_PAR, ONLY: teb_snow_check
 USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, TEB_Z0H_t, CTEB_TOWN_DYNCORR_DEFAULT
@@ -147,6 +148,7 @@ TYPE TEB_BLOCK
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_alb_rd_th
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_alb_rf_th
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_alb_wl_th
+  REAL(teb_real_kind), ALLOCATABLE :: urb_z0_rd(:), urb_z0_rf(:), urb_z0_snow(:)
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: ahf_traffic
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: ahf_industry
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_ti_bld
@@ -244,7 +246,6 @@ TYPE TEB_BLOCK
   LOGICAL :: teb_lshade
   CHARACTER(LEN=16) :: urb_z0_town
   CHARACTER(LEN=16) :: urb_zd_town
-  TYPE(TEB_Z0_t) :: tz0   ! Restored from the parameter file on restart.
   TYPE(TEB_Z0H_t) :: tz0h
   REAL(teb_real_kind), ALLOCATABLE :: urb_z0_o_z0h_gdn(:)
   REAL(teb_real_kind), ALLOCATABLE :: urb_z0_o_z0h_grf(:)
@@ -578,6 +579,7 @@ ALLOCATE(c%urb_alb_wl_so(knvec))
 ALLOCATE(c%urb_alb_rd_th(knvec))
 ALLOCATE(c%urb_alb_rf_th(knvec))
 ALLOCATE(c%urb_alb_wl_th(knvec))
+ALLOCATE(c%urb_z0_rd(knvec),c%urb_z0_rf(knvec),c%urb_z0_snow(knvec))
 ALLOCATE(c%ahf_traffic(knvec))
 ALLOCATE(c%ahf_industry(knvec))
 ALLOCATE(c%teb_ti_bld(knvec))
@@ -757,6 +759,9 @@ c%urb_alb_wl_so=0.
 c%urb_alb_rd_th=0.
 c%urb_alb_rf_th=0.
 c%urb_alb_wl_th=0.
+c%urb_z0_rd=0.
+c%urb_z0_rf=0.
+c%urb_z0_snow=0.
 c%ahf_traffic=0.
 c%ahf_industry=0.
 c%teb_ti_bld=0.
@@ -1079,6 +1084,9 @@ d%urb_alb_wl_so(k:k)=s%urb_alb_wl_so(j:j)
 d%urb_alb_rd_th(k:k)=s%urb_alb_rd_th(j:j)
 d%urb_alb_rf_th(k:k)=s%urb_alb_rf_th(j:j)
 d%urb_alb_wl_th(k:k)=s%urb_alb_wl_th(j:j)
+d%urb_z0_rd(k)=s%urb_z0_rd(j)
+d%urb_z0_rf(k)=s%urb_z0_rf(j)
+d%urb_z0_snow(k)=s%urb_z0_snow(j)
 d%ahf_traffic(k:k)=s%ahf_traffic(j:j)
 d%ahf_industry(k:k)=s%ahf_industry(j:j)
 d%teb_ti_bld(k:k)=s%teb_ti_bld(j:j)
@@ -1175,7 +1183,6 @@ d%teb_utc_hour=s%teb_utc_hour
 d%teb_lshade=s%teb_lshade
 d%urb_z0_town=s%urb_z0_town
 d%urb_zd_town=s%urb_zd_town
-d%tz0=s%tz0
 d%tz0h=s%tz0h
 d%urb_z0_o_z0h_gdn(k)=s%urb_z0_o_z0h_gdn(j)
 d%urb_z0_o_z0h_grf(k)=s%urb_z0_o_z0h_grf(j)
@@ -1389,11 +1396,9 @@ SUBROUTINE api_step(c,snow_check)
 TYPE(TEB_BLOCK),INTENT(INOUT),TARGET::c
 LOGICAL,OPTIONAL,INTENT(IN)::snow_check
 LOGICAL::selected_snow_check
-TYPE(TEB_Z0_t)::previous_z0
 TYPE(TEB_Z0H_BINDING_t)::z0h,previous_z0h
 selected_snow_check=teb_snow_check
 IF(PRESENT(snow_check)) selected_snow_check=snow_check
-CALL TEB_BIND_Z0(c%tz0,previous_z0)
 z0h%RULES=c%tz0h
 z0h%GARDEN=>c%urb_z0_o_z0h_gdn
 z0h%GREENROOF=>c%urb_z0_o_z0h_grf
@@ -1419,6 +1424,7 @@ CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_y
                    urb_alb_wl_so=c%urb_alb_wl_so, &
                    urb_alb_rd_th=c%urb_alb_rd_th, urb_alb_rf_th=c%urb_alb_rf_th, &
                    urb_alb_wl_th=c%urb_alb_wl_th, &
+                   urb_z0_rd=c%urb_z0_rd, urb_z0_rf=c%urb_z0_rf, urb_z0_snow=c%urb_z0_snow, &
                    ahf_traffic=c%ahf_traffic, ahf_industry=c%ahf_industry, teb_ti_bld=c%teb_ti_bld, &
                    teb_troof=c%teb_troof, &
                    teb_troad=c%teb_troad, teb_twalla=c%teb_twalla, teb_twallb=c%teb_twallb, &
@@ -1503,12 +1509,11 @@ CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_y
                    teb_ctype_z0_town_dyncorr=c%teb_ctype_z0_town_dyncorr, teb_inv_l_town_prev=c%teb_inv_l_town_prev, &
                    teb_ctype_zd_town_dyncorr=c%teb_ctype_zd_town_dyncorr, material_profiles=c%materials)
 CALL TEB_BIND_Z0H(previous_z0h)
-CALL TEB_BIND_Z0(previous_z0)
 END SUBROUTINE
 PURE INTEGER FUNCTION field_count(c) RESULT(n)
 TYPE(TEB_BLOCK),INTENT(IN)::c
 ! Scalar/fixed-size fields plus temperatures, saved road state and depths.
-n=200+2*c%teb_nroof_layer+3*c%teb_nroad_layer+3*c%teb_nwall_layer
+n=203+2*c%teb_nroof_layer+3*c%teb_nroad_layer+3*c%teb_nwall_layer
 END FUNCTION field_count
 
 SUBROUTINE pack(c,j,values)
@@ -1569,6 +1574,9 @@ CALL add_value(c%urb_alb_wl_so(j))
 CALL add_value(c%urb_alb_rd_th(j))
 CALL add_value(c%urb_alb_rf_th(j))
 CALL add_value(c%urb_alb_wl_th(j))
+CALL add_value(c%urb_z0_rd(j))
+CALL add_value(c%urb_z0_rf(j))
+CALL add_value(c%urb_z0_snow(j))
 CALL add_value(c%ahf_traffic(j))
 CALL add_value(c%ahf_industry(j))
 CALL add_value(c%teb_ti_bld(j))
@@ -1809,6 +1817,9 @@ WRITE(unit,'(A)') 'urb_alb_wl_so;IN;REAL'
 WRITE(unit,'(A)') 'urb_alb_rd_th;IN;REAL'
 WRITE(unit,'(A)') 'urb_alb_rf_th;IN;REAL'
 WRITE(unit,'(A)') 'urb_alb_wl_th;IN;REAL'
+WRITE(unit,'(A)') 'urb_z0_rd;IN;REAL'
+WRITE(unit,'(A)') 'urb_z0_rf;IN;REAL'
+WRITE(unit,'(A)') 'urb_z0_snow;IN;REAL'
 WRITE(unit,'(A)') 'ahf_traffic;IN;REAL'
 WRITE(unit,'(A)') 'ahf_industry;IN;REAL'
 WRITE(unit,'(A)') 'teb_ti_bld;INOUT;REAL'
@@ -2103,6 +2114,7 @@ WRITE(unit) c%urb_alb_wl_so
 WRITE(unit) c%urb_alb_rd_th
 WRITE(unit) c%urb_alb_rf_th
 WRITE(unit) c%urb_alb_wl_th
+WRITE(unit) c%urb_z0_rd,c%urb_z0_rf,c%urb_z0_snow
 WRITE(unit) c%ahf_traffic
 WRITE(unit) c%ahf_industry
 WRITE(unit) c%teb_ti_bld
@@ -2312,11 +2324,13 @@ WRITE(unit) c%runoff_roof_acc
 WRITE(unit) c%output_count
 WRITE(unit) c%teb_inv_l_town_prev
 END SUBROUTINE
-SUBROUTINE read_packet(unit,c,has_town_stability,has_material_profiles)
+SUBROUTINE read_packet(unit,c,version)
 INTEGER,INTENT(IN)::unit
 TYPE(TEB_BLOCK),INTENT(INOUT)::c
-LOGICAL,INTENT(IN)::has_town_stability,has_material_profiles
+INTEGER(INT32),INTENT(IN)::version
 INTEGER::rc
+LOGICAL::has_material_profiles
+has_material_profiles=version>=6
 READ(unit,IOSTAT=rc) c%ntstep
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%nvec
@@ -2422,6 +2436,10 @@ READ(unit,IOSTAT=rc) c%urb_alb_rf_th
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%urb_alb_wl_th
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
+IF (version>=7) THEN
+  READ(unit,IOSTAT=rc) c%urb_z0_rd,c%urb_z0_rf,c%urb_z0_snow
+  IF(rc/=0) ERROR STOP 'Incomplete checkpoint surface roughness'
+END IF
 READ(unit,IOSTAT=rc) c%ahf_traffic
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%ahf_industry
@@ -2834,7 +2852,7 @@ READ(unit,IOSTAT=rc) c%runoff_roof_acc
 IF(rc/=0) ERROR STOP 'Truncated output state'
 READ(unit,IOSTAT=rc) c%output_count
 IF(rc/=0) ERROR STOP 'Truncated output count'
-IF (has_town_stability) THEN
+IF (version>=5) THEN
   READ(unit,IOSTAT=rc) c%teb_inv_l_town_prev
   IF (rc/=0) ERROR STOP 'Truncated town stability history'
 ELSE
@@ -3195,7 +3213,7 @@ ids=ids(SIZE(ids):1:-1)
 END SUBROUTINE
 
 SUBROUTINE save_checkpoint(path,cfg,next_step,blocks,ids)
-! Diagnostic checkpoint only: same executable/platform/configuration on restart.
+! Diagnostic checkpoint for the same platform and run configuration.
 ! Store full external-surface packets after emulator updates, not just TEB INOUT.
 CHARACTER(LEN=*),INTENT(IN)::path
 TYPE(BLOCK_CONFIG),INTENT(IN)::cfg
@@ -3204,7 +3222,7 @@ TYPE(TEB_BLOCK),INTENT(IN)::blocks(:)
 INTEGER::unit,b,rc
 OPEN(NEWUNIT=unit,FILE=TRIM(path),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='REPLACE',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot create checkpoint'
-WRITE(unit) INT([1413825074,6,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%t)],INT32)
+WRITE(unit) INT([1413825074,7,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%t)],INT32)
 WRITE(unit) cfg,next_step,ids
 DO b=1,SIZE(blocks)
   CALL write_packet(unit,blocks(b))
@@ -3221,26 +3239,20 @@ TYPE(TEB_BLOCK),INTENT(INOUT)::blocks(:)
 TYPE(BLOCK_CONFIG)::saved_cfg
 INTEGER(INT32)::header(4)
 INTEGER::unit,b,rc,columns(SIZE(ids,1)),saved_field_count
-LOGICAL::has_town_stability,has_material_profiles
 OPEN(NEWUNIT=unit,FILE=TRIM(path),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='OLD',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot open checkpoint'
 READ(unit,IOSTAT=rc) header
 IF(rc/=0) ERROR STOP 'Invalid checkpoint header'
-! Version 4 predates the stability history and can continue with both modes off.
-SELECT CASE (header(2))
-CASE (4)
+! Three nominal lengths entered the packet in v7 and stability history in v5.
+IF (header(2)<4 .OR. header(2)>7) ERROR STOP 'Checkpoint format mismatch'
+saved_field_count=field_count(blocks(1))
+IF (header(2)<7) saved_field_count=saved_field_count-3
+IF (header(2)==4) THEN
   IF (base%teb_ctype_z0_town_dyncorr/=CTEB_TOWN_DYNCORR_DEFAULT .OR. &
       base%teb_ctype_zd_town_dyncorr/=CTEB_TOWN_DYNCORR_DEFAULT) &
     ERROR STOP 'Checkpoint lacks town stability history for ZIL2008'
-  has_town_stability=.FALSE.
-  saved_field_count=field_count(blocks(1))-1
-CASE (5,6)
-  has_town_stability=.TRUE.
-  saved_field_count=field_count(blocks(1))
-CASE DEFAULT
-  ERROR STOP 'Checkpoint format mismatch'
-END SELECT
-has_material_profiles=header(2)>=6
+  saved_field_count=saved_field_count-1
+END IF
 IF (ANY(header([1,3,4])/=INT([1413825074,saved_field_count,STORAGE_SIZE(blocks(1)%t)],INT32))) &
   ERROR STOP 'Checkpoint format mismatch'
 READ(unit,IOSTAT=rc) saved_cfg,next_step
@@ -3250,11 +3262,16 @@ IF(next_step<1 .OR. next_step>=cfg%nsteps) ERROR STOP 'Invalid checkpoint time'
 READ(unit,IOSTAT=rc) ids
 IF(rc/=0) ERROR STOP 'Incomplete checkpoint indices'
 DO b=1,SIZE(blocks)
-  CALL read_packet(unit,blocks(b),has_town_stability,has_material_profiles)
+  CALL read_packet(unit,blocks(b),header(2))
   columns=ids(:,b)
   ! A scalar sample has its original diagnostic ID and one namelist slot.
   IF (cfg%sample_column>0) columns=1
   IF (ANY(columns<1) .OR. ANY(columns>base%nvec)) ERROR STOP 'Invalid checkpoint column IDs'
+  IF (header(2)<7) THEN
+    blocks(b)%urb_z0_rd=base%urb_z0_rd(columns)
+    blocks(b)%urb_z0_rf=base%urb_z0_rf(columns)
+    blocks(b)%urb_z0_snow=base%urb_z0_snow(columns)
+  END IF
   blocks(b)%urb_z0_o_z0h_gdn=base%urb_z0_o_z0h_gdn(columns)
   blocks(b)%urb_z0_o_z0h_grf=base%urb_z0_o_z0h_grf(columns)
 END DO

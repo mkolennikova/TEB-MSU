@@ -29,6 +29,7 @@
 !!      12/2026 -- OpenAI Codex
 !!        Accept optional full material arrays through the host adapter.
 !!        Validate the host's rated HVAC air flow for BEM.
+!!        Require per-column road, roof and snow momentum roughness.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -82,6 +83,7 @@ SUBROUTINE teb_interface (ntstep, nvec, iblock, dt, teb_year, teb_month, teb_day
                           urb_hcap_rd, urb_hcap_rf, urb_hcap_wl, urb_hcon_rd, &
                           urb_hcon_rf, urb_hcon_wl, urb_alb_rd_so, urb_alb_rf_so, &
                           urb_alb_wl_so, urb_alb_rd_th, urb_alb_rf_th, urb_alb_wl_th, &
+                          urb_z0_rd, urb_z0_rf, urb_z0_snow, &
                           ahf_traffic, ahf_industry, teb_ti_bld, teb_troof, &
                           teb_troad, teb_twalla, teb_twallb, &
                           teb_tfloor, teb_tmass, teb_qi_bld, teb_tcanyon, teb_qcanyon, &
@@ -231,6 +233,9 @@ REAL ,DIMENSION(nvec), INTENT(IN) :: urb_alb_wl_so  !IN wall material solar albe
 REAL ,DIMENSION(nvec), INTENT(IN) :: urb_alb_rd_th  !IN road material thermal albedo
 REAL ,DIMENSION(nvec), INTENT(IN) :: urb_alb_rf_th  !IN roof material thermal albedo
 REAL ,DIMENSION(nvec), INTENT(IN) :: urb_alb_wl_th  !IN wall material thermal albedo
+REAL, DIMENSION(nvec), INTENT(IN) :: urb_z0_rd     ! nominal road momentum roughness (m)
+REAL, DIMENSION(nvec), INTENT(IN) :: urb_z0_rf     ! roof momentum roughness (m)
+REAL, DIMENSION(nvec), INTENT(IN) :: urb_z0_snow   ! road and roof snow momentum roughness (m)
 REAL ,DIMENSION(nvec), INTENT(IN) :: ahf_traffic    !IN Anthropogenic heat flux by traffic (annual mean)
 REAL ,DIMENSION(nvec), INTENT(IN) :: ahf_industry   !IN Anthropogenic heat flux by industry (annual mean)
 INTEGER, INTENT(IN) :: teb_utc_hour                 !IN Time zone for traffic daily cycle calculation
@@ -449,6 +454,10 @@ DO i = ivstart, ivend
   IF (MIN(urb_hcap_rf(i), urb_hcap_rd(i), urb_hcap_wl(i), &
           urb_hcon_rf(i), urb_hcon_rd(i), urb_hcon_wl(i)) <= 0.) &
     ERROR STOP 'TEB_INTERFACE: material properties must be positive'
+  IF (ANY(.NOT. IEEE_IS_FINITE([urb_z0_rd(i), urb_z0_rf(i), urb_z0_snow(i)]))) &
+    ERROR STOP 'TEB_INTERFACE: road, roof and snow roughness must be finite'
+  IF (MIN(urb_z0_rd(i), urb_z0_rf(i), urb_z0_snow(i)) <= 0.) &
+    ERROR STOP 'TEB_INTERFACE: road, roof and snow roughness must be positive'
   CALL TEB_FILL_PARAMS (1, 1, teb_itype_bem_cool, teb_itype_bem_heat, teb_tcool_target(i:i), &
                         teb_theat_target(i:i), teb_frac_gz(i:i), teb_bem_inf(i:i), teb_bem_vent(i:i), teb_cap_sys_heat(i:i), &
                         teb_bem_cop(i:i), teb_itype_natvent, teb_lgarden, teb_hroad_dir, teb_wall_opt, teb_itype_bem, &
@@ -456,6 +465,7 @@ DO i = ivstart, ivend
                         teb_tau_hw_thresh, teb_tau_hw_width, urb_z0_o_z0h_gdn, urb_z0_o_z0h_grf, teb_road_dir(i:i), &
                         fr_garden(i:i), teb_frac_gr(i:i), urb_fr_bld(i:i), urb_h2w(i:i), urb_h_bld(i:i), urb_alb_rf_so(i:i), &
                         urb_alb_rd_so(i:i), urb_alb_wl_so(i:i), urb_alb_rd_th(i:i), urb_alb_rf_th(i:i), urb_alb_wl_th(i:i), &
+                        urb_z0_rd(i:i), urb_z0_rf(i:i), urb_z0_snow(i:i), &
                         teb_zresidential(i:i), teb_dt_res(i:i), teb_dt_off(i:i), ahf_industry(i:i), teb_ctype_wind, &
                         teb_utc_hour, teb_lgreenroof_ext, teb_lbem_ac, teb_fr_panel(i:i), teb_lroad_irrig, &
                         teb_rd_irrig_start_m(i:i), teb_rd_irrig_end_m(i:i), teb_rd_irrig_start_h(i:i), &

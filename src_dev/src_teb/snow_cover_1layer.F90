@@ -58,6 +58,8 @@
 !!      09/2026 -- Mikhail Varentsov (MV)
 !!        Return separate canyon/atmosphere turbulent fluxes for CBS road snow
 !!        while advancing one snow reservoir.
+!!      12/2026 -- OpenAI Codex
+!!        Accept one snow momentum roughness length per column.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -96,7 +98,7 @@ LOGICAL,              INTENT(IN)    :: OALL_MELT    ! T --> all snow runs off if
 REAL,                 INTENT(IN)    :: PDRAIN_TIME  ! drainage folding time (days)
 REAL,                 INTENT(IN)    :: PWCRN        ! critical snow amount necessary
                                                     ! to cover the considered surface
-REAL,                 INTENT(IN)    :: PZ0SN        ! snow roughness length for momentum
+REAL, DIMENSION(:),   INTENT(IN)    :: PZ0SN        ! snow roughness length for momentum
 REAL,                 INTENT(IN)    :: PZ0HSN       ! snow roughness length for heat
 TYPE(SURF_SNOW), INTENT(INOUT) :: TPSNOW
 REAL, DIMENSION(:), INTENT(IN)    :: PTG            ! underlying ground temperature
@@ -150,8 +152,7 @@ REAL :: ZEXPL = 0.
 REAL :: ZIMPL = 1.
 !
 REAL, DIMENSION(SIZE(TPSNOW%WSNOW,1)) :: ZEXNS, ZEXNA, ZDIRCOSZW
-REAL, DIMENSION(SIZE(TPSNOW%WSNOW,1)) :: ZZ0   ! roughness length for momentum
-REAL, DIMENSION(SIZE(TPSNOW%WSNOW,1)) :: ZZ0H  ! roughness length forheat
+REAL, DIMENSION(SIZE(TPSNOW%WSNOW,1)) :: ZZ0H  ! roughness length for heat
 !
 REAL, DIMENSION(SIZE(TPSNOW%WSNOW,1)) :: ZRI  ! Richardson number
 REAL, DIMENSION(SIZE(TPSNOW%WSNOW,1)) :: ZAC  ! aerodynamical conductance
@@ -263,9 +264,8 @@ ZEXNA(:) = 1.
 !
 ZDIRCOSZW(:) = 1.
 !
-!* roughness length are imposed:
+!* The thermal roughness length is shared by all columns.
 !
-ZZ0   (:) = PZ0SN
 ZZ0H  (:) = PZ0HSN
 
 !
@@ -336,7 +336,7 @@ CALL SURFACE_RI(ZTS_SNOW, ZQSAT, ZEXNS, ZEXNA, PTA, PQA, &
 !*      1.2.4  Aerodynamical conductance
 !              -------------------------
 !
-CALL SURFACE_AERO_COND(ZRI, PZREF, PUREF, PVMOD, ZZ0, ZZ0H, ZAC, ZRA, ZCH)
+CALL SURFACE_AERO_COND(ZRI, PZREF, PUREF, PVMOD, PZ0SN, ZZ0H, ZAC, ZRA, ZCH)
 !
 !* The snow may exchange with the air of the canyon (tau fraction) and directly
 !* with the air of the forcing level (1 - tau), exactly as the road does: the
@@ -352,7 +352,7 @@ ZQA_REF(:) = PQA(:)
 IF (LCBS_SPLIT) THEN
   CALL SURFACE_RI(ZTS_SNOW, ZQSAT, ZEXNS, ZEXNA, PTA_ATM, PQA_ATM, &
                   PZREF_ATM, PUREF_ATM, ZDIRCOSZW, PVMOD_ATM, ZRI_ATM)
-  CALL SURFACE_AERO_COND(ZRI_ATM, PZREF_ATM, PUREF_ATM, PVMOD_ATM, ZZ0, ZZ0H, &
+  CALL SURFACE_AERO_COND(ZRI_ATM, PZREF_ATM, PUREF_ATM, PVMOD_ATM, PZ0SN, ZZ0H, &
                          ZAC_ATM, ZRA_ATM, ZCH_ATM)
   !* the aggregation is restricted to the cells where the snow fluxes are
   !* computed (elsewhere the snow temperature may be undefined)

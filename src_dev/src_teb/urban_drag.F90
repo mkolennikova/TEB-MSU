@@ -96,6 +96,8 @@
 !!        Share the step's town roughness between bulk drag and canyon-top
 !!        exchange.
 !!        Use the step's town displacement in the bulk drag reference heights.
+!!      12/2026 -- OpenAI Codex
+!!        Read column roughness and distinguish DOE-2 multipliers.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -350,8 +352,8 @@ CZ0H_TOWN = MERGE(TOPTS%TZ0H%TOWN%CFORM, TOPTS%CZ0H, TOPTS%TZ0H%TOWN%CFORM /= ''
 ! A configured town roughness uses the historical exchange algorithm.
 CEXCH_TOWN = MERGE(CTEB_EXCH_DEFAULT, '      ', TOPTS%TZ0H%TOWN%CFORM /= '')
 !
-ZZ0_ROOF(:) = TPARAMS%TZ0%XROOF
-ZZ0_ROAD(:) = MIN(TPARAMS%TZ0%XROAD,0.1*PZ_LOWCAN(:))
+ZZ0_ROOF(:) = TPARAMS%XZ0_ROOF(:)
+ZZ0_ROAD(:) = MIN(TPARAMS%XZ0_ROAD(:), 0.1*PZ_LOWCAN(:))
 !
 !
 PCD    (:) = XUNDEF
@@ -509,7 +511,7 @@ ENDIF
 IF (TOPTS%CCH_BEM == "DOE-2") THEN
   ZCHTCN_ROOF = CHTC_UP_DOE(PTS_ROOF, PTA)
   ZCHTCS_ROOF = CHTC_SMOOTH_WIND_DOE(ZCHTCN_ROOF, PVMOD)
-  PAC_ROOF = CHTC_ROUGH_DOE(ZCHTCN_ROOF, ZCHTCS_ROOF, TPARAMS%XROUGH_ROOF) / PRHOA / XCPD
+  PAC_ROOF = CHTC_ROUGH_DOE(ZCHTCN_ROOF, ZCHTCS_ROOF, TPARAMS%XROUGH_DOE_ROOF) / PRHOA / XCPD
 ELSE
    
   CALL URBAN_EXCH_COEF(CZ0H_RF, TOPTS%TZ0H%RF%XRATIO, PTS_ROOF, ZQ_ROOF, PEXNS, PEXNA, PTA, PQA, &
@@ -588,7 +590,7 @@ IF (TOPTS%CCH_BEM == "DOE-2") THEN
     ZCHTCS_WALL(JJ) = 0.5 * (CHTC_SMOOTH_LEE_DOE (ZCHTCN_WALL(JJ), PU_CANYON(JJ)) + &
                              CHTC_SMOOTH_WIND_DOE(ZCHTCN_WALL(JJ), PU_CANYON(JJ)) )
                       
-    PAC_WALL(JJ) = CHTC_ROUGH_DOE(ZCHTCN_WALL(JJ), ZCHTCS_WALL(JJ), TPARAMS%XROUGH_WALL(JJ)) / XCPD / PRHOA(JJ)
+    PAC_WALL(JJ) = CHTC_ROUGH_DOE(ZCHTCN_WALL(JJ), ZCHTCS_WALL(JJ), TPARAMS%XROUGH_DOE_WALL(JJ)) / XCPD / PRHOA(JJ)
   END DO
 ELSE
   PAC_WALL(:) = ( 11.8 + 4.2 * PU_CANYON(:) ) / XCPD / PRHOA(:)

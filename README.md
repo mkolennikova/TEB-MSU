@@ -108,6 +108,9 @@ is applied during final linking and is not stored in the physics archive.
 
 The public `sfc_teb` module exports `teb_interface`, `teb_finalize`,
 `teb_real_kind` and `teb_undef` (the library's undefined-value sentinel).
+Calls to `teb_interface` require the three [momentum roughness arrays](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
+`urb_z0_rd`, `urb_z0_rf` and `urb_z0_snow`, each of length `nvec`.
+The offline namelist takes one scalar for each of these keys.
 The optional `teb_interface` argument, `teb_snow_check`, selects the
 shared snow filter for that call; omitting it preserves the current setting.
 The offline driver passes the namelist setting at every step. Call

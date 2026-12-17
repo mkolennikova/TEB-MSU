@@ -13,6 +13,7 @@
 !!        Include the dynamic roughness and displacement settings.
 !!      12/2026 -- OpenAI Codex
 !!        Record the resolved thermal profiles under their original cell IDs.
+!!        Report nominal road, roof and snow roughness by column.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_OUTPUT
 USE TEB_OFFLINE_HOST, ONLY: TEB_BLOCK, BLOCK_CONFIG, active
@@ -235,11 +236,13 @@ DO b=1,SIZE(blocks)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rf_so;',blocks(b)%urb_alb_rf_so(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rf_th;',blocks(b)%urb_alb_rf_th(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_rf;',1.-blocks(b)%urb_alb_rf_th(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_rf;',blocks(b)%urb_z0_rf(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_rf;',blocks(b)%materials%hcap_rf(j,1)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_rf;',blocks(b)%materials%hcon_rf(j,1)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rd_so;',blocks(b)%urb_alb_rd_so(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rd_th;',blocks(b)%urb_alb_rd_th(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_rd;',1.-blocks(b)%urb_alb_rd_th(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_rd;',blocks(b)%urb_z0_rd(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_rd;',blocks(b)%materials%hcap_rd(j,1)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_rd;',blocks(b)%materials%hcon_rd(j,1)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_wl_so;',blocks(b)%urb_alb_wl_so(j)
@@ -247,6 +250,7 @@ DO b=1,SIZE(blocks)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_wl;',1.-blocks(b)%urb_alb_wl_th(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_wl;',blocks(b)%materials%hcap_wl(j,1)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_wl;',blocks(b)%materials%hcon_wl(j,1)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_snow;',blocks(b)%urb_z0_snow(j)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_itype_bem;',blocks(b)%teb_itype_bem
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lbem_ac;',blocks(b)%teb_lbem_ac
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_itype_natvent;',blocks(b)%teb_itype_natvent

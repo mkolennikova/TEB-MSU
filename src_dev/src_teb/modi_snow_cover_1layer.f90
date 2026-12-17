@@ -5,6 +5,8 @@
 !!      09/2026 -- Mikhail Varentsov (MV)
 !!        Update the explicit snow interface for separate canyon/atmosphere
 !!        turbulent fluxes in CBS.
+!!      12/2026 -- OpenAI Codex
+!!        Accept one snow momentum roughness length per column.
 !!------------------------------------------------------------------------------
 MODULE MODI_SNOW_COVER_1LAYER
 INTERFACE
@@ -28,7 +30,7 @@ REAL,                 INTENT(IN)    :: PRHOFOLD     ! snow density increasing co
 LOGICAL,              INTENT(IN)    :: OALL_MELT    ! T --> all snow runs off if
 REAL,                 INTENT(IN)    :: PDRAIN_TIME  ! drainage folding time (days)
 REAL,                 INTENT(IN)    :: PWCRN        ! critical snow amount necessary
-REAL,                 INTENT(IN)    :: PZ0SN        ! snow roughness length for momentum
+REAL, DIMENSION(:),   INTENT(IN)    :: PZ0SN        ! snow roughness length for momentum
 REAL,                 INTENT(IN)    :: PZ0HSN       ! snow roughness length for heat
 TYPE(SURF_SNOW), INTENT(INOUT) :: TPSNOW
 REAL, DIMENSION(:), INTENT(IN)    :: PTG            ! underlying ground temperature

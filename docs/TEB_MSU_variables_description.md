@@ -119,8 +119,10 @@ In both trees, each `teb_ctype_exch_*` key selects the `SURFACE_*` routines
 | `urb_z0_rf` | Real | m, finite and positive | `0.15` | — | Momentum roughness of the snow-free conventional roof. |
 | `urb_z0_snow` | Real | m, finite and positive | `0.001` | — | Momentum roughness shared by snow on the road and roof. |
 
-Both trees read the road, roof and snow momentum roughness lengths from
-`&tebparams`.
+Both trees accept a single scalar for each of these three `&tebparams` keys.
+With `nvec > 1`, the `src_dev` offline driver copies each value to every cell.
+Hosts that call the [`src_dev` library](TEB_MSU_containers.md#3-container-layer-teb_host-module)
+supply three required arrays and may vary the lengths by cell.
 
 #### 1.2.3 Surface Properties
 
@@ -630,6 +632,11 @@ For one block with one cell, emulator/runoff files are `TEB_emu.csv` and
 `TEB_runoff.csv`. The main model file includes the block/cell suffix.
 The six scalar material entries in `parameters.csv` and the API dump show
 the outermost layer. Use `materials.csv` for the whole profile.
+
+In `src_dev`, `parameters.csv` and the API dump record the nominal
+`urb_z0_rd`, `urb_z0_rf` and `urb_z0_snow` values in metres for each cell.
+The road value is recorded before the [height limit](#23-urban-aerodynamics)
+is applied.
 
 All CSV streams use the forcing interval `forc_step`. The `time` column is
 the end of the interval in UTC: `t0 + k*forc_step`. A complete file-forcing

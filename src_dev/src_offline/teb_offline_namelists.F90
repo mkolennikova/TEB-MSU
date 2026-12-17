@@ -32,6 +32,7 @@
 !!      12/2026 -- OpenAI Codex
 !!        Read and validate model input through the shared offline scanner.
 !!        Validate numerical inputs before distributing cells to blocks.
+!!        Broadcast scalar road, roof and snow roughness to the host arrays.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
@@ -348,8 +349,8 @@ teb_ctype_z0_town='0.1H'
 teb_ctype_zd_town='H/3'
 teb_ctype_z0_town_dyncorr=CTEB_TOWN_DYNCORR_DEFAULT
 teb_ctype_zd_town_dyncorr=CTEB_TOWN_DYNCORR_DEFAULT
-urb_z0_rd=c%tz0%XROAD
-urb_z0_rf=c%tz0%XROOF
+urb_z0_rd=0.05
+urb_z0_rf=0.15
 urb_z0_snow=XZ0SN
 teb_lcbs_scheme=.FALSE.
 teb_cbs_hw_thresh=0.5
@@ -600,6 +601,9 @@ c%materials%hcap_rd=SPREAD(urb_hcap_rd,2,teb_nroad_layer)
 c%materials%hcon_rd=SPREAD(urb_hcon_rd,2,teb_nroad_layer)
 c%urb_alb_wl_so=urb_alb_wl_so
 c%urb_alb_wl_th=urb_alb_wl_th
+c%urb_z0_rd=urb_z0_rd
+c%urb_z0_rf=urb_z0_rf
+c%urb_z0_snow=urb_z0_snow
 c%materials%hcap_wl=SPREAD(urb_hcap_wl,2,teb_nwall_layer)
 c%materials%hcon_wl=SPREAD(urb_hcon_wl,2,teb_nwall_layer)
 DO j=1,SIZE(a)
@@ -658,9 +662,6 @@ c%teb_utc_hour=teb_utc_hour
 c%teb_lshade=teb_lshade
 c%urb_z0_town=teb_ctype_z0_town
 c%tz0h=z0h
-c%tz0%XROAD=urb_z0_rd
-c%tz0%XROOF=urb_z0_rf
-c%tz0%XSNOW=urb_z0_snow
 c%urb_zd_town=teb_ctype_zd_town
 c%teb_lcbs_scheme=teb_lcbs_scheme
 c%teb_tau_hw_thresh=teb_cbs_hw_thresh

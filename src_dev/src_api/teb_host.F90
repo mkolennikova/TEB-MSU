@@ -44,13 +44,14 @@
 !!        Share the canyon wall area index with offline FAI initialization.
 !!      12/2026 -- OpenAI Codex
 !!        Preserve the host's rated HVAC air flow at cold start.
+!!        Load road, roof and snow roughness for each active column.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
 !
 !
 USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_Z0H_t, CTEB_TOWN_DYNCORR_DEFAULT
-USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, TEB_Z0_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS
+USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS
 USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS
 USE MODD_TEB_n,           ONLY : TEB_t
@@ -149,7 +150,8 @@ SUBROUTINE TEB_FILL_PARAMS (KSTART, KEND, &
                             urb_z0_o_z0h_gdn, urb_z0_o_z0h_grf, teb_road_dir, fr_garden, &
                             teb_frac_gr, urb_fr_bld, urb_h2w, urb_h_bld, urb_alb_rf_so, &
                             urb_alb_rd_so, urb_alb_wl_so, urb_alb_rd_th, urb_alb_rf_th, &
-                            urb_alb_wl_th, teb_zresidential, teb_dt_res, teb_dt_off, &
+                            urb_alb_wl_th, urb_z0_rd, urb_z0_rf, urb_z0_snow, &
+                            teb_zresidential, teb_dt_res, teb_dt_off, &
                             ahf_industry, teb_ctype_wind, teb_utc_hour, &
                             teb_lgreenroof_ext, teb_lbem_ac, &
                             teb_fr_panel, teb_lroad_irrig, teb_rd_irrig_start_m, &
@@ -181,6 +183,7 @@ REAL, DIMENSION(:), INTENT(IN) :: teb_road_dir, fr_garden, teb_frac_gr, urb_fr_b
 REAL, DIMENSION(:), INTENT(IN) :: urb_h2w, urb_h_bld
 REAL, DIMENSION(:), INTENT(IN) :: urb_alb_rf_so, urb_alb_rd_so, urb_alb_wl_so
 REAL, DIMENSION(:), INTENT(IN) :: urb_alb_rd_th, urb_alb_rf_th, urb_alb_wl_th
+REAL, DIMENSION(:), INTENT(IN) :: urb_z0_rd, urb_z0_rf, urb_z0_snow
 REAL, DIMENSION(:), INTENT(IN) :: teb_zresidential, teb_dt_res, teb_dt_off, ahf_industry
 REAL, DIMENSION(:), INTENT(IN) :: teb_fr_panel, teb_rd_irrig_start_m, teb_rd_irrig_end_m
 REAL, DIMENSION(:), INTENT(IN) :: teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum
@@ -243,10 +246,13 @@ DO K = KSTART, KEND
   TPARAMS%XBLD_HEIGHT(K)   = urb_h_bld(K)
   TPARAMS%XALB_ROOF(K)     = urb_alb_rf_so(K)
   TPARAMS%XEMIS_ROOF(K)    = 1. - urb_alb_rf_th(K)
+  TPARAMS%XZ0_ROOF(K)      = urb_z0_rf(K)
   TPARAMS%XALB_ROAD(K)     = urb_alb_rd_so(K)
   TPARAMS%XEMIS_ROAD(K)    = 1. - urb_alb_rd_th(K)
+  TPARAMS%XZ0_ROAD(K)      = urb_z0_rd(K)
   TPARAMS%XALB_WALL(K)     = urb_alb_wl_so(K)
   TPARAMS%XEMIS_WALL(K)    = 1. - urb_alb_wl_th(K)
+  TPARAMS%XZ0_SNOW(K)      = urb_z0_snow(K)
   TPARAMS%XRESIDENTIAL(K)  = teb_zresidential(K)
   TPARAMS%XDT_RES          = teb_dt_res(K)
   TPARAMS%XDT_OFF          = teb_dt_off(K)
@@ -353,8 +359,8 @@ DO K = KSTART, KEND
   BPARAMS%XD_FLOOR(K,:)  = TEB_DEFAULT_D_FLOOR
 !
 !* roughness coefficients (DOE-2 case)
-  TPARAMS%XROUGH_ROOF(K) = 1.52
-  TPARAMS%XROUGH_WALL(K) = 1.52
+  TPARAMS%XROUGH_DOE_ROOF(K) = 1.52
+  TPARAMS%XROUGH_DOE_WALL(K) = 1.52
 !
 !* frontal area index and the annual-mean traffic flux
   TPARAMS%XFAI(K,:)          = fai(K,:)
@@ -640,15 +646,6 @@ IF (LTEB_HOST_ALLOC) THEN
 END IF
 !
 END SUBROUTINE TEB_HOST_FINAL
-
-! Bind the offline roughness for a single call in this thread's workspace.
-SUBROUTINE TEB_BIND_Z0(YZ0, YPREVIOUS_Z0)
-TYPE(TEB_Z0_t), INTENT(IN) :: YZ0
-TYPE(TEB_Z0_t), OPTIONAL, INTENT(OUT) :: YPREVIOUS_Z0
-
-IF (PRESENT(YPREVIOUS_Z0)) YPREVIOUS_Z0 = TPARAMS%TZ0
-TPARAMS%TZ0 = YZ0
-END SUBROUTINE TEB_BIND_Z0
 
 SUBROUTINE TEB_BIND_Z0H(YBINDING, YPREVIOUS)
 TYPE(TEB_Z0H_BINDING_t), INTENT(IN) :: YBINDING

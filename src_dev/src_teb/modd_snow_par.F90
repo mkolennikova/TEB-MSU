@@ -31,6 +31,9 @@
 !!    -------------
 !!      Original       01/2004                    
 !! P. Samuelsson  10/2014   MEB complements
+!!      TEB-MSU development
+!!      12/2026 -- OpenAI Codex
+!!        Keep XZ0SN as the offline default for snow momentum roughness.
 !-------------------------------------------------------------------------------
 !
 !*       0.   DECLARATIONS
@@ -94,9 +97,9 @@ REAL, SAVE       :: XHGLA
 !
 REAL, SAVE       :: XWSNV
 !
-! Roughness length of pure snow surface (m)
+! Default snow momentum roughness for the offline input (m)
 !
-REAL, SAVE       :: XZ0SN = 0.001
+REAL, PARAMETER  :: XZ0SN = 0.001
 !
 ! Roughness length for heat of pure snow surface (m)
 !

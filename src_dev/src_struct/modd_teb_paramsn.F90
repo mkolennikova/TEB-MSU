@@ -17,15 +17,16 @@
 !!        roughness and displacement height of the town;
 !!      * sky view factors of road, garden and wall;
 !!      * roof, road and wall materials: albedo, emissivity, heat capacity,
-!!        thermal conductivity, layer depths, roughness coefficients;
+!!        thermal conductivity and layer depths
+!!      * nominal momentum roughness of the road, roof and snow
+!!      * DOE-2 convection multipliers for the roof and walls
 !!      * building use: residential fraction and the setback targets;
 !!      * anthropogenic fluxes derived from the namelist (ahf_traffic,
 !!        ahf_industry).
 !!
-!!    The fields are written once per run by the driver (category `param` and
-!!    `flux` of python_tests/container_fields_inventory.py) and are reached as
-!!    the component `P` of TEB_t (`TPARAMS%XALB_ROOF`); the model state lives in
-!!    TEB_t itself.
+!!    The host loads TPARAMS for each active column before calling the
+!!    physics. Surface properties such as TPARAMS%XALB_ROOF and
+!!    TPARAMS%XZ0_ROOF are read-only during the calculation.
 !!
 !!    REFERENCE
 !!    ---------
@@ -41,18 +42,13 @@
 !!        Carry the road, roof and snow momentum roughness with the parameters.
 !!      12/2026 -- OpenAI Codex
 !!        Define complete host material profiles indexed by cell and layer.
+!!        Store momentum roughness alongside other surface properties.
 !!------------------------------------------------------------------------------
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
 USE PARKIND1  ,ONLY : JPRB
 !
 IMPLICIT NONE
 !--------------------------------------------------------------------------
-
-TYPE TEB_Z0_t
-  REAL :: XROAD = 0.05     ! Nominal snow-free road roughness (m).
-  REAL :: XROOF = 0.15     ! Snow-free roof roughness (m).
-  REAL :: XSNOW = 0.       ! Zero uses the roughness in MODD_SNOW_PAR.
-END TYPE TEB_Z0_t
 
 TYPE TEB_MATERIAL_PROFILES_t
   REAL, ALLOCATABLE :: HCAP_RF(:,:), HCON_RF(:,:)
@@ -62,8 +58,8 @@ END TYPE TEB_MATERIAL_PROFILES_t
 
 TYPE TEB_PARAMS_t
 !* CONTRACT (checked by python_tests/container_fields_inventory.py):
-!*   param - static surface parameters, set once by the driver
-!*   flux  - anthropogenic fluxes from the namelist, set once per run
+!*   param - surface parameters of the current column
+!*   flux  - anthropogenic fluxes of the current column
 !
 ! Geometric Parameters:
 !
@@ -80,7 +76,6 @@ TYPE TEB_PARAMS_t
   REAL, POINTER, DIMENSION(:)   :: XWALL_O_GRND    ! wall surf. / (road + garden surf.) (-)
   REAL, POINTER, DIMENSION(:)   :: XWALL_O_BLD     ! wall surf. / bld surf. (-)
   REAL, POINTER, DIMENSION(:)   :: XZ0_TOWN        ! roughness length for momentum    (m)
-  TYPE(TEB_Z0_t)                :: TZ0             ! road, roof and snow roughness
   REAL, POINTER, DIMENSION(:)   :: XZD_TOWN     ! displacement height of the town  (m)
   REAL, POINTER, DIMENSION(:)   :: XSVF_ROAD    ! road sky view factor             (-)
   REAL, POINTER, DIMENSION(:)   :: XSVF_GARDEN  ! green area sky view factor       (-)
@@ -90,15 +85,17 @@ TYPE TEB_PARAMS_t
 !
   REAL, POINTER, DIMENSION(:)   :: XALB_ROOF    ! roof albedo                      (-)
   REAL, POINTER, DIMENSION(:)   :: XEMIS_ROOF   ! roof emissivity                  (-)
+  REAL, POINTER, DIMENSION(:)   :: XZ0_ROOF    ! roof momentum roughness (m)
   REAL, POINTER, DIMENSION(:,:) :: XHC_ROOF     ! roof layers heat capacity        (J/K/m3)
   REAL, POINTER, DIMENSION(:,:) :: XTC_ROOF     ! roof layers thermal conductivity (W/K/m)
   REAL, POINTER, DIMENSION(:,:) :: XD_ROOF      ! depth of roof layers             (m)
-  REAL, POINTER, DIMENSION(:)   :: XROUGH_ROOF  ! roof roughness coef
+  REAL, POINTER, DIMENSION(:)   :: XROUGH_DOE_ROOF  ! DOE-2 convection multiplier (-)
 !
 ! Road parameters
 !
   REAL, POINTER, DIMENSION(:)   :: XALB_ROAD   ! road albedo                      (-)
   REAL, POINTER, DIMENSION(:)   :: XEMIS_ROAD  ! road emissivity                  (-)
+  REAL, POINTER, DIMENSION(:)   :: XZ0_ROAD    ! nominal road momentum roughness (m)
   REAL, POINTER, DIMENSION(:,:) :: XHC_ROAD    ! road layers heat capacity        (J/K/m3)
   REAL, POINTER, DIMENSION(:,:) :: XTC_ROAD    ! road layers thermal conductivity (W/K/m)
   REAL, POINTER, DIMENSION(:,:) :: XD_ROAD     ! depth of road layers             (m)
@@ -110,7 +107,11 @@ TYPE TEB_PARAMS_t
   REAL, POINTER, DIMENSION(:,:) :: XHC_WALL     ! wall layers heat capacity        (J/K/m3)
   REAL, POINTER, DIMENSION(:,:) :: XTC_WALL     ! wall layers thermal conductivity (W/K/m)
   REAL, POINTER, DIMENSION(:,:) :: XD_WALL      ! depth of wall layers             (m)
-  REAL, POINTER, DIMENSION(:)   :: XROUGH_WALL  ! wall roughness coef
+  REAL, POINTER, DIMENSION(:)   :: XROUGH_DOE_WALL  ! DOE-2 convection multiplier (-)
+!
+! Snow on roads and roofs
+!
+  REAL, POINTER, DIMENSION(:)   :: XZ0_SNOW    ! snow momentum roughness (m)
 !
 ! Building's use type
 !
@@ -157,12 +158,14 @@ NULLIFY(YTEB_PARAMS%XSVF_GARDEN)
 NULLIFY(YTEB_PARAMS%XSVF_WALL)
 NULLIFY(YTEB_PARAMS%XALB_ROOF)
 NULLIFY(YTEB_PARAMS%XEMIS_ROOF)
+NULLIFY(YTEB_PARAMS%XZ0_ROOF)
 NULLIFY(YTEB_PARAMS%XHC_ROOF)
 NULLIFY(YTEB_PARAMS%XTC_ROOF)
 NULLIFY(YTEB_PARAMS%XD_ROOF)
-NULLIFY(YTEB_PARAMS%XROUGH_ROOF)
+NULLIFY(YTEB_PARAMS%XROUGH_DOE_ROOF)
 NULLIFY(YTEB_PARAMS%XALB_ROAD)
 NULLIFY(YTEB_PARAMS%XEMIS_ROAD)
+NULLIFY(YTEB_PARAMS%XZ0_ROAD)
 NULLIFY(YTEB_PARAMS%XHC_ROAD)
 NULLIFY(YTEB_PARAMS%XTC_ROAD)
 NULLIFY(YTEB_PARAMS%XD_ROAD)
@@ -171,7 +174,8 @@ NULLIFY(YTEB_PARAMS%XEMIS_WALL)
 NULLIFY(YTEB_PARAMS%XHC_WALL)
 NULLIFY(YTEB_PARAMS%XTC_WALL)
 NULLIFY(YTEB_PARAMS%XD_WALL)
-NULLIFY(YTEB_PARAMS%XROUGH_WALL)
+NULLIFY(YTEB_PARAMS%XROUGH_DOE_WALL)
+NULLIFY(YTEB_PARAMS%XZ0_SNOW)
 NULLIFY(YTEB_PARAMS%XRESIDENTIAL)
 NULLIFY(YTEB_PARAMS%XLE_TRAFFIC)
 NULLIFY(YTEB_PARAMS%XH_INDUSTRY)
@@ -186,7 +190,6 @@ END SUBROUTINE TEB_PARAMS_INIT
 SUBROUTINE ALLOC_TEB_PARAMS(YTEB_PARAMS, KROOF_LAYER, KROAD_LAYER, KWALL_LAYER)
 TYPE(TEB_PARAMS_t), INTENT(INOUT) :: YTEB_PARAMS
 INTEGER, INTENT(IN) :: KROOF_LAYER, KROAD_LAYER, KWALL_LAYER
-! The host can bind TZ0 before the workspace is first allocated.
 CALL TEB_PARAMS_INIT(YTEB_PARAMS)
 ALLOCATE(YTEB_PARAMS%XROAD_DIR(1))     ! Road direction (deg from North, clockwise)
 ALLOCATE(YTEB_PARAMS%XGARDEN(1))       ! fraction of veg in the streets   (-)
@@ -207,12 +210,14 @@ ALLOCATE(YTEB_PARAMS%XSVF_GARDEN(1))   ! green area sky view factor       (-)
 ALLOCATE(YTEB_PARAMS%XSVF_WALL(1))     ! wall sky view factor             (-)
 ALLOCATE(YTEB_PARAMS%XALB_ROOF(1))     ! roof albedo                      (-)
 ALLOCATE(YTEB_PARAMS%XEMIS_ROOF(1))    ! roof emissivity                  (-)
+ALLOCATE(YTEB_PARAMS%XZ0_ROOF(1))
 ALLOCATE(YTEB_PARAMS%XHC_ROOF(1,KROOF_LAYER))      ! roof layers heat capacity        (J/K/m3)
 ALLOCATE(YTEB_PARAMS%XTC_ROOF(1,KROOF_LAYER))      ! roof layers thermal conductivity (W/K/m)
 ALLOCATE(YTEB_PARAMS%XD_ROOF(1,KROOF_LAYER))       ! depth of roof layers             (m)
-ALLOCATE(YTEB_PARAMS%XROUGH_ROOF(1))   ! roof roughness coef
+ALLOCATE(YTEB_PARAMS%XROUGH_DOE_ROOF(1))
 ALLOCATE(YTEB_PARAMS%XALB_ROAD(1))     ! road albedo                      (-)
 ALLOCATE(YTEB_PARAMS%XEMIS_ROAD(1))    ! road emissivity                  (-)
+ALLOCATE(YTEB_PARAMS%XZ0_ROAD(1))
 ALLOCATE(YTEB_PARAMS%XHC_ROAD(1,KROAD_LAYER))      ! road layers heat capacity        (J/K/m3)
 ALLOCATE(YTEB_PARAMS%XTC_ROAD(1,KROAD_LAYER))      ! road layers thermal conductivity (W/K/m)
 ALLOCATE(YTEB_PARAMS%XD_ROAD(1,KROAD_LAYER))       ! depth of road layers             (m)
@@ -221,7 +226,8 @@ ALLOCATE(YTEB_PARAMS%XEMIS_WALL(1))    ! wall emissivity                  (-)
 ALLOCATE(YTEB_PARAMS%XHC_WALL(1,KWALL_LAYER))      ! wall layers heat capacity        (J/K/m3)
 ALLOCATE(YTEB_PARAMS%XTC_WALL(1,KWALL_LAYER))      ! wall layers thermal conductivity (W/K/m)
 ALLOCATE(YTEB_PARAMS%XD_WALL(1,KWALL_LAYER))       ! depth of wall layers             (m)
-ALLOCATE(YTEB_PARAMS%XROUGH_WALL(1))   ! wall roughness coef
+ALLOCATE(YTEB_PARAMS%XROUGH_DOE_WALL(1))
+ALLOCATE(YTEB_PARAMS%XZ0_SNOW(1))
 ALLOCATE(YTEB_PARAMS%XRESIDENTIAL(1))  ! fraction of Residential use      (-)
 ALLOCATE(YTEB_PARAMS%XLE_TRAFFIC(1))   ! anthropogenic latent
 ALLOCATE(YTEB_PARAMS%XH_INDUSTRY(1))   ! anthropogenic sensible
@@ -251,12 +257,14 @@ DEALLOCATE(YTEB_PARAMS%XSVF_GARDEN)   ! green area sky view factor       (-)
 DEALLOCATE(YTEB_PARAMS%XSVF_WALL)     ! wall sky view factor             (-)
 DEALLOCATE(YTEB_PARAMS%XALB_ROOF)     ! roof albedo                      (-)
 DEALLOCATE(YTEB_PARAMS%XEMIS_ROOF)    ! roof emissivity                  (-)
+DEALLOCATE(YTEB_PARAMS%XZ0_ROOF)
 DEALLOCATE(YTEB_PARAMS%XHC_ROOF)      ! roof layers heat capacity        (J/K/m3)
 DEALLOCATE(YTEB_PARAMS%XTC_ROOF)      ! roof layers thermal conductivity (W/K/m)
 DEALLOCATE(YTEB_PARAMS%XD_ROOF)       ! depth of roof layers             (m)
-DEALLOCATE(YTEB_PARAMS%XROUGH_ROOF)   ! roof roughness coef
+DEALLOCATE(YTEB_PARAMS%XROUGH_DOE_ROOF)
 DEALLOCATE(YTEB_PARAMS%XALB_ROAD)     ! road albedo                      (-)
 DEALLOCATE(YTEB_PARAMS%XEMIS_ROAD)    ! road emissivity                  (-)
+DEALLOCATE(YTEB_PARAMS%XZ0_ROAD)
 DEALLOCATE(YTEB_PARAMS%XHC_ROAD)      ! road layers heat capacity        (J/K/m3)
 DEALLOCATE(YTEB_PARAMS%XTC_ROAD)      ! road layers thermal conductivity (W/K/m)
 DEALLOCATE(YTEB_PARAMS%XD_ROAD)       ! depth of road layers             (m)
@@ -265,7 +273,8 @@ DEALLOCATE(YTEB_PARAMS%XEMIS_WALL)    ! wall emissivity                  (-)
 DEALLOCATE(YTEB_PARAMS%XHC_WALL)      ! wall layers heat capacity        (J/K/m3)
 DEALLOCATE(YTEB_PARAMS%XTC_WALL)      ! wall layers thermal conductivity (W/K/m)
 DEALLOCATE(YTEB_PARAMS%XD_WALL)       ! depth of wall layers             (m)
-DEALLOCATE(YTEB_PARAMS%XROUGH_WALL)   ! wall roughness coef
+DEALLOCATE(YTEB_PARAMS%XROUGH_DOE_WALL)
+DEALLOCATE(YTEB_PARAMS%XZ0_SNOW)
 DEALLOCATE(YTEB_PARAMS%XRESIDENTIAL)  ! fraction of Residential use      (-)
 DEALLOCATE(YTEB_PARAMS%XLE_TRAFFIC)   ! anthropogenic latent
 DEALLOCATE(YTEB_PARAMS%XH_INDUSTRY)   ! anthropogenic sensible

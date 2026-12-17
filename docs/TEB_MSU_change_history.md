@@ -1,6 +1,6 @@
 # TEB-MSU change history
 
-Selected repository history through 2026-12-17.
+Selected repository history through 2026-12-18.
 
 | Commit | Date | Author | Files changed | Brief description |
 | --- | --- | --- | ---: | --- |
@@ -143,4 +143,5 @@ Selected repository history through 2026-12-17.
 | [`a167819`](https://github.com/mkolennikova/TEB-MSU/commit/a1678190e570e691ca986f72ecf32be69a0eda4a) | 2026-12-17 | mvarentsov | 5 | Update the English TEB-MSU coupling diagram and generate a Russian version from the same script. Link to the Russian diagram from the README. |
 | [`999ed69`](https://github.com/mkolennikova/TEB-MSU/commit/999ed693ef5d62707cf9a48a232ab7d25c494bea) (local) | 2026-12-17 | mvarentsov | 22 | Share offline namelist reading and validation across both trees, require all five forcing start fields and report invalid values with their input locations. Update the builds, regression tests and variable reference. |
 | [`3677ff1`](https://github.com/mkolennikova/TEB-MSU/commit/3677ff1e72e523c5285f4e8a2806cd610786d3b1) (local) | 2026-12-17 | mvarentsov | 6 | Initialize teb_cap_sys_rat to 100 W/m² of floor area in the control driver and validate the resolved capacity in both trees. Document the default and test it against an explicit value with DXCOIL. |
-| Uncommitted | 2026-12-17 | mvarentsov | N/A | Preserve the host or namelist value of teb_m_sys_rat in both trees and require positive finite flow for BEM. Document the API and test the default, sensitivity, per-cell values and restarts. |
+| [`f775340`](https://github.com/mkolennikova/TEB-MSU/commit/f775340159eca0fbf2f8484ff22da7ad9a913e3e) (local) | 2026-12-17 | mvarentsov | 12 | Preserve the host or namelist value of teb_m_sys_rat in both trees and require positive finite flow for BEM. Document the API and test the default, sensitivity, per-cell values and restarts. |
+| Uncommitted | 2026-12-18 | mvarentsov | N/A | Pass road, roof and snow momentum roughness as column arrays in src_dev. Preserve scalar offline defaults, extend checkpoint and parameter output, and update block tests, the field inventory and documentation. |
