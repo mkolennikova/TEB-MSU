@@ -767,9 +767,9 @@ CALL check_values(path,a,'teb_zresidential',residential,'expected 0..1',0.,1.)
 CALL check_values(path,a,'teb_bem_inf',inf,'expected >= 0 for BEM',0.,enabled=active)
 CALL check_values(path,a,'teb_bem_vent',vent,'expected >= 0 for BEM',0.,enabled=active)
 CALL check_values(path,a,'teb_bem_cop',cop,'expected > 0 for BEM cooling',0.,open_lo=.TRUE.,enabled=active.AND.ac)
-! The reference driver has no assigned input default for these two fields.
-IF(supplied(a,'teb_cap_sys_rat')) CALL check_values(path,a,'teb_cap_sys_rat',capacity, &
+CALL check_values(path,a,'teb_cap_sys_rat',capacity, &
   'expected > 0 for DXCOIL',0.,open_lo=.TRUE.,enabled=active.AND.ac.AND.cool=='DXCOIL')
+! The reference driver assigns the rated air flow only at cold start.
 IF(supplied(a,'teb_m_sys_rat')) CALL check_values(path,a,'teb_m_sys_rat',flow)
 CALL check_values(path,a,'teb_cap_sys_heat',heating,'expected >= 0 for FINCAP',0.,enabled=active.AND.heat=='FINCAP')
 END SUBROUTINE check_building

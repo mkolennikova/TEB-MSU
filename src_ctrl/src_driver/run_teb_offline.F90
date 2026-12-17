@@ -568,6 +568,7 @@ teb_bem_cop    (:)  = 2.5               ! Rated COP of the cooling system
 teb_zresidential(:) = 1.            ! Fraction of residential use in buildings (-)
 teb_dt_res(:)       = 3.            ! Target temperature change when unoccupied (K) (residential buildings)
 teb_dt_off(:)       = 3.            ! Target temperature change when unoccupied (K) (office buildings)
+teb_cap_sys_rat(:)  = 100.          ! Rated cooling capacity [W m-2(floor)]
 teb_cap_sys_heat(:) = 90.           ! Capacity of the heating system [W m-2(bld)]
 teb_ti_bld_init(:)  = XUNDEF      ! sentinel: initial temperature not given
 teb_qi_bld_init(:)  = XUNDEF      ! sentinel: initial humidity default at first sub-step

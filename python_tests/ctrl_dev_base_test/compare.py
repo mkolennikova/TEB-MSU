@@ -392,6 +392,15 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
                     "urb_z0_o_z0h_gdn": "1.", "teb_ctype_z0_o_z0h_rf": "'1'"}, None),
     ):
         cases[name] = (apply_model_overrides(params, changes), forcing, error)
+    # A warm indoor start exercises the coil even in the winter CAPITOUL fixture.
+    cooling = apply_model_overrides(params, {
+        "teb_ctype_bem_cool": "'DXCOIL'", "teb_ctype_natvent": "'NONE'",
+        "teb_ti_bld_init": "310.", "teb_cap_sys_rat": "100.",
+    })
+    cases["capacity_explicit"] = (cooling, forcing, None)
+    cases["capacity_default"] = (
+        upstream.remove_namelist_items(cooling, "tebparams", ["teb_cap_sys_rat"]), forcing, None,
+    )
     cases["excessive_duration"] = (
         apply_model_overrides(params, {"dt": "1.e30"}),
         apply_namelist_overrides(forcing, "tebforcing", {"forc_step": "1.e30"}),
@@ -435,6 +444,14 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
             if not passed:
                 raise RuntimeError(f"Unexpected namelist result for {name}/{label}: {directory / 'run.log'}")
             results[name][label] = {"exit_code": result.returncode, "completed": complete}
+    for label in binaries:
+        filename = "TEB_output_b1_c1.csv" if label == "dev_bugs" else "TEB_output.csv"
+        inputs = out / "runs" / "namelist_inputs"
+        explicit = inputs / "capacity_explicit" / label / filename
+        default = inputs / "capacity_default" / label / filename
+        reference = explicit.read_bytes()
+        if len(reference.splitlines()) != 2 or reference != default.read_bytes():
+            raise RuntimeError(f"DXCOIL default differs from teb_cap_sys_rat=100 in {label}")
     print(f"Namelist inputs: {len(cases)} cases passed in both trees", flush=True)
     return results
 

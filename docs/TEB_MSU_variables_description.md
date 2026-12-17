@@ -158,8 +158,8 @@ Both trees read the road, roof and snow momentum roughness lengths from
 | `teb_bem_inf` | Real | air changes/h, >= 0 in BEM | `0.5` | ✓ | Infiltration rate. |
 | `teb_bem_vent` | Real | air changes/h, >= 0 in BEM | `0.0` | ✓ | Ventilation rate. |
 | `teb_bem_cop` | Real | > 0 for active cooling | `2.5` | ✓ | Rated COP for BEM with `teb_lbem_ac=.TRUE.`. |
-| `teb_cap_sys_rat` | Real | W/m²(floor) | `100` in `src_dev`, unspecified in `src_ctrl` | ✓ | Positive for active `DXCOIL` cooling. See [BEM initialization](#22-initial-conditions-and-bem). |
-| `teb_m_sys_rat` | Real | kg/(m²(building) s) | `0.0067` | ✓ | Initial rated HVAC mass-flow parameter; [BEM initialization](#22-initial-conditions-and-bem). |
+| `teb_cap_sys_rat` | Real | W/m²(floor) | `100` | ✓ | Rated cooling capacity. Must be positive for active `DXCOIL` cooling. See [BEM initialization](#22-initial-conditions-and-bem). |
+| `teb_m_sys_rat` | Real | kg/(m²(building) s) | `0.0067` | ✓ | Rated HVAC air mass flow. [Cold start](#22-initial-conditions-and-bem) overwrites the input with `0.0067`. |
 | `teb_cap_sys_heat` | Real | W/m²(building) | `90` | ✓ | Heating system capacity, >= 0 for BEM with `FINCAP`. |
 
 #### 1.2.5 Anthropogenic Heat Fluxes
@@ -333,18 +333,22 @@ With `teb_ctype_bem='DEF'`, the `src_ctrl` CSV reports zeros for `HVAC_COOL`,
 
 BEM requires nonnegative infiltration and ventilation rates. With BEM
 and `teb_lbem_ac=.TRUE.`, the rated COP must be positive for both cooling
-schemes. A supplied `teb_cap_sys_rat` must also be positive for `DXCOIL`.
+schemes. For `DXCOIL`, `teb_cap_sys_rat` must also be positive.
 BEM with `FINCAP` requires nonnegative `teb_cap_sys_heat`, independently of
 the cooling switch. Outside these modes only finiteness is checked for
 these quantities.
 
-The development driver initializes `teb_cap_sys_rat` to 100 W/m²(floor).
-The reference driver has no defined input default for this quantity.
-Supply it explicitly in `src_ctrl` for reproducible initialization. The
-cold start scales the capacity by the number of floors. In both trees,
-a supplied `teb_m_sys_rat` must be finite. Cold start sets the rated HVAC
-mass flow to `0.0067 kg/(m²(building) s)` regardless of that input. The
-model can subsequently update both state variables.
+Both offline drivers default `teb_cap_sys_rat` to 100 W/m² of floor area.
+At cold start, the input capacity is multiplied by the number of floors
+to obtain the rated capacity per unit building footprint. For example,
+a 20 m building has seven floors in this calculation, so the default
+becomes 700 W/m² of footprint. `IDEAL` cooling ignores this capacity limit.
+
+Both drivers accept finite `teb_m_sys_rat` values. At cold start, both
+replace the input with `0.0067 kg/(m²(building) s)` before BEM uses it.
+In `src_dev`, `parameters.csv` records the input before this reset.
+On subsequent steps the rated flow is carried in the model state.
+`DXCOIL` may adjust the working air flow for the current step.
 
 ### 2.3 Urban Aerodynamics
 

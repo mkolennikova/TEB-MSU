@@ -35,7 +35,9 @@ both drivers. These cover the five mandatory UTC start fields, forcing
 defaults, duplicate assignments, dates, timestep compatibility and invalid
 scheme names. They also cover numeric bounds, non-finite values, derived
 town lengths, fractions with their activation switches, material profiles,
-BEM and watering schedules. Rejection cases verify a nonzero exit status
+BEM and watering schedules. A warm indoor start with `DXCOIL` checks that
+omitting `teb_cap_sys_rat` produces the same time series as setting it to
+100 W/m² of floor area. Rejection cases verify a nonzero exit status
 and the expected diagnostic, including the cell, direction or layer for
 indexed values. Results are recorded under `namelist_inputs` in `report.json`.
 
