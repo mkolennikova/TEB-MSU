@@ -50,7 +50,7 @@
  teb_cap_sys_heat=90.,
  ahf_traffic=0.0,
  ahf_industry=0.0,
- teb_fai=0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+ teb_fai=0.5,
  fr_garden=0.0,
  ! Surface roughness in metres, albedo and emissivity for the garden and greenroof.
  ! The explicit garden value also gives the reference friction length in src_ctrl.

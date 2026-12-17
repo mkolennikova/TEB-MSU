@@ -28,6 +28,7 @@
 !!        Read and validate model and forcing input through the shared scanner.
 !!        Check numerical inputs before the first physics call.
 !!        Supply the rated HVAC capacity and air flow before namelist input.
+!!        Broadcast scalar FAI and accept a shared directional profile.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
@@ -36,7 +37,7 @@ USE MODD_TEB_n,     ONLY : TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, &
                           days_in_month, assignment_text, line_of, supplied, fail, check_values, check_geometry, &
-                          check_roughness, check_fai, check_timestep, fail_read, &
+                          check_roughness, check_timestep, fail_read, &
                           check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
                           check_town_lengths, check_humidity
 USE MODI_OL_READ_ATM
@@ -735,7 +736,7 @@ teb_ctype_z0_o_z0h_rd='200'
 teb_ctype_z0_o_z0h_rf='200'
 teb_ctype_z0_o_z0h_town='200'
 urb_z0_snow=XZ0SN
-CALL CTRL_PREPARE_NAMELISTS(TRIM(namelist_path_local),nml_options,nml_parameters,material_profiles)
+CALL CTRL_PREPARE_NAMELISTS(TRIM(namelist_path_local),nml_options,nml_parameters,material_profiles,teb_fai(1,:))
 teb_ctype_bem=teb_itype_bem
 teb_ctype_natvent=teb_itype_natvent
 teb_ctype_bem_cool=teb_itype_bem_cool
@@ -784,10 +785,15 @@ IF(.NOT.teb_lwrite_runoff) CALL fail(namelist_path_local,'teb_lwrite_runoff',lin
 IF(teb_lwrite_test_dump) CALL fail(namelist_path_local,'teb_lwrite_test_dump', &
   line_of(nml_options,'teb_lwrite_test_dump'),'src_ctrl does not support block dumps')
 DO item=1,SIZE(nml_parameters)
-  IF(nml_parameters(item)%material_cell>=0) CYCLE
+  IF(nml_parameters(item)%profile_cell>=0) CYCLE
   nml_text=assignment_text('tebparams',nml_parameters(item))
   READ(nml_text,NML=tebparams,IOSTAT=rc,IOMSG=nml_message)
   IF(rc/=0) CALL fail_read(namelist_path_local,nml_parameters(item),nml_message)
+  IF(nml_parameters(item)%name=='teb_fai') THEN
+    CALL check_values(namelist_path_local,nml_parameters,'teb_fai',teb_fai(:,1), &
+      'expected finite positive FAI',0.,open_lo=.TRUE.)
+    teb_fai(1,:)=teb_fai(1,1)
+  END IF
 END DO
 ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
   CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr,teb_fr_panel,teb_frac_gz, &
@@ -810,7 +816,6 @@ ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
   IF(teb_lgarden .AND. (teb_ctype_garden=='EXT' .OR. teb_ctype_garden=='EXT_NEU')) &
     CALL check_values(path,a,'urb_z0_gdn',[urb_z0_gdn],'external garden requires z0 < XUNDEF',hi=XUNDEF,open_hi=.TRUE.)
   CALL check_vegetation(path,a,'grf',[urb_z0_grf],[urb_alb_grf],[urb_emis_grf])
-  CALL check_fai(path,a,teb_fai(1,:))
   CALL TEB_RESOLVE_TOWN_LENGTH(teb_ctype_z0_town,urb_h_bld,z0_input,valid_length)
   IF(.NOT.valid_length) CALL fail(path,'teb_ctype_z0_town',line_of(o,'teb_ctype_z0_town'), &
     'expected a length, fraction of H or H/n in src_ctrl, got '//TRIM(teb_ctype_z0_town))

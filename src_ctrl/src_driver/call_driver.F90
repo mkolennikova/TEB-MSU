@@ -78,7 +78,8 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !      11/2026 -- OpenAI Codex
 !        Pass explicit exchange selections into the reference TEB options.
 !      12/2026 -- OpenAI Codex
-!        Accept full material profiles and report the resolved layer inputs.
+!        Apply each material scalar to every layer unless a full profile
+!        is supplied. Report the resolved layer inputs.
 !        Resolve town lengths with the same routine as the input checks.
 !        Preserve the host's rated HVAC air flow at cold start.
 ! ---------------------------------------------------------------
@@ -738,16 +739,8 @@ NROOF_LAYER = TEB_MATERIAL_LAYERS
 ALLOCATE(ZHC_ROOF    (1,NROOF_LAYER)) 
 ALLOCATE(ZTC_ROOF    (1,NROOF_LAYER)) 
 ALLOCATE(ZD_ROOF     (1,NROOF_LAYER)) 
-ZHC_ROOF(1,1) = ZHC_ROOF_S(1)   ! volumetric heat capacity (J m-3 K-1) (external layer)
-ZHC_ROOF(1,2) = ZHC_ROOF_S(1)   ! volumetric heat capacity (J m-3 K-1)
-ZHC_ROOF(1,3) = ZHC_ROOF_S(1)   ! volumetric heat capacity (J m-3 K-1)
-ZHC_ROOF(1,4) = 1127845.62      ! volumetric heat capacity (J m-3 K-1) 
-ZHC_ROOF(1,5) = 52030.          ! volumetric heat capacity (J m-3 K-1) (inner layer)
-ZTC_ROOF(1,1) = ZTC_ROOF_S(1)   ! thermal conductivity (W/m K) (external layer)
-ZTC_ROOF(1,2) = ZTC_ROOF_S(1)   ! thermal conductivity (W/m K)
-ZTC_ROOF(1,3) = ZTC_ROOF_S(1)   ! thermal conductivity (W/m K)
-ZTC_ROOF(1,4) = 0.095454545  ! thermal conductivity (W/m K)
-ZTC_ROOF(1,5) = 0.03        ! thermal conductivity (W/m K) (inner layer)
+ZHC_ROOF(1,:) = ZHC_ROOF_S(1)
+ZTC_ROOF(1,:) = ZTC_ROOF_S(1)
 ZD_ROOF(1,1)  = 0.001      ! thickcness (m) (external layer)
 ZD_ROOF(1,2)  = 0.098      ! thickcness (m)
 ZD_ROOF(1,3)  = 0.132      ! thickcness (m)
@@ -763,16 +756,8 @@ NROAD_LAYER = TEB_MATERIAL_LAYERS
 ALLOCATE(ZHC_ROAD    (1,NROAD_LAYER)) 
 ALLOCATE(ZTC_ROAD    (1,NROAD_LAYER)) 
 ALLOCATE(ZD_ROAD     (1,NROAD_LAYER)) 
-ZHC_ROAD(1,1) = ZHC_ROAD_S(1)  ! volumetric heat capacity (J m-3 K-1) (surface layer)
-ZHC_ROAD(1,2) = ZHC_ROAD_S(1)  ! volumetric heat capacity (J m-3 K-1)
-ZHC_ROAD(1,3) = 1989600.  ! volumetric heat capacity (J m-3 K-1)
-ZHC_ROAD(1,4) = 1640000.  ! volumetric heat capacity (J m-3 K-1)
-ZHC_ROAD(1,5) = 1400000.  ! volumetric heat capacity (J m-3 K-1) (deep soil layer)
-ZTC_ROAD(1,1) = ZTC_ROAD_S(1)  ! thermal conductivity (W/m K) (surface layer)
-ZTC_ROAD(1,2) = ZTC_ROAD_S(1)  ! thermal conductivity (W/m K)
-ZTC_ROAD(1,3) = 1.976584  ! thermal conductivity (W/m K)
-ZTC_ROAD(1,4) = 0.5915493  ! thermal conductivity (W/m K)
-ZTC_ROAD(1,5) = 0.4000   ! thermal conductivity (W/m K) (deep soil layer)
+ZHC_ROAD(1,:) = ZHC_ROAD_S(1)
+ZTC_ROAD(1,:) = ZTC_ROAD_S(1)
 ZD_ROAD(1,1)  = 0.001       ! thickcness (m) (surface layer)
 ZD_ROAD(1,2)  = 0.045296296  ! thickcness (m)
 ZD_ROAD(1,3)  = 0.092592593  ! thickcness (m)
@@ -787,16 +772,8 @@ NWALL_LAYER = TEB_MATERIAL_LAYERS
 ALLOCATE(ZHC_WALL    (1,NWALL_LAYER)) 
 ALLOCATE(ZTC_WALL    (1,NWALL_LAYER)) 
 ALLOCATE(ZD_WALL     (1,NWALL_LAYER)) 
-ZHC_WALL(1,1) = ZHC_WALL_S(1)    ! volumetric heat capacity (J m-3 K-1) (external layer)
-ZHC_WALL(1,2) = ZHC_WALL_S(1)    ! volumetric heat capacity (J m-3 K-1) 
-ZHC_WALL(1,3) = ZHC_WALL_S(1)    ! volumetric heat capacity (J m-3 K-1) 
-ZHC_WALL(1,4) = 1127845.6   ! volumetric heat capacity (J m-3 K-1) 
-ZHC_WALL(1,5) = 52030.      ! volumetric heat capacity (J m-3 K-1) (inner layer)
-ZTC_WALL(1,1) = ZTC_WALL_S(1)    ! thermal conductivity (W/m K) (external layer)
-ZTC_WALL(1,2) = ZTC_WALL_S(1)    ! thermal conductivity (W/m K)
-ZTC_WALL(1,3) = ZTC_WALL_S(1)    ! thermal conductivity (W/m K)
-ZTC_WALL(1,4) = 0.095454545  ! thermal conductivity (W/m K)
-ZTC_WALL(1,5) = 0.03        ! thermal conductivity (W/m K) (inner layer)
+ZHC_WALL(1,:) = ZHC_WALL_S(1)
+ZTC_WALL(1,:) = ZTC_WALL_S(1)
 ZD_WALL(1,1)  = 0.001       ! thickcness (m) (external layer)
 ZD_WALL(1,2)  = 0.098       ! thickcness (m)
 ZD_WALL(1,3)  = 0.132       ! thickcness (m)

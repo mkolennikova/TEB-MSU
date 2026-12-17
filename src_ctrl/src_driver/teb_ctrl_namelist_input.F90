@@ -13,21 +13,23 @@
 !!        Retire the monolithic parameter group.
 !!      12/2026 -- OpenAI Codex
 !!        Read and validate model input through the shared offline scanner.
+!!        Resolve scalar or directional FAI for the reference column.
 !-------------------------------------------------------------------------------
 MODULE TEB_CTRL_NAMELIST_INPUT
 USE MODD_TEB_n, ONLY: TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, require_count, &
-                          read_positive_profile, check_integer_range, fail_read, fail
+                          read_profile_values, check_integer_range, fail_read, fail
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: CTRL_PREPARE_NAMELISTS
 
 CONTAINS
 
-SUBROUTINE CTRL_PREPARE_NAMELISTS(path,o,a,materials)
+SUBROUTINE CTRL_PREPARE_NAMELISTS(path,o,a,materials,fai)
 CHARACTER(LEN=*),INTENT(IN)::path
 TYPE(NML_ASSIGNMENT),ALLOCATABLE,INTENT(OUT)::o(:),a(:)
 TYPE(TEB_MATERIAL_PROFILES_t),INTENT(OUT)::materials
+REAL,INTENT(INOUT)::fai(8)
 CHARACTER(LEN=:),ALLOCATABLE::text
 LOGICAL::found
 INTEGER::j,n,rc
@@ -45,8 +47,10 @@ DO j=1,SIZE(o)
   CALL check_integer_range(path,o,'nvec',n,1,'src_ctrl supports nvec=1 only',1)
 END DO
 DO j=1,SIZE(a)
-  IF(a(j)%material_cell==0) THEN
-    CALL read_positive_profile(a(j),path,profile)
+  IF(a(j)%name=='teb_fai' .AND. a(j)%profile_cell==0) THEN
+    CALL read_profile_values(a(j),path,fai)
+  ELSE IF(a(j)%profile_cell==0) THEN
+    CALL read_profile_values(a(j),path,profile)
     SELECT CASE(a(j)%name)
     CASE('urb_hcap_rf')
       materials%hcap_rf=profile
@@ -61,8 +65,6 @@ DO j=1,SIZE(a)
     CASE('urb_hcon_wl')
       materials%hcon_wl=profile
     END SELECT
-  ELSE IF(a(j)%name=='teb_fai') THEN
-    CALL require_count(a(j),8,8,path)
   ELSE
     CALL require_count(a(j),1,1,path)
   END IF

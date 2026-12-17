@@ -47,9 +47,10 @@ expressions.
 The model file uses `&tebopts` and `&tebparams`. The forcing file uses
 `&tebforcing`. Options and atmospheric forcing are common to all cells.
 In the `List` column, ✓ marks parameters that accept one value for the whole
-`src_dev` block or exactly `nvec` values in input-cell order. A — marks
-entries with a fixed count. `src_ctrl` accepts a single cell (`nvec=1`).
-In both trees, `teb_fai` takes eight directional values when supplied.
+`src_dev` block or exactly `nvec` values in input-cell order. A — means
+that the key does not take an ordinary cell list. The [FAI](#24-cbs-and-canopy-wind)
+and [material](#29-layer-configuration) keys also accept profiles.
+`src_ctrl` accepts a single cell (`nvec=1`).
 
 ### 1.1 tebopts
 
@@ -178,7 +179,7 @@ supply three required arrays and may vary the lengths by cell.
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `teb_fai` | Real | >= 0 | [From cell geometry](#24-cbs-and-canopy-wind) | — | Eight directional frontal-area indices. Each defaults to `0.5` in `src_ctrl`. |
+| `teb_fai` | Real | Dimensionless, finite and > 0 | [Cell geometry](#24-cbs-and-canopy-wind) in `src_dev`, `0.5` in `src_ctrl` | ✓ | Frontal area index. A cell list gives one isotropic value per cell. Use `teb_fai(:)` for eight directions. |
 
 #### 1.2.7 Green Infrastructure
 
@@ -266,11 +267,29 @@ explicitly set the corresponding fraction to zero if its default is
 positive. Traffic and industrial heat fluxes, azimuths and temperature
 offsets accept signed values. The UTC offset remains an integer in hours.
 
-For list-enabled parameters, supply one literal or exactly `nvec` literals.
-Repetition syntax (`3*10.`), missing elements (`,,`), duplicate keys/groups
-and incorrect list lengths are rejected in the model namelist. The indexed
-forms are reserved for the six [material properties](#29-layer-configuration).
+For unindexed list-enabled keys, supply one literal or exactly `nvec` literals.
+Repetition syntax (`3*10.`), missing elements (`,,`), duplicate assignments
+or groups and incorrect list lengths are rejected in the model namelist.
 Comments, line breaks and a trailing comma are allowed.
+
+**Cell lists and profiles.** In `&tebparams`, [`teb_fai`](#24-cbs-and-canopy-wind)
+and the six [material properties](#29-layer-configuration) share these rules.
+
+- `key = value` sets every element of every cell's profile. In `src_dev`,
+  `key = v1, v2, ...` supplies one value per cell, repeated over that
+  cell's profile. The list always follows input-cell order, even when
+  `nvec` equals the profile length.
+- `key(:)` sets a common profile in both trees. Supply one value or a
+  complete list in direction order for FAI or layer order for materials.
+- In `src_dev`, `key(:, i)` replaces the complete profile for input cell
+  `i` (1 to `nvec`) with one value or a full profile. Each block uses its
+  own copy of the input-cell numbering.
+
+Use at most one base assignment per key (either `key` or `key(:)`) and
+one override per cell. Overrides take precedence regardless of line order.
+All supplied values must be finite and strictly positive, including values
+later replaced by overrides. Without a base, cells without an override
+keep their defaults. Partial profiles and flattened lists are rejected.
 
 In `&tebforcing`, explicitly supply all five UTC start fields in both trees
 (`teb_year`, `teb_month`, `teb_day`, `teb_hour`, `teb_min`). Write integer
@@ -459,15 +478,45 @@ use the `teb_tau_hw_*` names. See the [CBS scheme description](schemes/TEB_MSU_C
 profile. The expanded `teb_ctype_wind` selector in `src_dev` appears in
 `parameters.csv`. The Wang profile evaluates `U_CANYON` at half building height and `U_CAN_PED` /
 `U_CAN_10M` at 1.1 m / 10 m above the road. These height-specific outputs are
-undefined above roof level. A supplied `teb_fai` is one set of eight
-nonnegative directional indices shared by the entire block, including
-when `nvec=8`. This check also applies with `teb_ctype_wind='DEF'`.
-When omitted in `src_dev`, each cell uses `XWALL_O_HOR / pi` in all eight
-directions. The wall area index `XWALL_O_HOR` is
-`2 * urb_h2w * (1 - urb_fr_bld)` per horizontal area of the urban tile. This
-default assumes uniform canyon orientations. The same FAI contributes to
-the static town roughness when a Macdonald scheme is selected. In
-`src_ctrl`, omission gives `0.5` in every direction.
+undefined above roof level.
+
+**Frontal area index (FAI).** A scalar `teb_fai` applies to all eight
+directions. In `src_dev`, a list of `nvec` values assigns an isotropic FAI
+to each cell. For a directional profile, use `teb_fai(:)` or, in `src_dev`,
+`teb_fai(:, i)`. See the [profile rules](#21-input-rules). Both drivers
+require positive FAI for every wind scheme, including `DEF`. The Wang
+calculation divides by the FAI of the selected direction.
+
+**Migrating an eight-value list.** Add `(:)` to the key to preserve the
+directional meaning in older input files. With `nvec=8`, the driver accepts
+a bare eight-value list as eight cell values and prints a warning. With
+any other `nvec`, it rejects the list and suggests `teb_fai(:)`. Eight
+identical values can always be replaced by one scalar.
+
+`WANG` uses the wind direction modulo 180°. The eight sectors are centred
+at 0°, 22.5°, 45°, 67.5°, 90°, 112.5°, 135° and 157.5°, respectively.
+In `src_dev`, the Macdonald town roughness schemes use the mean over the
+eight directions for the current cell.
+
+```fortran
+&tebopts
+  nvec = 3,
+  teb_ctype_wind = 'WANG',
+/
+&tebparams
+  teb_fai = 0.2, 0.3, 0.4,
+  teb_fai(:, 3) = 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8,
+/
+```
+
+Cells 1 and 2 use `0.2` and `0.3` in every direction. Cell 3 uses the
+specified eight directions in place of `0.4`.
+
+With no input for a cell, the default in `src_ctrl` is `0.5`. In `src_dev`
+it is `XWALL_O_HOR / pi`, where the wall area index per unit horizontal
+area of the urban tile is `XWALL_O_HOR = 2 * urb_h2w * (1 - urb_fr_bld)`.
+This assumes uniform canyon orientations. The resolved indices appear
+as `teb_fai_1` through `teb_fai_8` in `parameters.csv` in `src_dev`.
 
 ### 2.5 Garden and Greenroof Schemes
 
@@ -600,27 +649,38 @@ other layer count, supply the corresponding complete vector. In `src_ctrl`,
 the roof, wall and road each keep their five reference layer depths. The
 floor and internal mass retain their five layers in both trees.
 
-The six `urb_hcap_*` and `urb_hcon_*` keys require finite, strictly positive
-values for scalars, cell lists and every layer. In both trees, use `(:)` in
-`&tebparams` to specify a common material profile. Use one finite positive
-value for every layer, or one value per layer in depth order. Heat capacity
-is volumetric and is given in J/(m³ K). Thermal conductivity is given in
-W/(m K).
+The six `urb_hcap_*` and `urb_hcon_*` keys follow the
+[profile rules](#21-input-rules). In **both trees**, a scalar or the
+default in the table applies to **every layer**. A `src_dev` cell list
+sets a uniform value through the layers of each cell. Use `(:)` for a
+common layer profile and `(:, i)` for a `src_dev` cell override. Enter
+layers in the same order as the depths. Heat capacity is volumetric
+(J/(m³ K)) and conductivity is in W/(m K).
 
-In `src_dev`, `(:, i)` replaces the complete profile of original input cell
-`i` (from `1` to `nvec`) for that property. Apply the same scalar-or-layer
-rule. Define at most one base assignment per property, either the
-unsubscripted form or `(:)`, and at most one override per cell. Cell profiles
-take precedence regardless of line order. In block tests that replicate a
-namelist across multiple blocks, the cell number is local to each copy.
+**Migrating earlier `src_ctrl` cases.** Scalar inputs and omitted keys
+previously left layers 4–5 of the roof and wall and layers 3–5 of the
+road fixed. To reproduce those cases, supply all five values for each
+property using `(:)`. Keep the earlier scalar in the outer layers and
+copy the remaining values from the earlier `materials.csv`. The
+[upstream comparison](../python_tests/upstream_cons_test/README.md)
+imports the complete CAPITOUL profiles from TEB 4.0.0.
 
-Unsubscripted keys keep their original interpretation. In `src_dev`, one
-number or an `nvec`-element list defines a material that is uniform through
-the layers of each cell. In `src_ctrl`, the scalar sets layers 1–3 of the
-roof or wall and layers 1–2 of the road. The inner reference layers keep their
-fixed properties. Omitted base assignments retain the existing profiles of
-the respective tree. Use `(:)` for a homogeneous section in either tree and
-keep the same material configuration when restarting a calculation.
+To reproduce the earlier `src_ctrl` CAPITOUL case, replace the six scalar
+assignments in `&tebparams` with the following profiles. The heat capacities
+of layer 4 differ slightly between the roof and wall.
+
+```fortran
+  urb_hcap_rf(:) = 1580000., 1580000., 1580000., 1127845.62, 52030.,
+  urb_hcon_rf(:) = 1.15, 1.15, 1.15, 0.095454545, 0.03,
+  urb_hcap_rd(:) = 1740000., 1740000., 1989600., 1640000., 1400000.,
+  urb_hcon_rd(:) = 0.82, 0.82, 1.976584, 0.5915493, 0.4,
+  urb_hcap_wl(:) = 1580000., 1580000., 1580000., 1127845.6, 52030.,
+  urb_hcon_wl(:) = 1.15, 1.15, 1.15, 0.095454545, 0.03,
+```
+
+**Block example for `src_dev`.** Here each cell has its own roof heat
+capacity, uniform across three layers. Cell 2 overrides the shared
+conductivity profile. Keep the same material configuration on restart.
 
 ```fortran
 &tebopts
@@ -633,7 +693,7 @@ keep the same material configuration when restarting a calculation.
   urb_d_rf = 0.01, 0.18, 0.01,
   urb_d_wl = 0.01, 0.09, 0.09, 0.01,
   urb_d_rd = 0.01, 0.04, 0.10, 0.20, 0.30, 0.60,
-  urb_hcap_rf(:) = 1580000.,
+  urb_hcap_rf = 1580000., 1500000., 1400000., 1450000.,
   urb_hcon_rf(:) = 1.15, 0.10, 0.03,
   urb_hcon_rf(:, 2) = 1.15, 0.20, 0.03,
 /

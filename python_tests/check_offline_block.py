@@ -4,7 +4,7 @@
 All generated files belong to --out-root (outside the checkout). Uses the Python
 standard library and GNU Fortran/Make. --exe skips the regular build; memory
 instrumentation still requires its matching objects and compiler. Includes the
-full nvec=1,2,7,16,31 matrix, sensitivity, per-cell layer profiles, masks,
+full nvec=1,2,7,16,31 matrix, sensitivity, per-cell FAI and layer profiles, masks,
 restart and file forcing.
 No reference outputs or model sources are modified.
 """
@@ -222,9 +222,7 @@ BASE_PARAMETERS = {'dt': '3.00000000000000000E+002',
  'ahf_traffic': '2.00000000000000000E+001',
  'ahf_industry': '5.00000000000000000E+000',
  'teb_ctype_wind': "'DEF'",
- 'teb_fai': '5.00000000000000000E-001,  5.00000000000000000E-001,  5.00000000000000000E-001,  '
-            '5.00000000000000000E-001,  5.00000000000000000E-001,  5.00000000000000000E-001,  '
-            '5.00000000000000000E-001,  5.00000000000000000E-001',
+ 'teb_fai': '0.5',
  'teb_lgarden': 'F',
  'teb_ctype_garden': "'PROXY_NEW'",
  'teb_lgreenroof': 'F',
@@ -579,17 +577,25 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             values = dict(BASE_PARAMETERS, **PROFILE_OVERRIDES[profile])
             repeated = {name: ', '.join([values[name]] * 7)
                         for name in ('urb_h_bld', 'urb_h2w', 'urb_hcap_rd',
-                                     'ahf_traffic', 'teb_tcool_target', 'teb_qi_bld_init')}
+                                     'ahf_traffic', 'teb_tcool_target', 'teb_qi_bld_init',
+                                     'teb_fai')}
             explicit = self.run(nvec=7, profile=profile, parameters=repeated)
             self.comparisons += compare_reference(explicit, dict.fromkeys(range(1, 8), scalar))
             self.record('namelist_scalar_equals_repeated_list', profile=profile, nvec=7)
         fai = '0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8'
-        eight = self.run(nvec=8, nsteps=2, profile='WANG', parameters={'teb_fai': fai})
-        for record in eight.before:
-            for direction, value in enumerate(map(float, fai.split(',')), 1):
-                if record.data[eight.field(f'teb_fai[{direction}]')] != value:
+        values = tuple(map(float, fai.split(',')))
+        for by_cell in (True, False):
+            params = {'teb_fai': fai} if by_cell else {'teb_fai': None, 'teb_fai(:)': fai}
+            eight = self.run(nvec=8, nsteps=2, profile='WANG', parameters=params)
+            log = (eight.directory / 'run.log').read_text(encoding='utf-8')
+            if ('Use teb_fai(:) for eight directions' in log) != by_cell:
+                raise AssertionError('Expected the FAI migration warning only for a bare list of eight')
+            fields = [eight.field(f'teb_fai[{i}]') for i in range(1, 9)]
+            for record in eight.before:
+                expected = (values[record.meta[2] - 1],) * 8 if by_cell else values
+                if tuple(record.data[i] for i in fields) != expected:
                     raise AssertionError('nvec=8 was confused with the eight FAI directions')
-        self.record('common_fai_when_nvec_equals_eight')
+        self.record('fai_cells_and_directions_when_nvec_equals_eight')
         long_list = ', '.join(['1.3815800000000000'] * 257)
         long_case = self.run(nvec=257, nsteps=1, profile='DEF', parameters={'urb_h2w': long_list})
         if any(r.data[long_case.field('urb_h2w')] != 1.38158 for r in long_case.before):
@@ -615,8 +621,9 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         }
         common = dict(teb_ctype_bem="'BEM'", teb_ctype_wind="'WANG'",
                       teb_ti_bld_init=None, teb_qi_bld_init=None,
-                      teb_fai='0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8')
+                      teb_fai=None)
         common.update(teb_ctype_z0_o_z0h_gdn="'EXTERNAL'", teb_ctype_z0_o_z0h_grf="'EXTERNAL'")
+        common['teb_fai(:)'] = fai
         parameters = dict(common, **{name: ', '.join(map(repr, values))
                                     for name, values in series.items()})
         cfg = dict(nvec=7, nblocks=2, nsteps=0, profile='COMBINED_EXT',
@@ -645,7 +652,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                         raise AssertionError(f'Common forcing differs across cells: {name}')
         for record in block.before:
             for direction in range(1, 9):
-                expected = float(common['teb_fai'].split(',')[direction-1])
+                expected = float(common['teb_fai(:)'].split(',')[direction-1])
                 if record.data[block.field(f'teb_fai[{direction}]')] != expected:
                     raise AssertionError('FAI profile was not broadcast across the block')
         flow = block.field('teb_m_sys_rat')
@@ -993,6 +1000,56 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         self.record('common_and_cell_material_profiles', layers=list(sizes.values()), nvec=5,
                     separate_processes=True, permutation=True, masks=True, restart=True)
 
+    def fai_profiles(self):
+        # Distinguish a scalar, eight directions and the geometric default.
+        directions = (.12, .21, .34, .43, .54, .65, .76, .87)
+        heights = (.5, .75, 1., 1.25)
+        cfg = dict(nvec=4, nblocks=2, nsteps=8, profile='WANG')
+        options = dict(teb_ctype_z0_town="'MACDONALD1998'")
+        overrides = {'teb_fai(:, 2)': ','.join(map(str, directions)), 'teb_fai(:,4)': '.28'}
+        common = dict(options, urb_h2w=','.join(map(str, heights)), **overrides)
+        cell_values = (.17, .23, .31, .48)
+        for base in ('teb_fai', 'teb_fai(:)', None):
+            # The cell list precedes the overrides. The common profile follows them.
+            params = dict(common, teb_fai=None)
+            if base == 'teb_fai':
+                params[base] = ','.join(map(str, cell_values))
+            elif base:
+                params[base] = '.37'
+            expected = {}
+            refs = {}
+            for cell, hw in enumerate(heights, 1):
+                default = .37 if base else 2. * hw * (1. - .4) / math.pi
+                if base == 'teb_fai':
+                    default = cell_values[cell - 1]
+                values = {2: directions, 4: (.28,) * 8}.get(cell, (default,) * 8)
+                expected[cell] = values
+                point = dict(options, urb_h2w=str(hw), teb_fai=None)
+                point['teb_fai(:)'] = ','.join(map(str, values))
+                refs[cell] = self.run(**dict(cfg, nvec=1, source_nvec=4, sample_column=cell,
+                                             parameters=point))
+
+            def check(run):
+                self.comparisons += compare_reference(run, refs)
+                fields = [run.field(f'teb_fai[{i}]') for i in range(1, 9)]
+                for record in run.before:
+                    if tuple(record.data[i] for i in fields) != expected[record.meta[2]]:
+                        raise AssertionError(f'FAI differs at step, block, cell {record.meta[:3]}')
+                with (run.directory / 'parameters.csv').open(encoding='utf-8', newline='') as stream:
+                    actual = {(int(r['block']), int(r['cell']), r['parameter']): float(r['value'])
+                              for r in csv.DictReader(stream, delimiter=';') if r['parameter'].startswith('teb_fai_')}
+                if actual != {(b, c, f'teb_fai_{i}'): value for b in (1, 2)
+                              for c, values in expected.items() for i, value in enumerate(values, 1)}:
+                    raise AssertionError(f'Incorrect FAI metadata: {run.directory}')
+
+            run_cfg = dict(cfg, parameters=params, permute_step=2)
+            check(self.run(**run_cfg))
+            if base != 'teb_fai(:)':
+                checkpoint = self.work / 'checks' / f'fai_{base}_checkpoint.bin'
+                check(self.run(**run_cfg, stop_after=5, checkpoint_file=str(checkpoint)))
+                check(self.run(**run_cfg, restart_file=str(checkpoint)))
+        self.record('common_and_cell_fai_profiles', nvec=4, nblocks=2, permutation=True, restart=True)
+
     def strict_namelists(self):
         root = self.work / 'runs' / 'invalid_namelists'
         forcing = self.work / 'runs' / 'file_inputs' / 'forcing.nml'
@@ -1036,8 +1093,24 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'logical_array': ("&tebopts nvec=3,teb_lgarden=T,F,T / &tebparams /", 'teb_lgarden'),
             'selector_array': ("&tebopts nvec=3,teb_ctype_bem='DEF','BEM','DEF' / &tebparams /", 'teb_ctype_bem'),
             'scalar_array': ("&tebopts nvec=3,dt=300.,300.,300. / &tebparams /", 'dt'),
-            'fai_short': ("&tebopts nvec=3 / &tebparams teb_fai=.1,.2,.3 /", 'teb_fai'),
-            'fai_cells': ("&tebopts nvec=3 / &tebparams teb_fai="+','.join(['.5']*24)+" /", 'teb_fai'),
+            'fai_short': ("&tebopts nvec=3 / &tebparams teb_fai=.1,.2 /", 'expected 1 or 3'),
+            'fai_legacy': ("&tebopts nvec=3 / &tebparams teb_fai=.1,.2,.3,.4,.5,.6,.7,.8 /",
+                           'Use teb_fai(:) for eight directions'),
+            'fai_zero_in_list': ("&tebopts nvec=3 / &tebparams teb_fai=.1,0.,.3 teb_fai(:,2)=.2 /", 'cell=2'),
+            'fai_duplicate_base': ("&tebparams teb_fai=.2 teb_fai(:)=.3 /", 'cannot combine'),
+            'fai_duplicate_common': ("&tebparams teb_fai(:)=.2 teb_fai(:)=.3 /", 'duplicate parameter'),
+            'fai_duplicate_cell': ("&tebparams teb_fai(:,1)=.1 teb_fai(:,01)=.2 /", 'duplicate parameter'),
+            'fai_invalid_index': ("&tebparams teb_fai(:,0)=.5 /", 'positive FAI cell index'),
+            'fai_out_of_range': ("&tebopts nvec=2 / &tebparams teb_fai(:,3)=.1 /", 'FAI cell index out of range'),
+            'fai_partial': ("&tebparams teb_fai(1)=.1 /", 'expected FAI selector'),
+            'fai_bad_count': ("&tebparams teb_fai(:,1)=.1,.2 /", 'expected 1 or 8'),
+            'fai_bad_cell': ("&tebopts nvec=2 / &tebparams teb_fai(:,2)=.1,.2,Inf,.4,.5,.6,.7,.8 /",
+                             'direction=3, cell=2'),
+            'fai_bad_base': ("&tebparams teb_fai(:,1)=.4 teb_fai(:)=-.2 /", 'finite positive FAI'),
+            'fai_zero_common': ("&tebparams teb_fai(:)=.1,.2,.3,.4,.5,.6,.7,0. /", 'direction=8'),
+            'fai_zero_cell': ("&tebopts nvec=2 / &tebparams teb_fai=.3 teb_fai(:,2)=0. /",
+                              'direction=1, cell=2'),
+            'fai_flattened': ("&tebopts nvec=3 / &tebparams teb_fai="+','.join(['.5']*24)+" /", 'teb_fai'),
             'wrong_group': ("&tebopts nvec=3 / &tebparams teb_lgarden=T /", 'teb_lgarden'),
             'removed_tebparam': ("&tebparam dt=300. /",
                                  '&tebparam is no longer supported. Use &tebopts and &tebparams.'),
@@ -1221,6 +1294,7 @@ def main():
     try:
         suite.layers()
         suite.material_profiles()
+        suite.fai_profiles()
         suite.surface_roughness()
         suite.thermal_roughness()
         suite.uniform()

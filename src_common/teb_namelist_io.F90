@@ -6,6 +6,7 @@
 !!        Share the offline namelist scanner and forcing validation between
 !!        the development and reference drivers. Check numerical inputs after
 !!        expansion with the same bounds and diagnostics in both drivers.
+!!        Distinguish cell lists from directional and material profiles.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_IO
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
@@ -13,9 +14,9 @@ USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT64
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: NML_ASSIGNMENT, read_text, scan_group, assignment_text, require_count, supplied, line_of, fail
-PUBLIC :: check_items, read_positive_profile
+PUBLIC :: check_items, read_profile_values
 PUBLIC :: check_values, check_integer_range, check_geometry, check_town_lengths, check_surface
-PUBLIC :: check_roughness, check_fai, check_timestep, fail_read
+PUBLIC :: check_roughness, check_timestep, fail_read
 PUBLIC :: check_vegetation, check_building, check_irrigation, check_initial_state, check_humidity
 PUBLIC :: FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, days_in_month
 
@@ -24,7 +25,7 @@ TYPE NML_ASSIGNMENT
   CHARACTER(LEN=:), ALLOCATABLE :: value, subscript
   INTEGER :: line=0, count=0
   ! -1 is an ordinary assignment, 0 a common profile, >0 an input cell.
-  INTEGER :: material_cell=-1
+  INTEGER :: profile_cell=-1
 END TYPE NML_ASSIGNMENT
 
 TYPE FORCING_NAMELIST
@@ -59,8 +60,8 @@ CHARACTER(LEN=32),PARAMETER :: parameters(*)=[CHARACTER(LEN=32) :: &
 CHARACTER(LEN=32),PARAMETER :: forcing_items(*)=[CHARACTER(LEN=32) :: &
   'forcing_path', 'lon_teb', 'lat_teb', 'hlev_teb', 'teb_year', 'teb_month', 'teb_day', 'teb_hour', &
   'teb_min', 'nsteps', 'forc_step']
-CHARACTER(LEN=32),PARAMETER :: material_keys(*)=[CHARACTER(LEN=32) :: &
-  'urb_hcap_rf', 'urb_hcon_rf', 'urb_hcap_rd', 'urb_hcon_rd', 'urb_hcap_wl', 'urb_hcon_wl']
+CHARACTER(LEN=32),PARAMETER :: profile_keys(*)=[CHARACTER(LEN=32) :: &
+  'urb_hcap_rf', 'urb_hcon_rf', 'urb_hcap_rd', 'urb_hcon_rd', 'urb_hcap_wl', 'urb_hcon_wl', 'teb_fai']
 CHARACTER(LEN=32),PARAMETER :: dev_only(*)=[CHARACTER(LEN=32) :: &
   'teb_cbs_hw_thresh', 'teb_cbs_hw_width', 'teb_ctype_z0_town_dyncorr', 'teb_ctype_zd_town_dyncorr', &
   'teb_nroad_layer', 'teb_nroof_layer', 'teb_nwall_layer', 'proxy_phu_gdn', 'proxy_phu_grf', 'urb_d_rd', &
@@ -251,7 +252,7 @@ DO
     END SELECT
     CALL skip_space(text,p,line)
     IF(p>LEN(text)) CALL fail(path,entry%name,line,'missing equals sign')
-    entry%material_cell=-1
+    entry%profile_cell=-1
     entry%subscript=''
     IF(text(p:p)=='(') THEN
       IF(native_values) THEN
@@ -262,19 +263,17 @@ DO
         p=p+q
         entry%subscript=text(start:p-1)
         CALL skip_space(text,p,line)
-      ELSE IF(group=='tebparams' .AND. ANY(entry%name==material_keys)) THEN
-        CALL read_material_selector(text,p,line,path,entry)
-        IF(reference .AND. entry%material_cell>0) &
-          CALL fail(path,entry%name,entry%line,'src_ctrl accepts only the material selector (:)')
+      ELSE IF(group=='tebparams' .AND. ANY(entry%name==profile_keys)) THEN
+        CALL read_profile_selector(text,p,line,path,entry,reference)
       END IF
     END IF
     IF(p>LEN(text)) CALL fail(path,entry%name,line,'missing equals sign')
     IF(text(p:p)/='=') CALL fail(path,entry%name,line,'expected =; indexed assignments are unsupported')
     DO j=1,SIZE(a)
       IF(a(j)%name/=entry%name) CYCLE
-      IF(a(j)%material_cell==entry%material_cell) CALL fail(path,entry%name,line,'duplicate parameter')
-      IF(a(j)%material_cell<=0 .AND. entry%material_cell<=0) &
-        CALL fail(path,entry%name,line,'cannot combine an ordinary assignment with a common material profile')
+      IF(a(j)%profile_cell==entry%profile_cell) CALL fail(path,entry%name,line,'duplicate parameter')
+      IF(a(j)%profile_cell<=0 .AND. entry%profile_cell<=0) &
+        CALL fail(path,entry%name,line,'cannot combine an ordinary assignment with a common (:) profile')
     END DO
     p=p+1
     IF(native_values) THEN
@@ -316,19 +315,24 @@ DO
 END DO
 END SUBROUTINE
 
-SUBROUTINE read_material_selector(text,p,line,path,entry)
+SUBROUTINE read_profile_selector(text,p,line,path,entry,reference)
 CHARACTER(LEN=*),INTENT(IN)::text,path
 INTEGER,INTENT(INOUT)::p,line
 TYPE(NML_ASSIGNMENT),INTENT(INOUT)::entry
+LOGICAL,INTENT(IN)::reference
 INTEGER::start,rc
+CHARACTER(LEN=:),ALLOCATABLE::kind,expected
+kind='material'
+IF(entry%name=='teb_fai') kind='FAI'
+expected='expected '//kind//' selector (:) or (:, i)'
 p=p+1
 CALL skip_space(text,p,line)
-IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'expected material selector (:) or (:, i)')
-IF(text(p:p)/=':') CALL fail(path,entry%name,entry%line,'expected material selector (:) or (:, i)')
+IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,expected)
+IF(text(p:p)/=':') CALL fail(path,entry%name,entry%line,expected)
 p=p+1
 CALL skip_space(text,p,line)
-IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'expected material selector (:) or (:, i)')
-entry%material_cell=0
+IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,expected)
+entry%profile_cell=0
 IF(text(p:p)==',') THEN
   p=p+1
   CALL skip_space(text,p,line)
@@ -337,17 +341,19 @@ IF(text(p:p)==',') THEN
     IF(INDEX('0123456789',text(p:p))==0) EXIT
     p=p+1
   END DO
-  IF(p==start) CALL fail(path,entry%name,entry%line,'expected a positive material cell index')
-  READ(text(start:p-1),*,IOSTAT=rc) entry%material_cell
-  IF(rc/=0) CALL fail(path,entry%name,entry%line,'invalid material cell index')
-  IF(entry%material_cell<1) CALL fail(path,entry%name,entry%line,'expected a positive material cell index')
+  IF(p==start) CALL fail(path,entry%name,entry%line,'expected a positive '//kind//' cell index')
+  READ(text(start:p-1),*,IOSTAT=rc) entry%profile_cell
+  IF(rc/=0) CALL fail(path,entry%name,entry%line,'invalid '//kind//' cell index')
+  IF(entry%profile_cell<1) CALL fail(path,entry%name,entry%line,'expected a positive '//kind//' cell index')
   CALL skip_space(text,p,line)
 END IF
-IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'unclosed material selector')
-IF(text(p:p)/=')') CALL fail(path,entry%name,entry%line,'expected material selector (:) or (:, i)')
+IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'unclosed '//kind//' selector')
+IF(text(p:p)/=')') CALL fail(path,entry%name,entry%line,expected)
+IF(reference .AND. entry%profile_cell>0) &
+  CALL fail(path,entry%name,entry%line,'src_ctrl accepts only the '//kind//' selector (:)')
 p=p+1
 CALL skip_space(text,p,line)
-END SUBROUTINE read_material_selector
+END SUBROUTINE read_profile_selector
 
 INTEGER FUNCTION namelist_end_length(text,p,native_values) RESULT(length)
 CHARACTER(LEN=*),INTENT(IN)::text
@@ -414,9 +420,9 @@ INTEGER::j
 line=0
 DO j=1,SIZE(a)
   IF(a(j)%name/=name) CYCLE
-  ! An unindexed material list may follow a cell-specific override.
+  ! An unindexed list may follow a cell-specific override.
   line=a(j)%line
-  IF(a(j)%material_cell<=0) RETURN
+  IF(a(j)%profile_cell<=0) RETURN
 END DO
 END FUNCTION line_of
 
@@ -585,7 +591,7 @@ DO i=1,SIZE(values)
   IF(PRESENT(axis)) location=axis
   IF(location/='') location=', '//location//'='//int_text(i)
   IF(SIZE(a)==1) THEN
-    IF(a(1)%material_cell>0) location=location//', cell='//int_text(a(1)%material_cell)
+    IF(a(1)%profile_cell>0) location=location//', cell='//int_text(a(1)%profile_cell)
   END IF
   CALL fail(path,key,line_of(a,key),detail//' (value='//real_text(values(i))//location//')')
 END DO
@@ -608,25 +614,27 @@ CALL check_values(path,a,'urb_z0_rf',[roof],rule,0.,open_lo=.TRUE.,axis='')
 CALL check_values(path,a,'urb_z0_snow',[snow],rule,0.,open_lo=.TRUE.,axis='')
 END SUBROUTINE check_roughness
 
-SUBROUTINE check_fai(path,a,fai)
-CHARACTER(LEN=*),INTENT(IN)::path
-TYPE(NML_ASSIGNMENT),INTENT(IN)::a(:)
-REAL,INTENT(IN)::fai(:)
-CALL check_values(path,a,'teb_fai',fai,'expected finite nonnegative indices',0.,axis='direction')
-END SUBROUTINE check_fai
-
-SUBROUTINE read_positive_profile(a,path,profile)
+SUBROUTINE read_profile_values(a,path,profile)
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a
 CHARACTER(LEN=*),INTENT(IN)::path
 REAL,INTENT(OUT)::profile(:)
 INTEGER::rc
+CHARACTER(LEN=:),ALLOCATABLE::rule,axis
 CALL require_count(a,1,SIZE(profile),path)
 READ(a%value,*,IOSTAT=rc) profile(1:a%count)
-IF(rc/=0) CALL fail(path,a%name,a%line,'expected numeric material values, got '//a%value)
+IF(rc/=0) CALL fail_read(path,a,'expected numeric profile values')
 IF(a%count==1) profile=profile(1)
-CALL check_values(path,[a],a%name,profile,'expected finite positive material values',0.,open_lo=.TRUE.,axis='layer')
-IF(VERIFY(a%value,'0123456789.eEdD+-, ')/=0) CALL fail(path,a%name,a%line,'expected finite positive material values')
-END SUBROUTINE read_positive_profile
+IF(a%name=='teb_fai') THEN
+  ! WANG divides by the directional FAI. Use the same bounds for all schemes.
+  rule='expected finite positive FAI'
+  axis='direction'
+ELSE
+  rule='expected finite positive material values'
+  axis='layer'
+END IF
+CALL check_values(path,[a],a%name,profile,rule,0.,open_lo=.TRUE.,axis=axis)
+IF(VERIFY(a%value,'0123456789.eEdD+-, ')/=0) CALL fail(path,a%name,a%line,rule)
+END SUBROUTINE read_profile_values
 
 SUBROUTINE resolve_emissivity(path,a,surface,emis,alb,default_alb)
 CHARACTER(LEN=*),INTENT(IN)::path,surface
@@ -829,6 +837,13 @@ TYPE(NML_ASSIGNMENT),INTENT(IN)::a
 INTEGER,INTENT(IN)::one,n
 CHARACTER(LEN=*),INTENT(IN)::path
 CHARACTER(LEN=160)::message
+! Older files used a bare list of eight values for the wind directions.
+IF(a%name=='teb_fai' .AND. a%profile_cell<0 .AND. a%count==8) THEN
+  IF(n/=8) CALL fail(path,a%name,a%line,'received 8 values for nvec='//int_text(n)// &
+    '. Use teb_fai(:) for eight directions.')
+  WRITE(*,'(A,I0,A)') 'WARNING namelist '//TRIM(path)//':',a%line, &
+    ': &tebparams teb_fai: eight values apply to cells. Use teb_fai(:) for eight directions.'
+END IF
 IF(a%count==one .OR. a%count==n) RETURN
 WRITE(message,'(A,I0,A,I0,A,I0)') 'received ',a%count,' values; expected ',one,' or ',n
 CALL fail(path,a%name,a%line,TRIM(message))

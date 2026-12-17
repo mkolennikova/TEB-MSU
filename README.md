@@ -160,13 +160,18 @@ W:/Work_TEB/TEB-Ru/my-build/bin/TEB_offline_dev.exe -param_nml parameters.nml -f
 The parameter file contains `&tebopts` (runtime `nvec`, timestep `dt`, common scheme settings
 and output switches) and `&tebparams` (physical parameters and initial values).
 In `src_dev`, the CBS switch, H/W threshold and transition width belong in `&tebopts`.
-For a cell-dependent parameter, supply one literal for the whole block or
-exactly `nvec` literals. Repetition notation, null elements, partial indexed
-assignments and duplicate keys are rejected. Omitted parameters retain their
-defaults. A supplied `teb_fai` profile has eight directional values shared by
-every cell and block. When omitted, `src_dev` derives an isotropic FAI for each
-cell from its wall area index. The forcing file retains the common
-`&tebforcing` series.
+For an ordinary cell-dependent parameter, supply one literal for the whole block
+or exactly `nvec` literals. Repetition notation, null elements, partial indexed
+assignments and duplicate assignments are rejected. Omitted parameters retain
+their defaults. The forcing file retains the common `&tebforcing` series.
+
+For `teb_fai`, `urb_hcap_*` and `urb_hcon_*`, a bare list in `src_dev`
+always follows cell order. Use `(:)` for a common profile of directions or
+layers in either tree and `(:, i)` to override input cell `i` in `src_dev`.
+When migrating older files, write directional lists as `teb_fai(:)`, even
+with `nvec=8`. In `src_ctrl`, material scalars and defaults now apply to
+all five layers. See the [profile rules](docs/TEB_MSU_variables_description.md#21-input-rules)
+and [material migration instructions](docs/TEB_MSU_variables_description.md#29-layer-configuration).
 
 ```fortran
 &tebopts
@@ -180,7 +185,8 @@ cell from its wall area index. The forcing file retains the common
  urb_h_bld=12.,20.,28.,
  urb_h2w=1.5,
  ahf_traffic=0.,20.,40.,
- teb_fai=.5,.5,.5,.5,.5,.5,.5,.5,
+ teb_fai=.2,.3,.4,
+ teb_fai(:,2)=.1,.2,.3,.4,.5,.6,.7,.8,
 /
 ```
 
@@ -212,6 +218,7 @@ python -B python_tests/check_offline_block.py --out-root W:/Work_TEB/TEB-Ru/bloc
 ```
 
 The suite checks `nvec=1,2,7,16,31`, explicit parameter lists, common forcing,
+cell lists and directional FAI profiles with `nvec=8`,
 independent reference processes, masks, permutations, all three CSV streams and
 restart inside a runoff interval. Instrumented external API copies check both
 inter-step memory loads and their deliberate removal. `--quick` reduces the

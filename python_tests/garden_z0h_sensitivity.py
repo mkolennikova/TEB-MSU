@@ -156,7 +156,7 @@ def build_namelist(base_nml: Path, lcz_tag: str, cbs_tag: str, ratio: float,
     p['urb_h_bld'] = float(lcz['h_bld'])
     p['urb_fr_bld'] = float(lcz['fr_bld'])
     p['urb_h2w'] = float(lcz['h2w'])
-    p['teb_fai'] = [float(lcz['fai'])] * 8
+    p['teb_fai'] = float(lcz['fai'])
     opts['teb_lgarden'] = True
     p['fr_garden'] = float(fr_garden)
     opts['teb_ctype_garden'] = 'PROXY_NEW'

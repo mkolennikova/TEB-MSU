@@ -130,7 +130,7 @@ def build_namelist(base_nml: Path, lcz_tag: str, mode_tag: str, path: Path,
     p['urb_h_bld'] = float(lcz['h_bld'])
     p['urb_fr_bld'] = float(lcz['fr_bld'])
     p['urb_h2w'] = float(lcz['h2w'])
-    p['teb_fai'] = [float(lcz['fai'])] * 8
+    p['teb_fai'] = float(lcz['fai'])
     opts['teb_lgarden'] = bool(lgarden)
     p['fr_garden'] = float(fr_garden) if lgarden else 0.0
     opts['teb_ctype_garden'] = gtype

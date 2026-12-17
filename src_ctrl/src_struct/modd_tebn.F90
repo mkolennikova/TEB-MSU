@@ -48,7 +48,7 @@ IMPLICIT NONE
 
 INTEGER, PARAMETER :: TEB_MATERIAL_LAYERS = 5
 
-! A zero first element leaves the corresponding reference profile in effect.
+! A zero first element keeps the scalar property in every layer.
 TYPE TEB_MATERIAL_PROFILES_t
   REAL :: HCAP_RF(TEB_MATERIAL_LAYERS) = 0., HCON_RF(TEB_MATERIAL_LAYERS) = 0.
   REAL :: HCAP_RD(TEB_MATERIAL_LAYERS) = 0., HCON_RD(TEB_MATERIAL_LAYERS) = 0.

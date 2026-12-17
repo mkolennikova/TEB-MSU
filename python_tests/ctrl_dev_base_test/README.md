@@ -10,6 +10,9 @@ exchange algorithms and road, roof and town thermal roughness rules.
 omits the vegetation ratios, retaining the garden default of 4 in both trees.
 The garden ratio bounds tests use `urb_z0_o_z0h_gdn` in `&tebparams` for
 `src_ctrl` and `teb_ctype_z0_o_z0h_gdn` in `&tebopts` for `src_dev`.
+For every comparison case, the
+two `materials.csv` files must match byte for byte before the output
+comparisons are accepted. Their shared SHA-256 is recorded in `report.json`.
 
 ```powershell
 python -B python_tests/ctrl_dev_base_test/compare.py --toolchain-dir C:\msys64\ucrt64\bin
@@ -45,6 +48,15 @@ is used to check the `teb_m_sys_rat` default of `0.0067` kg/(m² s) of building
 footprint and the response to doubling the flow. Cases with cooling off,
 `DEF` and an invalid cell in a list check when the flow must be positive
 and finite.
+
+The bench checks that the six omitted material properties match the
+CAPITOUL scalars and that new scalar values match their `(:)` equivalents
+and full uniform profiles in each tree. With `WANG`, scalar FAI inputs are
+compared with an explicit uniform directional profile. Checks cover the
+control default of `0.5`, the dev-only cell selector, invalid cell values,
+the migration hint for a bare list of eight values and rejection of zero
+FAI with both `DEF` and `WANG`. See the [profile rules](../../docs/TEB_MSU_variables_description.md#21-input-rules).
+
 Rejection cases verify a nonzero exit status and the expected diagnostic,
 including the cell, direction or layer for indexed values. Results are
 recorded under `namelist_inputs` in `report.json`.
@@ -55,8 +67,8 @@ Use the CAPITOUL namelist from the TEB revision pinned by
 the upstream roof, road and wall profiles through the shared `(:)` syntax
 and checks all layer depths, heat capacities and conductivities in each
 tree's `materials.csv` against the upstream input. The output comparison
-uses the same tolerances as the other cases, which retain their original
-material inputs.
+uses the same tolerances as the other cases, which apply the shared
+CAPITOUL scalar values uniformly through the exterior layers.
 
 Ordinary `src_ctrl` reads one column and writes a merged `TEB_output.csv`.
 `nvec>1`, CBS and block dumps are explicitly rejected. Use the compatible
@@ -107,10 +119,10 @@ period either: maximum base-case `TI_BLD` is approximately 295.57 K, below the
 297.16 K shading threshold. Thus the overall bench status is `fail` for activity
 while the output comparison is `pass`.
 
-The new dictionaries set `dt` in `tebopts` and use `teb_ctype_*` keys. The wind
-scheme is the string `'DEF'` or `'WANG'`. The saved flat CAPITOUL template is
-converted by the generator before scenarios are applied; physical values,
-comparison criteria and exclusions are preserved.
+The shared CAPITOUL template supplies `teb_fai=0.5` for all directions.
+The `wang_zd` case changes the wind and displacement schemes while retaining
+this value. To use eight distinct directions in a standalone run, write
+`teb_fai(:)` as described in the [FAI input rules](../../docs/TEB_MSU_variables_description.md#24-cbs-and-canopy-wind).
 
 ## Cases
 

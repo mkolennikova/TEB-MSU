@@ -376,7 +376,7 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         ("greenroof_off", {"teb_frac_gr": ".1"}, "teb_lgreenroof"),
         ("panels_off", {"teb_fr_panel": ".1"}, "teb_lsolar_panel"),
         ("glazing_def", {"teb_ctype_bem": "'DEF'"}, "teb_ctype_bem"),
-        ("direction", {"teb_fai": ".2,.3,.2,-.1,.2,.3,.2,.1"}, ("teb_fai:", "direction=4")),
+        ("fai_zero_def", {"teb_ctype_wind": "'DEF'", "teb_fai": "0."}, "teb_fai: expected finite positive FAI"),
         ("cooling", {"teb_ctype_bem_cool": "'DXCOIL'", "teb_cap_sys_rat": "0."}, "teb_cap_sys_rat:"),
         ("flow_zero", {"teb_m_sys_rat": "0."}, "teb_m_sys_rat: expected > 0 for BEM"),
         ("flow_no_ac", {"teb_lbem_ac": "F", "teb_m_sys_rat": "-.01"}, "teb_m_sys_rat: expected > 0 for BEM"),
@@ -405,6 +405,40 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         keys = {"ctrl": "urb_z0_o_z0h_gdn", "dev_bugs": "teb_ctype_z0_o_z0h_gdn"}
         variants = {label: apply_model_overrides(params, {key: value}) for label, key in keys.items()}
         cases[name] = (variants, forcing, expected)
+    wang = apply_model_overrides(params, {"teb_ctype_wind": "'WANG'"})
+    no_fai = upstream.remove_namelist_items(wang, "tebparams", ["teb_fai"])
+    cases["fai_omitted"] = (no_fai, forcing, None)
+    cases["fai_half"] = (apply_model_overrides(wang, {"teb_fai": "0.5"}), forcing, None)
+    directions = ".1,.2,.3,.4,.5,.6,.7,.8"
+    for name, selector, values, error in (
+        ("scalar", "", ".23", None),
+        ("repeated", "(:)", ",".join([".23"] * 8), None),
+        ("common_scalar", "(:)", ".23", None),
+        ("legacy_directions", "", directions, "Use teb_fai(:) for eight directions"),
+        ("common_directions", "(:)", directions, None),
+        ("cell", "(:,1)", ".23", {"ctrl": "only the FAI selector (:)", "dev_bugs": None}),
+        ("short", "", ".1,.2", "received 2 values"),
+        ("short_profile", "(:)", ".1,.2", "expected 1 or 8"),
+        ("negative_direction", "(:)", ".2,.3,.2,-.1,.2,.3,.2,.1", ("teb_fai:", "direction=4")),
+        ("invalid", "(:)", "NaN", ("teb_fai:", "direction=1")),
+        ("negative", "", "-.1", ("teb_fai:", "cell=1")),
+        ("zero_wang", "", "0.", ("teb_fai: expected finite positive FAI", "cell=1")),
+        ("zero_direction", "(:)", ".1,.2,.3,.4,.5,0.,.7,.8", ("teb_fai:", "direction=6")),
+    ):
+        changed = apply_model_overrides(no_fai, {"teb_fai" + selector: values})
+        cases["fai_" + name] = (changed, forcing, error)
+
+    # The default CAPITOUL scalars and explicit profiles should reach every layer.
+    material_keys = [f"urb_{kind}_{surface}" for kind in ("hcap", "hcon") for surface in ("rf", "rd", "wl")]
+    no_materials = upstream.remove_namelist_items(params, "tebparams", material_keys)
+    cases["materials_omitted"] = (no_materials, forcing, None)
+    scalars = {key: str(1500000 + i * 10000 if "hcap" in key else 1. + i / 10)
+               for i, key in enumerate(material_keys)}
+    cases["materials_scalar"] = (apply_model_overrides(params, scalars), forcing, None)
+    for name, count in (("common", 1), ("profile", 5)):
+        overrides = {key + "(:)": ",".join([value] * count) for key, value in scalars.items()}
+        cases["materials_" + name] = (apply_model_overrides(no_materials, overrides), forcing, None)
+
     # A warm indoor start exercises the coil even in the winter CAPITOUL fixture.
     cooling = apply_model_overrides(params, {
         "teb_ctype_bem_cool": "'DXCOIL'", "teb_ctype_natvent": "'NONE'",
@@ -428,6 +462,7 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     for name, changes, messages in (
         ("cell_length", {"teb_ctype_z0_town": "'5m'", "urb_h_bld": "20.,5.,20."},
          ("teb_ctype_z0_town:", "cell=2")),
+        ("cell_fai", {"teb_fai": ".1,NaN,.3"}, ("teb_fai:", "cell=2")),
         ("cell_property", {"urb_hcap_rd": "1.e6,1.e6,0."}, ("urb_hcap_rd:", "cell=3")),
         ("cell_flow", {"teb_m_sys_rat": ".00335,0.,.0134"}, ("teb_m_sys_rat:", "cell=2")),
         ("cell_disabled", {"teb_rd_irrig_sum": "0.,Inf,1."}, ("teb_rd_irrig_sum:", "cell=2")),
@@ -468,6 +503,19 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     for label in binaries:
         filename = "TEB_output_b1_c1.csv" if label == "dev_bugs" else "TEB_output.csv"
         inputs = out / "runs" / "namelist_inputs"
+        equivalent = [("scalar", "repeated"), ("common_scalar", "repeated")]
+        equivalent.append(("omitted", "half") if label == "ctrl" else ("cell", "repeated"))
+        for left, right in equivalent:
+            actual = (inputs / ("fai_" + left) / label / filename).read_bytes()
+            expected = (inputs / ("fai_" + right) / label / filename).read_bytes()
+            if len(actual.splitlines()) != 2 or actual != expected:
+                raise RuntimeError(f"FAI inputs {left} and {right} differ in {label}")
+        for reference_name, names in (("leap_day_without_final_newline", ("materials_omitted",)),
+                                      ("materials_scalar", ("materials_common", "materials_profile"))):
+            reference = (inputs / reference_name / label / "materials.csv").read_bytes()
+            for name in names:
+                if not reference or reference != (inputs / name / label / "materials.csv").read_bytes():
+                    raise RuntimeError(f"Layer properties differ for {reference_name} and {name} in {label}")
         explicit = inputs / "capacity_explicit" / label / filename
         default = inputs / "capacity_default" / label / filename
         reference = explicit.read_bytes()
@@ -617,6 +665,7 @@ def report_markdown(report: dict) -> str:
              f"case activity: **{report['activity_status']}**.",
              "", "## Configuration", "",
              "- One shared CAPITOUL namelist per case with tebopts/tebparams and nvec=1.",
+             "- Every paired run checks that the two resolved materials.csv files match exactly.",
              "- CBS is off. The namelists explicitly set the shared exchange and roughness defaults.",
              f"- Forcing namelist: `{report['forcing_source']}`; full run: {report['full_steps']} steps.",
              f"- Forcing directory: `{report['forcing_dir'] or 'from source namelist'}`.",
@@ -753,7 +802,12 @@ def main() -> int:
                 for label in ("dev_bugs", "ctrl"):
                     outputs[label] = run_model(binaries[label], label, case, stage,
                                                paths[stage], param, out, env)
+                ctrl_materials = outputs["ctrl"].with_name("materials.csv")
+                dev_materials = outputs["dev_bugs"].with_name("materials.csv")
+                if not ctrl_materials.stat().st_size or ctrl_materials.read_bytes() != dev_materials.read_bytes():
+                    raise ValueError(f"{case}/{stage}: resolved layer depths or properties differ between trees")
                 item = compare_outputs(outputs["dev_bugs"], outputs["ctrl"], steps - 1, case)
+                item["materials_sha256"] = sha256(ctrl_materials)
                 if case == "upstream_materials":
                     item["matched_upstream_values"] = {
                         label: upstream.check_materials(csv_path.with_name("materials.csv"),
