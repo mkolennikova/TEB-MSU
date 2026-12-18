@@ -46,6 +46,7 @@
 !!        Preserve the host's rated HVAC air flow at cold start.
 !!        Load road, roof and snow roughness for each active column.
 !!        Pass heat roughness rules explicitly and load external ratios.
+!!        Load the traffic UTC offset for each active column.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
@@ -218,7 +219,6 @@ DO K = KSTART, KEND
   TOPTS%CTYPE_GREENROOF = teb_type_greenroof
   TOPTS%LSOLAR_PANEL    = teb_lsolar_panel
   TOPTS%CTYPE_WIND      = teb_ctype_wind
-  TOPTS%NUTC_HOUR       = teb_utc_hour
   TOPTS%LGREENROOF_EXT  = teb_lgreenroof_ext
   TOPTS%LCBS_SCHEME     = teb_lcbs_scheme
   TOPTS%XTAU_HW_THRESH  = teb_tau_hw_thresh
@@ -249,6 +249,7 @@ DO K = KSTART, KEND
   TPARAMS%XDT_RES          = teb_dt_res(K)
   TPARAMS%XDT_OFF          = teb_dt_off(K)
   TPARAMS%XH_INDUSTRY(K)   = ahf_industry(K)
+  TPARAMS%NUTC_HOUR(K)     = teb_utc_hour
 !
 !* solar panels and road irrigation (P-C4: filled here, not in CALL_DRIVER)
   TPN%XEMIS_PANEL(K)     = 0.9

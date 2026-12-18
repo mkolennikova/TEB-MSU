@@ -72,6 +72,8 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !        and pass it to the wind profile and both town exchange calculations.
 !        Diagnose town displacement from the same stability history.
 !        Couple canyon UTCI to pedestrian radiation, wind and humidity.
+!      12/2026 -- OpenAI Codex
+!        Read the traffic UTC offset from the current column.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -435,7 +437,7 @@ IF (TEB_LOG_VERBOSE_FIRST()) THEN
   PRINT*, '  Anthropogenic heat:'
   PRINT*, '    TPARAMS%XH_TRAFFIC_MEAN(icell:icell)    = ', TPARAMS%XH_TRAFFIC_MEAN(icell)
   PRINT*, '    ZH_INDUSTRY   = ', TPARAMS%XH_INDUSTRY(icell)
-  PRINT*, '    TOPTS%NUTC_HOUR     = ', TOPTS%NUTC_HOUR
+  PRINT*, '    TPARAMS%NUTC_HOUR(icell) = ', TPARAMS%NUTC_HOUR(icell)
   PRINT*, '  Shading flag:'
   PRINT*, '    BSTATE%LSHADE(icell:icell)        = ', BSTATE%LSHADE(icell:icell)
   PRINT*, '=================================================='
@@ -643,7 +645,8 @@ ZPEW_B_COEF_LOWCAN = DMT%XWIND_CANYON(1:1)
 ! -----------------------------------------------------------
 ! Calculation of Daily Cycle of AHF TRAFFIC
 ! -----------------------------------------------------------	
-CALL H_TRAFFIC_NOW(icell, iblock, TPARAMS%XH_TRAFFIC_MEAN(icell:icell), IHOUR, IMIN, ISEC, TOPTS%NUTC_HOUR, DMT%XAHF_TRAFFIC_NOW(1:1)) 
+CALL H_TRAFFIC_NOW(icell, iblock, TPARAMS%XH_TRAFFIC_MEAN(icell:icell), IHOUR, IMIN, ISEC, &
+                   TPARAMS%NUTC_HOUR(icell), DMT%XAHF_TRAFFIC_NOW(1:1))
 ZH_TRAFFIC_NOW_CAN = DMT%XAHF_TRAFFIC_NOW(1:1)
 IF (FR_URB(1) >= 0.25) THEN
   ZH_TRAFFIC_NOW_CAN = ZH_TRAFFIC_NOW_CAN / FR_URB

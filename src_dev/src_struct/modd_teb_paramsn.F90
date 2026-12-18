@@ -21,8 +21,7 @@
 !!      * nominal momentum roughness of the road, roof and snow
 !!      * DOE-2 convection multipliers for the roof and walls
 !!      * building use: residential fraction and the setback targets;
-!!      * anthropogenic fluxes derived from the namelist (ahf_traffic,
-!!        ahf_industry).
+!!      * anthropogenic heat fluxes and the traffic UTC offset.
 !!
 !!    The host loads TPARAMS for each active column before calling the
 !!    physics. Surface properties such as TPARAMS%XALB_ROOF and
@@ -43,6 +42,7 @@
 !!      12/2026 -- OpenAI Codex
 !!        Define host profiles for layer thickness, capacity and conductivity.
 !!        Store momentum roughness alongside other surface properties.
+!!        Keep the traffic UTC offset with the column parameters.
 !!------------------------------------------------------------------------------
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
 USE PARKIND1  ,ONLY : JPRB
@@ -121,16 +121,17 @@ TYPE TEB_PARAMS_t
   REAL                          :: XDT_RES       ! target temperature change when unoccupied (K) (residential buildings)
   REAL                          :: XDT_OFF       ! target temperature change when unoccupied (K) (offices buildings)
 !
-! anthropogenic fluxes
+! anthropogenic fluxes and traffic timing
 !
   REAL, POINTER, DIMENSION(:)   :: XLE_TRAFFIC  ! anthropogenic latent
 !                                                  ! heat fluxes due to traffic       (W/m2)
   REAL, POINTER, DIMENSION(:)   :: XH_INDUSTRY  ! anthropogenic sensible
 !                                                  ! heat fluxes due to factories     (W/m2)
   REAL, POINTER, DIMENSION(:)   :: XLE_INDUSTRY  ! anthropogenic latent
-  REAL, POINTER, DIMENSION(:)   :: XH_TRAFFIC_MEAN  ! annual-mean traffic sensible heat (W/m2)
-  REAL, POINTER, DIMENSION(:,:) :: XFAI  ! frontal area index (-)
 !                                                  ! heat fluxes due to factories     (W/m2)
+  REAL, POINTER, DIMENSION(:)   :: XH_TRAFFIC_MEAN  ! annual-mean traffic sensible heat (W/m2)
+  INTEGER, POINTER, DIMENSION(:) :: NUTC_HOUR        ! traffic time offset from UTC (h)
+  REAL, POINTER, DIMENSION(:,:) :: XFAI  ! frontal area index (-)
 !
 END TYPE TEB_PARAMS_t
 
@@ -183,6 +184,7 @@ NULLIFY(YTEB_PARAMS%XLE_TRAFFIC)
 NULLIFY(YTEB_PARAMS%XH_INDUSTRY)
 NULLIFY(YTEB_PARAMS%XLE_INDUSTRY)
 NULLIFY(YTEB_PARAMS%XH_TRAFFIC_MEAN)
+NULLIFY(YTEB_PARAMS%NUTC_HOUR)
 NULLIFY(YTEB_PARAMS%XFAI)
 YTEB_PARAMS%XDT_RES = 0.
 YTEB_PARAMS%XDT_OFF = 0.
@@ -235,6 +237,7 @@ ALLOCATE(YTEB_PARAMS%XLE_TRAFFIC(1))   ! anthropogenic latent
 ALLOCATE(YTEB_PARAMS%XH_INDUSTRY(1))   ! anthropogenic sensible
 ALLOCATE(YTEB_PARAMS%XLE_INDUSTRY(1))  ! anthropogenic latent
 ALLOCATE(YTEB_PARAMS%XH_TRAFFIC_MEAN(1))  ! annual-mean traffic sensible heat
+ALLOCATE(YTEB_PARAMS%NUTC_HOUR(1))
 ALLOCATE(YTEB_PARAMS%XFAI(1,8))       ! frontal area index (8 directions)
 END SUBROUTINE ALLOC_TEB_PARAMS
 
@@ -282,6 +285,7 @@ DEALLOCATE(YTEB_PARAMS%XLE_TRAFFIC)   ! anthropogenic latent
 DEALLOCATE(YTEB_PARAMS%XH_INDUSTRY)   ! anthropogenic sensible
 DEALLOCATE(YTEB_PARAMS%XLE_INDUSTRY)  ! anthropogenic latent
 DEALLOCATE(YTEB_PARAMS%XH_TRAFFIC_MEAN)
+DEALLOCATE(YTEB_PARAMS%NUTC_HOUR)
 DEALLOCATE(YTEB_PARAMS%XFAI)
 END SUBROUTINE DEALLOC_TEB_PARAMS
 

@@ -47,6 +47,7 @@
 !!      12/2026 -- OpenAI Codex
 !!        Decode town-length expressions before geometry is applied.
 !!        Separate the five heat roughness rules from exchange methods.
+!!        Move the traffic UTC offset to the column parameters.
 !             ------------
 !
 USE MODD_TYPE_DATE_SURF
@@ -157,7 +158,6 @@ TYPE TEB_OPTIONS_t
   INTEGER                       :: NROAD_LAYER  ! number of layers in roads
   INTEGER                       :: NWALL_LAYER  ! number of layers in walls
   CHARACTER(LEN=4)               :: CTYPE_WIND  ! 'DEF' or 'WANG'
-  INTEGER                        :: NUTC_HOUR   ! UTC hour for the traffic daily cycle
 !
 ! Date:
 !
@@ -367,7 +367,6 @@ YTEB_OPTIONS%NROOF_LAYER=0
 YTEB_OPTIONS%NROAD_LAYER=0
 YTEB_OPTIONS%NWALL_LAYER=0
 YTEB_OPTIONS%CTYPE_WIND='DEF'
-YTEB_OPTIONS%NUTC_HOUR=0
 YTEB_OPTIONS%XTSTEP=0.
 IF (LHOOK) CALL DR_HOOK("MODD_TEB_N:TEB_OPTIONS_INIT",1,ZHOOK_HANDLE)
 END SUBROUTINE TEB_OPTIONS_INIT

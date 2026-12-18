@@ -390,7 +390,7 @@ def main(argv=None) -> int:
         #: traffic flux prescribed by the case namelist of the traffic run
         nml = root['traffic'] / 'namelists' / f'{case}.nml'
         ahf = float(namelist_get(nml, 'ahf_traffic', 0.0))
-        utc_hour = int(namelist_get(nml, 'teb_utc_hour', 0))
+        utc_hour = int(namelist_get(nml, 'teb_utc_hour', 3))
         traf_scale = mean_abs(col(runs, ('traffic', 'CBS off'), 'AHF_TRAFFIC', size))
         anthro_waste = (mean_abs(col(runs, ('base', 'CBS off'), 'H_WASTE', size))
                         + mean_abs(col(runs, ('base', 'CBS off'), 'LE_WASTE', size)))
