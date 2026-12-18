@@ -118,14 +118,29 @@ In both trees, each `teb_ctype_exch_*` key selects the `SURFACE_*` routines
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `urb_z0_rd` | Real | m, finite and positive | `0.05` | — | Nominal momentum roughness of the snow-free road. The model caps it at `0.1 * PZ_LOWCAN` for road/canyon exchange and for direct road/atmosphere exchange in `src_dev`. |
-| `urb_z0_rf` | Real | m, finite and positive | `0.15` | — | Momentum roughness of the snow-free conventional roof. |
-| `urb_z0_snow` | Real | m, finite and positive | `0.001` | — | Momentum roughness shared by snow on the road and roof. |
+| `urb_z0_rd` | Real | m, finite and positive | `0.05` | ✓ | Nominal momentum roughness of the snow-free road. The model caps it at `0.1 * PZ_LOWCAN` for road/canyon exchange and for direct road/atmosphere exchange in `src_dev`. |
+| `urb_z0_rf` | Real | m, finite and positive | `0.15` | ✓ | Momentum roughness of the snow-free conventional roof. |
+| `urb_z0_snow` | Real | m, finite and positive | `0.001` | ✓ | Momentum roughness shared by snow on the road and roof within a cell. |
 
-Both trees accept a single scalar for each of these three `&tebparams` keys.
-With `nvec > 1`, the `src_dev` offline driver copies each value to every cell.
-Hosts that call the [`src_dev` library](TEB_MSU_containers.md#3-container-layer-teb_host-module)
-supply three required arrays and may vary the lengths by cell.
+In `src_dev`, each of these `&tebparams` keys accepts one value for the
+whole block or exactly `nvec` values in input-cell order. The road height
+limit applies separately in each cell. The example varies road and roof
+roughness and sets the same snow roughness in all three cells.
+
+```fortran
+&tebopts
+  nvec = 3,
+/
+&tebparams
+  urb_z0_rd   = 0.03, 0.05, 0.08,
+  urb_z0_rf   = 0.10, 0.15, 0.20,
+  urb_z0_snow = 0.001,
+/
+```
+
+`src_ctrl` accepts only one scalar per key. Hosts calling the
+[`src_dev` library](TEB_MSU_containers.md#3-container-layer-teb_host-module)
+supply three arrays of length `nvec`.
 
 #### 1.2.3 Surface Properties
 

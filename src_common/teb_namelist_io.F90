@@ -7,6 +7,7 @@
 !!        the development and reference drivers. Check numerical inputs after
 !!        expansion with the same bounds and diagnostics in both drivers.
 !!        Distinguish cell lists from directional and material profiles.
+!!        Validate scalar and per-cell momentum roughness with one rule.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_IO
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
@@ -19,6 +20,10 @@ PUBLIC :: check_values, check_integer_range, check_geometry, check_town_lengths,
 PUBLIC :: check_roughness, check_timestep, fail_read
 PUBLIC :: check_vegetation, check_building, check_irrigation, check_initial_state, check_humidity
 PUBLIC :: FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, days_in_month
+
+INTERFACE check_roughness
+  MODULE PROCEDURE check_roughness_scalar, check_roughness_cells
+END INTERFACE check_roughness
 
 TYPE NML_ASSIGNMENT
   CHARACTER(LEN=64) :: name=''
@@ -604,15 +609,23 @@ REAL,INTENT(IN)::dt
 CALL check_values(path,o,'dt',[dt],'must be finite and positive',0.,open_lo=.TRUE.,axis='')
 END SUBROUTINE check_timestep
 
-SUBROUTINE check_roughness(path,a,road,roof,snow)
+SUBROUTINE check_roughness_scalar(path,a,road,roof,snow)
 CHARACTER(LEN=*),INTENT(IN)::path
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a(:)
 REAL,INTENT(IN)::road,roof,snow
+CALL check_roughness_cells(path,a,[road],[roof],[snow],axis='')
+END SUBROUTINE check_roughness_scalar
+
+SUBROUTINE check_roughness_cells(path,a,road,roof,snow,axis)
+CHARACTER(LEN=*),INTENT(IN)::path
+TYPE(NML_ASSIGNMENT),INTENT(IN)::a(:)
+REAL,INTENT(IN)::road(:),roof(:),snow(:)
+CHARACTER(LEN=*),INTENT(IN),OPTIONAL::axis
 CHARACTER(LEN=*),PARAMETER::rule='expected a finite positive roughness in m'
-CALL check_values(path,a,'urb_z0_rd',[road],rule,0.,open_lo=.TRUE.,axis='')
-CALL check_values(path,a,'urb_z0_rf',[roof],rule,0.,open_lo=.TRUE.,axis='')
-CALL check_values(path,a,'urb_z0_snow',[snow],rule,0.,open_lo=.TRUE.,axis='')
-END SUBROUTINE check_roughness
+CALL check_values(path,a,'urb_z0_rd',road,rule,0.,open_lo=.TRUE.,axis=axis)
+CALL check_values(path,a,'urb_z0_rf',roof,rule,0.,open_lo=.TRUE.,axis=axis)
+CALL check_values(path,a,'urb_z0_snow',snow,rule,0.,open_lo=.TRUE.,axis=axis)
+END SUBROUTINE check_roughness_cells
 
 SUBROUTINE read_profile_values(a,path,profile)
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a

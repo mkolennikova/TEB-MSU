@@ -4,8 +4,8 @@
 All generated files belong to --out-root (outside the checkout). Uses the Python
 standard library and GNU Fortran/Make. --exe skips the regular build; memory
 instrumentation still requires its matching objects and compiler. Includes the
-full nvec=1,2,7,16,31 matrix, sensitivity, per-cell FAI and layer profiles, masks,
-restart and file forcing.
+full nvec=1,2,7,16,31 matrix, sensitivity, per-cell roughness, FAI and layer
+profiles, masks, restart and file forcing.
 No reference outputs or model sources are modified.
 """
 from __future__ import annotations
@@ -578,7 +578,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             repeated = {name: ', '.join([values[name]] * 7)
                         for name in ('urb_h_bld', 'urb_h2w', 'urb_hcap_rd',
                                      'ahf_traffic', 'teb_tcool_target', 'teb_qi_bld_init',
-                                     'teb_fai')}
+                                     'teb_fai', 'urb_z0_rd', 'urb_z0_rf', 'urb_z0_snow')}
             explicit = self.run(nvec=7, profile=profile, parameters=repeated)
             self.comparisons += compare_reference(explicit, dict.fromkeys(range(1, 8), scalar))
             self.record('namelist_scalar_equals_repeated_list', profile=profile, nvec=7)
@@ -611,6 +611,9 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'ahf_traffic': [5.*j for j in range(7)],
             'teb_tcool_target': [294. + j for j in range(7)],
             'teb_m_sys_rat': [.004 + .001*j for j in range(7)],
+            'urb_z0_rd': [.03 + .01*j for j in range(7)],
+            'urb_z0_rf': [.25 - .02*j for j in range(7)],
+            'urb_z0_snow': [.001 + .0005*j for j in range(7)],
             'urb_z0_gdn': [.05 + .02*j for j in range(7)],
             'urb_z0_grf': [.01 + .005*j for j in range(7)],
             'urb_z0_o_z0h_gdn': [1. + j for j in range(7)],
@@ -732,7 +735,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         self.record('cbs_options', nvec=3, threshold=0.8, width=0.4)
 
         aero = self.run(nvec=2, nsteps=3, profile='CBS', model_log=True, parameters={
-            'urb_z0_rd': '0.12',
+            'urb_z0_rd': '0.12, 0.18',
             'urb_h_bld': '12., 2.',  # The second cell caps road z0 at 0.1 m.
             'urb_z0_rf': '0.25',
             'teb_ctype_exch_rd': "'DELAGE'",
@@ -803,35 +806,50 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
     def surface_roughness(self):
         defaults = {'urb_z0_rd': .05, 'urb_z0_rf': .15, 'urb_z0_snow': .001}
 
-        def check_inputs(dump, lengths):
-            for name, value in lengths.items():
+        def check_inputs(dump, columns):
+            for name in defaults:
                 field = dump.field(name)
-                if dump.schema[field]['intent'] != 'IN' or any(r.data[field] != value for r in dump.records):
+                if dump.schema[field]['intent'] != 'IN' or any(
+                        r.data[field] != columns[r.meta[2]-1][name] for r in dump.records):
                     raise AssertionError(f'Incorrect nominal roughness in API dump: {name}')
             with (dump.directory / 'parameters.csv').open(encoding='utf-8', newline='') as stream:
                 actual = {(int(row['block']), int(row['cell']), row['parameter']): float(row['value'])
-                          for row in csv.DictReader(stream, delimiter=';') if row['parameter'] in lengths}
+                          for row in csv.DictReader(stream, delimiter=';') if row['parameter'] in defaults}
             expected = {(b, cell, key): value for b in range(1, dump.nblocks + 1)
-                        for cell in dump.cells for key, value in lengths.items()}
+                        for cell, lengths in enumerate(columns, 1) for key, value in lengths.items()}
             if actual != expected:
                 raise AssertionError('Incorrect surface roughness in parameters.csv')
 
         cfg = dict(nvec=3, nblocks=2, profile='SNOW', nsteps=12, permute_step=4)
         implicit = self.run(**cfg, parameters=dict.fromkeys(defaults))
         explicit = self.run(**cfg)
-        check_inputs(implicit, defaults)
+        check_inputs(implicit, [defaults] * cfg['nvec'])
         self.comparisons += compare_reference(implicit, dict.fromkeys(implicit.cells, explicit))
         for key, value, fields in (
                 ('urb_z0_rd', .12, ('teb_shfl',)), ('urb_z0_rf', .27, ('teb_shfl_rf',)),
                 ('urb_z0_snow', .004, ('teb_tsnow_road', 'teb_tsnow_roof'))):
             changed = self.run(**cfg, parameters={key: repr(value)})
-            check_inputs(changed, {**defaults, key: value})
+            check_inputs(changed, [{**defaults, key: value}] * cfg['nvec'])
             for name in fields:
                 field = changed.field(name)
                 if not any(a.data[field] != b.data[field] for a, b in zip(changed.after, explicit.after)):
                     raise AssertionError(f'{name} did not respond to {key}')
         self.record('surface_roughness', defaults=defaults, snow_surfaces=2)
 
+        columns = [
+            dict(urb_z0_rd=.03, urb_z0_rf=.20, urb_z0_snow=.003),
+            dict(urb_z0_rd=.05, urb_z0_rf=.12, urb_z0_snow=.001),
+            dict(urb_z0_rd=.08, urb_z0_rf=.25, urb_z0_snow=.002),
+        ]
+        params = {key: ', '.join(repr(column[key]) for column in columns) for key in defaults}
+        refs = {i: self.run(nblocks=cfg['nblocks'], profile=cfg['profile'], nsteps=cfg['nsteps'],
+                            parameters={key: repr(value) for key, value in column.items()})
+                for i, column in enumerate(columns, 1)}
+        for stride in (0, 2):
+            mixed = self.run(**cfg, parameters=params, mask_stride=stride)
+            check_inputs(mixed, columns)
+            self.comparisons += compare_reference(mixed, refs) + inactive_preserved(mixed)
+        self.record('surface_roughness_lists', **cfg, mask_strides=[0, 2])
 
     def layers(self):
         def profiles(nr, nd, nw):
@@ -1190,8 +1208,12 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                              'expected 1 or 1'),
         })
         for key in ('urb_z0_rd', 'urb_z0_rf', 'urb_z0_snow'):
-            cases[key + '_list'] = (f'&tebopts nvec=2 / &tebparams {key}=.05,.06 /', 'expected 1 or 1')
+            cases[key + '_short'] = (f'&tebopts nvec=3 / &tebparams {key}=.05,.06 /', 'expected 1 or 3')
+            cases[key + '_long'] = (f'&tebopts nvec=2 / &tebparams {key}=.05,.06,.07 /', 'expected 1 or 2')
             cases[key + '_zero'] = (f'&tebparams {key}=0. /', 'finite positive roughness')
+            for suffix, bad in (('zero', '0.'), ('negative', '-.1'), ('nan', 'NaN'), ('inf', 'Inf')):
+                cases[key + '_cell_' + suffix] = (f'&tebopts nvec=3 / &tebparams {key}=.05,{bad},.07 /',
+                                                 'cell=2')
         for key in ('teb_itype_bem', 'teb_itype_natvent', 'teb_itype_bem_cool',
                     'teb_itype_bem_heat', 'teb_itype_wind', 'teb_type_garden', 'teb_type_greenroof'):
             cases['legacy_key_' + key] = (f"&tebopts {key}='DEF' / &tebparams /", key)

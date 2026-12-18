@@ -33,7 +33,7 @@
 !!        Read and validate model input through the shared offline scanner.
 !!        Validate numerical inputs before distributing cells to blocks.
 !!        Resolve FAI cell lists and profiles before town aerodynamics.
-!!        Broadcast scalar road, roof and snow roughness to the host arrays.
+!!        Accept scalar or per-cell road, roof and snow roughness lengths.
 !!        Read numeric or named heat roughness and external ratio data.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
@@ -146,7 +146,7 @@ REAL, ALLOCATABLE :: teb_rd_irrig_end_h(:)
 REAL, ALLOCATABLE :: teb_rd_irrig_sum(:)
 INTEGER :: teb_utc_hour
 LOGICAL :: teb_lshade
-REAL :: urb_z0_rd, urb_z0_rf, urb_z0_snow
+REAL, ALLOCATABLE :: urb_z0_rd(:), urb_z0_rf(:), urb_z0_snow(:)
 LOGICAL :: teb_lcbs_scheme
 REAL :: teb_cbs_hw_thresh, teb_cbs_hw_width
 NAMELIST /tebopts/ &
@@ -279,6 +279,7 @@ ALLOCATE(teb_rd_irrig_sum(nvec))
 ALLOCATE(urb_emis_rf(nvec))
 ALLOCATE(urb_emis_rd(nvec))
 ALLOCATE(urb_emis_wl(nvec))
+ALLOCATE(urb_z0_rd(nvec),urb_z0_rf(nvec),urb_z0_snow(nvec))
 dt=300.
 urb_h_bld=20.
 urb_fr_bld=0.62
@@ -412,7 +413,7 @@ DO j=1,SIZE(a)
        'urb_z0_o_z0h_gdn','urb_z0_o_z0h_grf', &
        'urb_alb_grf','urb_emis_grf','teb_fr_panel','teb_rd_irrig_start_m','teb_rd_irrig_end_m', &
        'teb_rd_irrig_start_h','teb_rd_irrig_end_h','teb_rd_irrig_sum','urb_emis_rf','urb_emis_rd', &
-       'urb_emis_wl','teb_fai')
+       'urb_emis_wl','teb_fai','urb_z0_rd','urb_z0_rf','urb_z0_snow')
     CALL require_count(a(j),1,nvec,path)
   CASE('urb_d_rf')
     CALL require_count(a(j),teb_nroof_layer,teb_nroof_layer,path)
@@ -538,6 +539,12 @@ DO j=1,SIZE(a)
     urb_emis_rd=urb_emis_rd(1)
   CASE('urb_emis_wl')
     urb_emis_wl=urb_emis_wl(1)
+  CASE('urb_z0_rd')
+    urb_z0_rd=urb_z0_rd(1)
+  CASE('urb_z0_rf')
+    urb_z0_rf=urb_z0_rf(1)
+  CASE('urb_z0_snow')
+    urb_z0_snow=urb_z0_snow(1)
   END SELECT
 END DO
 CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr,teb_fr_panel,teb_frac_gz, &

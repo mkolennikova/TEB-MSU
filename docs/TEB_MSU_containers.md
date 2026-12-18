@@ -64,7 +64,7 @@ The optional `material_profiles` argument to `teb_interface` has type `TEB_MATER
 
 **Momentum roughness inputs.** Each call to `teb_interface` requires three `REAL, DIMENSION(nvec), INTENT(IN)` arrays in metres. The arguments follow `urb_alb_wl_th` in the positional interface. Each value must be finite and positive in every active urban column, including `urb_z0_snow` on snow-free steps. To reproduce the offline defaults, fill `urb_z0_rd` with `0.05`, `urb_z0_rf` with `0.15` and `urb_z0_snow` with `0.001`. Recompile the host against the updated `sfc_teb` module.
 
-The offline driver expands the [three scalar namelist values](TEB_MSU_variables_description.md#122-urban-aerodynamics) into arrays. A library host can supply different values in each column. `TEB_FILL_PARAMS` copies the active column into `TPARAMS` together with albedo and emissivity on every call.
+The offline driver fills each array from a [scalar or cell list](TEB_MSU_variables_description.md#122-urban-aerodynamics) in input-cell order. The lengths follow their cells when columns are permuted. `TEB_FILL_PARAMS` copies the active column into `TPARAMS` together with albedo and emissivity on every call.
 
 **Thermal roughness inputs.** Each call to `teb_interface` requires five scalar `CHARACTER(LEN=*), INTENT(IN)` arguments. Place them after `urb_zd_town` in the order below or use keywords. The numerical form of a [namelist selector](TEB_MSU_variables_description.md#23-urban-aerodynamics) is passed as text at the Fortran boundary.
 

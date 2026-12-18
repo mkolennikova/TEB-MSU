@@ -110,7 +110,8 @@ The public `sfc_teb` module exports `teb_interface`, `teb_finalize`,
 `teb_real_kind` and `teb_undef` (the library's undefined-value sentinel).
 Calls to `teb_interface` require the three [momentum roughness arrays](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
 `urb_z0_rd`, `urb_z0_rf` and `urb_z0_snow`, each of length `nvec`.
-The offline namelist takes one scalar for each of these keys.
+For each of these keys, the [`src_dev` offline namelist](docs/TEB_MSU_variables_description.md#122-urban-aerodynamics)
+accepts one value for the block or one value per input cell.
 The `src_dev` API also requires five [thermal roughness selectors](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module).
 Hosts selecting `'EXTERNAL'` supply the garden or greenroof `z0/z0h` ratios
 for each step. See the [namelist migration instructions](docs/TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes)
