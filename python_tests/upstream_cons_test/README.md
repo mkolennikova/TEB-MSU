@@ -90,8 +90,9 @@ and other physical parameters go in `&tebparams`. `C0_control` explicitly
 sets `MASC95` and ratio `200` for the road and roof, ratio `200` for the
 town, and the default town rules and surface roughness lengths.
 
-The prepare stage copies the upstream `ZHC_*` and `ZTC_*` values for roof,
-road and wall into the control namelist as common `(:)` profiles. Each
+The prepare stage copies the upstream `ZD_*`, `ZHC_*` and `ZTC_*` values
+for roof, road and wall to the unindexed `urb_d_*`, `urb_hcap_*` and
+`urb_hcon_*` profiles in the control namelist. Each
 control run writes `materials.csv`. The run stage checks every resolved
 depth, heat capacity and conductivity against that case's upstream input,
 including the fixed floor profile, before comparing the model responses.

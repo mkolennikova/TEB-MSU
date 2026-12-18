@@ -275,8 +275,8 @@ def material_profile_overrides(materials: dict) -> dict[str, str]:
     profiles = {}
     for surface in ('rf', 'rd', 'wl'):
         values = [row for (name, _), row in materials.items() if name == surface]
-        for prop, column in (('hcap', 1), ('hcon', 2)):
-            profiles[f'urb_{prop}_{surface}(:)'] = ', '.join(repr(row[column]) for row in values)
+        for prop, column in (('d', 0), ('hcap', 1), ('hcon', 2)):
+            profiles[f'urb_{prop}_{surface}'] = ', '.join(repr(row[column]) for row in values)
     return profiles
 
 

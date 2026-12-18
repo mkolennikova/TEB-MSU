@@ -49,13 +49,14 @@ footprint and the response to doubling the flow. Cases with cooling off,
 `DEF` and an invalid cell in a list check when the flow must be positive
 and finite.
 
-The bench checks that the six omitted material properties match the
-CAPITOUL scalars and that new scalar values match their `(:)` equivalents
-and full uniform profiles in each tree. With `WANG`, scalar FAI inputs are
-compared with an explicit uniform directional profile. Checks cover the
-control default of `0.5`, the dev-only cell selector, invalid cell values,
-the migration hint for a bare list of eight values and rejection of zero
-FAI with both `DEF` and `WANG`. See the [profile rules](../../docs/TEB_MSU_variables_description.md#21-input-rules).
+The bench compares omitted heat capacities and conductivities with the
+CAPITOUL scalars and omitted depths with the explicit five-layer defaults.
+It checks that scalars for all nine properties match uniform profiles.
+With `WANG`, scalar FAI inputs are compared with an explicit uniform
+directional profile. Checks cover the control default of `0.5`, the
+`src_dev` cell selectors, invalid cell values, migration diagnostics
+and rejection of zero FAI with both `DEF` and `WANG`.
+See the [profile rules](../../docs/TEB_MSU_variables_description.md#21-input-rules).
 
 Rejection cases verify a nonzero exit status and the expected diagnostic,
 including the cell, direction or layer for indexed values. Results are
@@ -64,7 +65,7 @@ recorded under `namelist_inputs` in `report.json`.
 `--upstream-nml <CAPITOUL input.nml>` adds the `upstream_materials` case.
 Use the CAPITOUL namelist from the TEB revision pinned by
 [upstream_cons_test](../upstream_cons_test/README.md). The bench writes
-the upstream roof, road and wall profiles through the shared `(:)` syntax
+the upstream roof, road and wall profiles as unindexed assignments
 and checks all layer depths, heat capacities and conductivities in each
 tree's `materials.csv` against the upstream input. The output comparison
 uses the same tolerances as the other cases, which apply the shared
@@ -122,7 +123,7 @@ while the output comparison is `pass`.
 The shared CAPITOUL template supplies `teb_fai=0.5` for all directions.
 The `wang_zd` case changes the wind and displacement schemes while retaining
 this value. To use eight distinct directions in a standalone run, write
-`teb_fai(:)` as described in the [FAI input rules](../../docs/TEB_MSU_variables_description.md#24-cbs-and-canopy-wind).
+`teb_fai` without indices as described in the [FAI input rules](../../docs/TEB_MSU_variables_description.md#24-cbs-and-canopy-wind).
 
 ## Cases
 

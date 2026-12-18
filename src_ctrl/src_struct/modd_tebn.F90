@@ -31,7 +31,7 @@
 !!      V. Masson       06/2013         splits module in two
 !!      TEB-MSU development
 !!      12/2026 -- OpenAI Codex
-!!        Define optional reference material profiles for the offline host.
+!!        Define reference material profiles and five-layer depth defaults.
 !
 !*       0.   DECLARATIONS
 !             ------------
@@ -48,11 +48,15 @@ IMPLICIT NONE
 
 INTEGER, PARAMETER :: TEB_MATERIAL_LAYERS = 5
 
-! A zero first element keeps the scalar property in every layer.
+! A zero first HCAP or HCON element keeps the scalar value in every layer.
 TYPE TEB_MATERIAL_PROFILES_t
   REAL :: HCAP_RF(TEB_MATERIAL_LAYERS) = 0., HCON_RF(TEB_MATERIAL_LAYERS) = 0.
   REAL :: HCAP_RD(TEB_MATERIAL_LAYERS) = 0., HCON_RD(TEB_MATERIAL_LAYERS) = 0.
   REAL :: HCAP_WL(TEB_MATERIAL_LAYERS) = 0., HCON_WL(TEB_MATERIAL_LAYERS) = 0.
+  ! Append depths to preserve positional constructors with six properties.
+  REAL :: D_RF(TEB_MATERIAL_LAYERS) = [0.001, 0.098, 0.132, 0.098, 0.001]
+  REAL :: D_RD(TEB_MATERIAL_LAYERS) = [0.001, 0.045296296, 0.092592593, 0.27777778, 0.83333333]
+  REAL :: D_WL(TEB_MATERIAL_LAYERS) = [0.001, 0.098, 0.132, 0.098, 0.001]
 END TYPE TEB_MATERIAL_PROFILES_t
 
 TYPE TEB_t

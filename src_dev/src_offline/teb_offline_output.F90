@@ -12,6 +12,7 @@
 !!        Report the named wind scheme in the parameter metadata.
 !!        Include the dynamic roughness and displacement settings.
 !!      12/2026 -- OpenAI Codex
+!!        Report layer thickness for the original cell in both tables.
 !!        Record the resolved thermal profiles under their original cell IDs.
 !!        Report nominal road, roof and snow roughness by column.
 !!        Report heat roughness selectors alongside vegetation ratios.
@@ -217,13 +218,13 @@ DO b=1,SIZE(blocks)
     WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_nroad_layer;',blocks(b)%teb_nroad_layer
     WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_nwall_layer;',blocks(b)%teb_nwall_layer
     DO k=1,blocks(b)%teb_nroof_layer
-      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_rf[',k,'];',blocks(b)%urb_d_rf(k)
+      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_rf[',k,'];',blocks(b)%materials%d_rf(j,k)
     END DO
     DO k=1,blocks(b)%teb_nroad_layer
-      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_rd[',k,'];',blocks(b)%urb_d_rd(k)
+      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_rd[',k,'];',blocks(b)%materials%d_rd(j,k)
     END DO
     DO k=1,blocks(b)%teb_nwall_layer
-      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_wl[',k,'];',blocks(b)%urb_d_wl(k)
+      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_wl[',k,'];',blocks(b)%materials%d_wl(j,k)
     END DO
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_h_bld;',blocks(b)%urb_h_bld(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_fr_bld;',blocks(b)%urb_fr_bld(j)
@@ -331,9 +332,9 @@ WRITE(unit,'(A)') 'block;cell;surface;layer;depth;hcap;hcon'
 DO b=1,SIZE(blocks)
   DO j=1,blocks(b)%nvec
     ASSOCIATE(materials=>blocks(b)%materials)
-      CALL write_material_profile(unit,b,ids(j,b),'rf',blocks(b)%urb_d_rf,materials%hcap_rf(j,:),materials%hcon_rf(j,:))
-      CALL write_material_profile(unit,b,ids(j,b),'rd',blocks(b)%urb_d_rd,materials%hcap_rd(j,:),materials%hcon_rd(j,:))
-      CALL write_material_profile(unit,b,ids(j,b),'wl',blocks(b)%urb_d_wl,materials%hcap_wl(j,:),materials%hcon_wl(j,:))
+      CALL write_material_profile(unit,b,ids(j,b),'rf',materials%d_rf(j,:),materials%hcap_rf(j,:),materials%hcon_rf(j,:))
+      CALL write_material_profile(unit,b,ids(j,b),'rd',materials%d_rd(j,:),materials%hcap_rd(j,:),materials%hcon_rd(j,:))
+      CALL write_material_profile(unit,b,ids(j,b),'wl',materials%d_wl(j,:),materials%hcap_wl(j,:),materials%hcon_wl(j,:))
     END ASSOCIATE
     CALL write_material_profile(unit,b,ids(j,b),'fl',TEB_DEFAULT_D_FLOOR,TEB_DEFAULT_HCAP_FLOOR,TEB_DEFAULT_HCON_FLOOR)
   END DO

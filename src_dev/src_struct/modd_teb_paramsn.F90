@@ -41,7 +41,7 @@
 !!      11/2026 -- OpenAI Codex
 !!        Carry the road, roof and snow momentum roughness with the parameters.
 !!      12/2026 -- OpenAI Codex
-!!        Define complete host material profiles indexed by cell and layer.
+!!        Define host profiles for layer thickness, capacity and conductivity.
 !!        Store momentum roughness alongside other surface properties.
 !!------------------------------------------------------------------------------
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
@@ -54,6 +54,8 @@ TYPE TEB_MATERIAL_PROFILES_t
   REAL, ALLOCATABLE :: HCAP_RF(:,:), HCON_RF(:,:)
   REAL, ALLOCATABLE :: HCAP_RD(:,:), HCON_RD(:,:)
   REAL, ALLOCATABLE :: HCAP_WL(:,:), HCON_WL(:,:)
+  ! Append depths to preserve positional constructors with six properties.
+  REAL, ALLOCATABLE :: D_RF(:,:), D_RD(:,:), D_WL(:,:)
 END TYPE TEB_MATERIAL_PROFILES_t
 
 TYPE TEB_PARAMS_t

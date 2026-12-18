@@ -13,23 +13,25 @@
 !!        Retire the monolithic parameter group.
 !!      12/2026 -- OpenAI Codex
 !!        Read and validate model input through the shared offline scanner.
-!!        Resolve scalar or directional FAI for the reference column.
+!!        Resolve bare scalars and full profiles for FAI and all three
+!!        material properties, including layer thickness.
 !-------------------------------------------------------------------------------
 MODULE TEB_CTRL_NAMELIST_INPUT
 USE MODD_TEB_n, ONLY: TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, require_count, &
-                          read_profile_values, check_integer_range, fail_read, fail
+                          is_profile, read_profile_values, check_integer_range, fail_read, fail
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: CTRL_PREPARE_NAMELISTS
 
 CONTAINS
 
-SUBROUTINE CTRL_PREPARE_NAMELISTS(path,o,a,materials,fai)
+SUBROUTINE CTRL_PREPARE_NAMELISTS(path,o,a,materials,fai,undef)
 CHARACTER(LEN=*),INTENT(IN)::path
 TYPE(NML_ASSIGNMENT),ALLOCATABLE,INTENT(OUT)::o(:),a(:)
 TYPE(TEB_MATERIAL_PROFILES_t),INTENT(OUT)::materials
 REAL,INTENT(INOUT)::fai(8)
+REAL,INTENT(IN)::undef
 CHARACTER(LEN=:),ALLOCATABLE::text
 LOGICAL::found
 INTEGER::j,n,rc
@@ -47,11 +49,17 @@ DO j=1,SIZE(o)
   CALL check_integer_range(path,o,'nvec',n,1,'src_ctrl supports nvec=1 only',1)
 END DO
 DO j=1,SIZE(a)
-  IF(a(j)%name=='teb_fai' .AND. a(j)%profile_cell==0) THEN
-    CALL read_profile_values(a(j),path,fai)
-  ELSE IF(a(j)%profile_cell==0) THEN
-    CALL read_profile_values(a(j),path,profile)
+  IF(a(j)%name=='teb_fai') THEN
+    CALL read_profile_values(a(j),path,fai,undef)
+  ELSE IF(is_profile(a(j)%name)) THEN
+    CALL read_profile_values(a(j),path,profile,undef)
     SELECT CASE(a(j)%name)
+    CASE('urb_d_rf')
+      materials%d_rf=profile
+    CASE('urb_d_rd')
+      materials%d_rd=profile
+    CASE('urb_d_wl')
+      materials%d_wl=profile
     CASE('urb_hcap_rf')
       materials%hcap_rf=profile
     CASE('urb_hcon_rf')

@@ -23,7 +23,8 @@
 !!      11/2026 -- OpenAI Codex
 !!        Carry dynamic town roughness/displacement and per-cell stability.
 !!      12/2026 -- OpenAI Codex
-!!        Copy and checkpoint complete cell-dependent material profiles.
+!!        Copy and checkpoint cell-dependent material profiles, including
+!!        thickness in version 8. Expand shared depths from versions 4-7.
 !!        Use the shared reader and cadence checks for atmospheric forcing.
 !!        Pass and checkpoint cell-specific road, roof and snow roughness.
 !!        Pass heat roughness options and vegetation ratios explicitly.
@@ -138,7 +139,6 @@ TYPE TEB_BLOCK
   INTEGER :: teb_nroad_layer
   INTEGER :: teb_nwall_layer
   INTEGER :: teb_nfloor_layer
-  REAL(teb_real_kind), ALLOCATABLE :: urb_d_rf(:), urb_d_rd(:), urb_d_wl(:)
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_fr_bld
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: fr_garden
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: urb_h2w
@@ -544,13 +544,13 @@ IF(PRESENT(kroof)) nr=kroof
 IF(PRESENT(kroad)) nd=kroad
 IF(PRESENT(kwall)) nw=kwall
 IF(MIN(knvec,nr,nd,nw)<1) ERROR STOP 'Invalid offline block or layer dimensions'
-ALLOCATE(c%urb_d_rf(nr),c%urb_d_rd(nd),c%urb_d_wl(nw))
-c%urb_d_rf=XUNDEF
-c%urb_d_rd=XUNDEF
-c%urb_d_wl=XUNDEF
-IF(nr==5) c%urb_d_rf=TEB_DEFAULT_D_RF
-IF(nd==5) c%urb_d_rd=TEB_DEFAULT_D_RD
-IF(nw==5) c%urb_d_wl=TEB_DEFAULT_D_WL
+ALLOCATE(c%materials%d_rf(knvec,nr),c%materials%d_rd(knvec,nd),c%materials%d_wl(knvec,nw))
+c%materials%d_rf=XUNDEF
+c%materials%d_rd=XUNDEF
+c%materials%d_wl=XUNDEF
+IF(nr==5) c%materials%d_rf=SPREAD(TEB_DEFAULT_D_RF,1,knvec)
+IF(nd==5) c%materials%d_rd=SPREAD(TEB_DEFAULT_D_RD,1,knvec)
+IF(nw==5) c%materials%d_wl=SPREAD(TEB_DEFAULT_D_WL,1,knvec)
 ALLOCATE(c%sa_uc(knvec))
 ALLOCATE(c%lon_teb(knvec))
 ALLOCATE(c%lat_teb(knvec))
@@ -1072,9 +1072,9 @@ d%teb_nroof_layer=s%teb_nroof_layer
 d%teb_nroad_layer=s%teb_nroad_layer
 d%teb_nwall_layer=s%teb_nwall_layer
 d%teb_nfloor_layer=s%teb_nfloor_layer
-d%urb_d_rf=s%urb_d_rf
-d%urb_d_rd=s%urb_d_rd
-d%urb_d_wl=s%urb_d_wl
+d%materials%d_rf(k,:)=s%materials%d_rf(j,:)
+d%materials%d_rd(k,:)=s%materials%d_rd(j,:)
+d%materials%d_wl(k,:)=s%materials%d_wl(j,:)
 d%urb_fr_bld(k:k)=s%urb_fr_bld(j:j)
 d%fr_garden(k:k)=s%fr_garden(j:j)
 d%urb_h2w(k:k)=s%urb_h2w(j:j)
@@ -1516,7 +1516,6 @@ CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_y
                    teb_snow_check=selected_snow_check, &
                    teb_ctype_exch_road=c%teb_ctype_exch_road, teb_ctype_exch_roof=c%teb_ctype_exch_roof, &
                    teb_ctype_exch_canyon=c%teb_ctype_exch_canyon, &
-                   urb_d_rf=c%urb_d_rf, urb_d_rd=c%urb_d_rd, urb_d_wl=c%urb_d_wl, &
                    teb_ctype_z0_town_dyncorr=c%teb_ctype_z0_town_dyncorr, teb_inv_l_town_prev=c%teb_inv_l_town_prev, &
                    teb_ctype_zd_town_dyncorr=c%teb_ctype_zd_town_dyncorr, material_profiles=c%materials)
 END SUBROUTINE
@@ -1751,13 +1750,13 @@ CALL add_value(c%teb_cd_garden_atm(j))
 CALL add_value(c%teb_ch_garden_atm(j))
 CALL add_value(c%ahf_traffic_now(j))
 DO l=1,c%teb_nroof_layer
-  CALL add_value(c%urb_d_rf(l))
+  CALL add_value(c%materials%d_rf(j,l))
 END DO
 DO l=1,c%teb_nroad_layer
-  CALL add_value(c%urb_d_rd(l))
+  CALL add_value(c%materials%d_rd(j,l))
 END DO
 DO l=1,c%teb_nwall_layer
-  CALL add_value(c%urb_d_wl(l))
+  CALL add_value(c%materials%d_wl(j,l))
 END DO
 CALL add_value(c%teb_inv_l_town_prev(j))
 IF(k/=SIZE(values)) ERROR STOP 'Incomplete diagnostic packet'
@@ -2105,9 +2104,9 @@ WRITE(unit) c%teb_nroof_layer
 WRITE(unit) c%teb_nroad_layer
 WRITE(unit) c%teb_nwall_layer
 WRITE(unit) c%teb_nfloor_layer
-WRITE(unit) c%urb_d_rf
-WRITE(unit) c%urb_d_rd
-WRITE(unit) c%urb_d_wl
+WRITE(unit) c%materials%d_rf
+WRITE(unit) c%materials%d_rd
+WRITE(unit) c%materials%d_wl
 WRITE(unit) c%urb_fr_bld
 WRITE(unit) c%fr_garden
 WRITE(unit) c%urb_h2w
@@ -2414,12 +2413,9 @@ IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 IF(SIZE(c%teb_troof,2)/=c%teb_nroof_layer .OR. &
    SIZE(c%teb_troad,2)/=c%teb_nroad_layer .OR. &
    SIZE(c%teb_twalla,2)/=c%teb_nwall_layer) ERROR STOP 'Checkpoint layer mismatch'
-READ(unit,IOSTAT=rc) c%urb_d_rf
-IF(rc/=0) ERROR STOP "Incomplete layer depths"
-READ(unit,IOSTAT=rc) c%urb_d_rd
-IF(rc/=0) ERROR STOP "Incomplete layer depths"
-READ(unit,IOSTAT=rc) c%urb_d_wl
-IF(rc/=0) ERROR STOP "Incomplete layer depths"
+CALL read_layer_depth(unit,c%materials%d_rf,version)
+CALL read_layer_depth(unit,c%materials%d_rd,version)
+CALL read_layer_depth(unit,c%materials%d_wl,version)
 READ(unit,IOSTAT=rc) c%urb_fr_bld
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%fr_garden
@@ -2869,6 +2865,20 @@ ELSE
   c%teb_inv_l_town_prev=0.
 END IF
 END SUBROUTINE
+SUBROUTINE read_layer_depth(unit,depth,version)
+INTEGER,INTENT(IN)::unit
+REAL(teb_real_kind),INTENT(OUT)::depth(:,:)
+INTEGER(INT32),INTENT(IN)::version
+INTEGER::rc
+IF(version>=8) THEN
+  READ(unit,IOSTAT=rc) depth
+ELSE
+  READ(unit,IOSTAT=rc) depth(1,:)
+  IF(rc==0) depth=SPREAD(depth(1,:),1,SIZE(depth,1))
+END IF
+IF(rc/=0) ERROR STOP 'Incomplete layer depths'
+END SUBROUTINE read_layer_depth
+
 SUBROUTINE read_material_profile(unit,profile,has_material_profiles)
 INTEGER,INTENT(IN)::unit
 REAL(teb_real_kind),INTENT(OUT)::profile(:,:)
@@ -3232,7 +3242,7 @@ TYPE(TEB_BLOCK),INTENT(IN)::blocks(:)
 INTEGER::unit,b,rc
 OPEN(NEWUNIT=unit,FILE=TRIM(path),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='REPLACE',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot create checkpoint'
-WRITE(unit) INT([1413825074,7,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%t)],INT32)
+WRITE(unit) INT([1413825074,8,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%t)],INT32)
 WRITE(unit) cfg,next_step,ids
 DO b=1,SIZE(blocks)
   CALL write_packet(unit,blocks(b))
@@ -3254,7 +3264,7 @@ IF(rc/=0) ERROR STOP 'Cannot open checkpoint'
 READ(unit,IOSTAT=rc) header
 IF(rc/=0) ERROR STOP 'Invalid checkpoint header'
 ! Three nominal lengths entered the packet in v7 and stability history in v5.
-IF (header(2)<4 .OR. header(2)>7) ERROR STOP 'Checkpoint format mismatch'
+IF (header(2)<4 .OR. header(2)>8) ERROR STOP 'Checkpoint format mismatch'
 saved_field_count=field_count(blocks(1))
 IF (header(2)<7) saved_field_count=saved_field_count-3
 IF (header(2)==4) THEN

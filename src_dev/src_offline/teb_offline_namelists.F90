@@ -32,18 +32,19 @@
 !!      12/2026 -- OpenAI Codex
 !!        Read and validate model input through the shared offline scanner.
 !!        Validate numerical inputs before distributing cells to blocks.
-!!        Resolve FAI cell lists and profiles before town aerodynamics.
+!!        Resolve cell lists, common profiles and per-cell overrides for
+!!        FAI, layer thickness, heat capacity and conductivity.
 !!        Accept scalar or per-cell road, roof and snow roughness lengths.
 !!        Read numeric or named heat roughness and external ratio data.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
-USE TEB_HOST, ONLY: TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL, TEB_WALL_AREA_INDEX
+USE TEB_HOST, ONLY: TEB_WALL_AREA_INDEX
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, assignment_text, require_count, &
                            line_of, supplied, fail, read_profile_values, check_values, check_integer_range, check_geometry, &
                            check_roughness, check_timestep, fail_read, &
                            check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
-                           check_town_lengths
+                           check_town_lengths, check_cell_count, is_profile
 USE MODD_CSTS, ONLY: XPI
 USE MODD_SURF_PAR, ONLY: XUNDEF, teb_snow_check
 USE MODD_SNOW_PAR, ONLY: XZ0SN
@@ -68,7 +69,6 @@ CHARACTER(LEN=:), ALLOCATABLE :: text,body
 CHARACTER(LEN=1024) :: message
 INTEGER :: nvec,rc,j,k
 INTEGER :: teb_nroof_layer, teb_nroad_layer, teb_nwall_layer
-REAL, ALLOCATABLE :: urb_d_rf(:), urb_d_rd(:), urb_d_wl(:)
 LOGICAL :: found,teb_lwrite_output,teb_lwrite_emu,teb_lwrite_runoff,teb_lwrite_test_dump
 LOGICAL :: valid_town_dyncorr
 REAL :: dt, z0(1), zd(1)
@@ -97,18 +97,12 @@ REAL, ALLOCATABLE :: teb_qi_bld_init(:)
 REAL, ALLOCATABLE :: urb_alb_rf_so(:)
 REAL, ALLOCATABLE :: urb_alb_rf_th(:)
 REAL, ALLOCATABLE :: urb_emis_rf(:)
-REAL, ALLOCATABLE :: urb_hcap_rf(:)
-REAL, ALLOCATABLE :: urb_hcon_rf(:)
 REAL, ALLOCATABLE :: urb_alb_rd_so(:)
 REAL, ALLOCATABLE :: urb_alb_rd_th(:)
 REAL, ALLOCATABLE :: urb_emis_rd(:)
-REAL, ALLOCATABLE :: urb_hcap_rd(:)
-REAL, ALLOCATABLE :: urb_hcon_rd(:)
 REAL, ALLOCATABLE :: urb_alb_wl_so(:)
 REAL, ALLOCATABLE :: urb_alb_wl_th(:)
 REAL, ALLOCATABLE :: urb_emis_wl(:)
-REAL, ALLOCATABLE :: urb_hcap_wl(:)
-REAL, ALLOCATABLE :: urb_hcon_wl(:)
 LOGICAL :: teb_lbem_ac
 REAL, ALLOCATABLE :: teb_frac_gz(:)
 REAL, ALLOCATABLE :: teb_tcool_target(:)
@@ -124,7 +118,6 @@ REAL, ALLOCATABLE :: teb_m_sys_rat(:)
 REAL, ALLOCATABLE :: teb_cap_sys_heat(:)
 REAL, ALLOCATABLE :: ahf_traffic(:)
 REAL, ALLOCATABLE :: ahf_industry(:)
-REAL, ALLOCATABLE :: teb_fai(:)
 LOGICAL :: teb_lgarden
 REAL, ALLOCATABLE :: urb_z0_gdn(:)
 REAL, ALLOCATABLE :: urb_z0_o_z0h_gdn(:)
@@ -167,20 +160,17 @@ NAMELIST /tebopts/ &
   teb_lwrite_output, teb_lwrite_emu, teb_lwrite_runoff, &
   teb_lwrite_test_dump
 NAMELIST /tebparams/ &
-  urb_d_rf, urb_d_rd, urb_d_wl, &
   urb_h_bld, urb_fr_bld, &
   fr_garden, urb_h2w, teb_road_dir, &
   teb_ti_bld_init, teb_qi_bld_init, urb_alb_rf_so, &
-  urb_alb_rf_th, urb_emis_rf, urb_hcap_rf, &
-  urb_hcon_rf, urb_alb_rd_so, urb_alb_rd_th, &
-  urb_emis_rd, urb_hcap_rd, urb_hcon_rd, &
+  urb_alb_rf_th, urb_emis_rf, urb_alb_rd_so, urb_alb_rd_th, urb_emis_rd, &
   urb_alb_wl_so, urb_alb_wl_th, urb_emis_wl, &
-  urb_hcap_wl, urb_hcon_wl, teb_frac_gz, &
+  teb_frac_gz, &
   teb_tcool_target, teb_theat_target, teb_zresidential, &
   teb_dt_res, teb_dt_off, teb_bem_inf, &
   teb_bem_vent, teb_bem_cop, teb_cap_sys_rat, &
   teb_m_sys_rat, teb_cap_sys_heat, ahf_traffic, &
-  ahf_industry, teb_fai, urb_z0_gdn, &
+  ahf_industry, urb_z0_gdn, &
   urb_z0_o_z0h_gdn, urb_alb_gdn, urb_emis_gdn, &
   teb_frac_gr, urb_z0_grf, urb_z0_o_z0h_grf, &
   urb_alb_grf, urb_emis_grf, proxy_phu_gdn, &
@@ -222,13 +212,6 @@ CALL check_integer_range(path,o,'teb_nwall_layer',teb_nwall_layer,1,'must be pos
 IF(cfg%test_mode .AND. cfg%nvec>0 .AND. cfg%nvec/=nvec) CALL fail(path,'nvec',0, &
   'differs from block_test nvec')
 cfg%nvec=nvec
-ALLOCATE(urb_d_rf(teb_nroof_layer),urb_d_rd(teb_nroad_layer),urb_d_wl(teb_nwall_layer))
-urb_d_rf=XUNDEF
-urb_d_rd=XUNDEF
-urb_d_wl=XUNDEF
-IF(teb_nroof_layer==5) urb_d_rf=TEB_DEFAULT_D_RF
-IF(teb_nroad_layer==5) urb_d_rd=TEB_DEFAULT_D_RD
-IF(teb_nwall_layer==5) urb_d_wl=TEB_DEFAULT_D_WL
 ALLOCATE(urb_h_bld(nvec))
 ALLOCATE(urb_fr_bld(nvec))
 ALLOCATE(fr_garden(nvec))
@@ -238,16 +221,10 @@ ALLOCATE(teb_ti_bld_init(nvec))
 ALLOCATE(teb_qi_bld_init(nvec))
 ALLOCATE(urb_alb_rf_so(nvec))
 ALLOCATE(urb_alb_rf_th(nvec))
-ALLOCATE(urb_hcap_rf(nvec))
-ALLOCATE(urb_hcon_rf(nvec))
 ALLOCATE(urb_alb_rd_so(nvec))
 ALLOCATE(urb_alb_rd_th(nvec))
-ALLOCATE(urb_hcap_rd(nvec))
-ALLOCATE(urb_hcon_rd(nvec))
 ALLOCATE(urb_alb_wl_so(nvec))
 ALLOCATE(urb_alb_wl_th(nvec))
-ALLOCATE(urb_hcap_wl(nvec))
-ALLOCATE(urb_hcon_wl(nvec))
 ALLOCATE(teb_frac_gz(nvec))
 ALLOCATE(teb_tcool_target(nvec))
 ALLOCATE(teb_theat_target(nvec))
@@ -262,7 +239,6 @@ ALLOCATE(teb_m_sys_rat(nvec))
 ALLOCATE(teb_cap_sys_heat(nvec))
 ALLOCATE(ahf_traffic(nvec))
 ALLOCATE(ahf_industry(nvec))
-ALLOCATE(teb_fai(nvec))
 ALLOCATE(urb_z0_gdn(nvec),urb_z0_o_z0h_gdn(nvec))
 ALLOCATE(urb_alb_gdn(nvec))
 ALLOCATE(urb_emis_gdn(nvec))
@@ -293,18 +269,12 @@ teb_qi_bld_init=XUNDEF
 urb_alb_rf_so=0.40
 urb_alb_rf_th=XUNDEF
 urb_emis_rf=XUNDEF
-urb_hcap_rf=1580000.
-urb_hcon_rf=1.15
 urb_alb_rd_so=0.08
 urb_alb_rd_th=XUNDEF
 urb_emis_rd=XUNDEF
-urb_hcap_rd=1740000.
-urb_hcon_rd=0.82
 urb_alb_wl_so=0.32
 urb_alb_wl_th=XUNDEF
 urb_emis_wl=XUNDEF
-urb_hcap_wl=1580000.
-urb_hcon_wl=1.15
 teb_ctype_bem='BEM'
 teb_lbem_ac=.TRUE.
 teb_ctype_natvent='NONE'
@@ -402,37 +372,14 @@ CALL TEB_PARSE_TOWN_DYNCORR(teb_ctype_zd_town_dyncorr,zd_town_dyncorr,valid_town
 IF (.NOT. valid_town_dyncorr) &
   CALL fail(path,'teb_ctype_zd_town_dyncorr',line_of(o,'teb_ctype_zd_town_dyncorr'),'expected OFF or ZIL2008')
 DO j=1,SIZE(a)
-  IF(a(j)%profile_cell>=0) CYCLE
-  SELECT CASE(a(j)%name)
-  CASE('urb_h_bld','urb_fr_bld','fr_garden','urb_h2w','teb_road_dir','teb_ti_bld_init','teb_qi_bld_init', &
-       'urb_alb_rf_so','urb_alb_rf_th','urb_hcap_rf','urb_hcon_rf','urb_alb_rd_so','urb_alb_rd_th', &
-       'urb_hcap_rd','urb_hcon_rd','urb_alb_wl_so','urb_alb_wl_th','urb_hcap_wl','urb_hcon_wl', &
-       'teb_frac_gz','teb_tcool_target','teb_theat_target','teb_zresidential','teb_dt_res','teb_dt_off', &
-       'teb_bem_inf','teb_bem_vent','teb_bem_cop','teb_cap_sys_rat','teb_m_sys_rat','teb_cap_sys_heat', &
-       'ahf_traffic','ahf_industry','urb_z0_gdn','urb_alb_gdn','urb_emis_gdn','teb_frac_gr','urb_z0_grf', &
-       'urb_z0_o_z0h_gdn','urb_z0_o_z0h_grf', &
-       'urb_alb_grf','urb_emis_grf','teb_fr_panel','teb_rd_irrig_start_m','teb_rd_irrig_end_m', &
-       'teb_rd_irrig_start_h','teb_rd_irrig_end_h','teb_rd_irrig_sum','urb_emis_rf','urb_emis_rd', &
-       'urb_emis_wl','teb_fai','urb_z0_rd','urb_z0_rf','urb_z0_snow')
-    CALL require_count(a(j),1,nvec,path)
-  CASE('urb_d_rf')
-    CALL require_count(a(j),teb_nroof_layer,teb_nroof_layer,path)
-  CASE('urb_d_rd')
-    CALL require_count(a(j),teb_nroad_layer,teb_nroad_layer,path)
-  CASE('urb_d_wl')
-    CALL require_count(a(j),teb_nwall_layer,teb_nwall_layer,path)
-  CASE DEFAULT
-    CALL require_count(a(j),1,1,path)
-  END SELECT
+  IF(is_profile(a(j)%name)) CYCLE
+  CALL check_cell_count(a(j),path,nvec)
   body=assignment_text('tebparams',a(j))
   READ(body,NML=tebparams,IOSTAT=rc,IOMSG=message)
   IF(rc/=0) CALL fail_read(path,a(j),message)
 END DO
-CALL check_layer_depths(path,a,'urb_d_rf',urb_d_rf)
-CALL check_layer_depths(path,a,'urb_d_rd',urb_d_rd)
-CALL check_layer_depths(path,a,'urb_d_wl',urb_d_wl)
 DO j=1,SIZE(a)
-  IF(a(j)%profile_cell>=0) CYCLE
+  IF(is_profile(a(j)%name)) CYCLE
   IF(a(j)%count/=1) CYCLE
   SELECT CASE(a(j)%name)
   CASE('urb_h_bld')
@@ -453,26 +400,14 @@ DO j=1,SIZE(a)
     urb_alb_rf_so=urb_alb_rf_so(1)
   CASE('urb_alb_rf_th')
     urb_alb_rf_th=urb_alb_rf_th(1)
-  CASE('urb_hcap_rf')
-    urb_hcap_rf=urb_hcap_rf(1)
-  CASE('urb_hcon_rf')
-    urb_hcon_rf=urb_hcon_rf(1)
   CASE('urb_alb_rd_so')
     urb_alb_rd_so=urb_alb_rd_so(1)
   CASE('urb_alb_rd_th')
     urb_alb_rd_th=urb_alb_rd_th(1)
-  CASE('urb_hcap_rd')
-    urb_hcap_rd=urb_hcap_rd(1)
-  CASE('urb_hcon_rd')
-    urb_hcon_rd=urb_hcon_rd(1)
   CASE('urb_alb_wl_so')
     urb_alb_wl_so=urb_alb_wl_so(1)
   CASE('urb_alb_wl_th')
     urb_alb_wl_th=urb_alb_wl_th(1)
-  CASE('urb_hcap_wl')
-    urb_hcap_wl=urb_hcap_wl(1)
-  CASE('urb_hcon_wl')
-    urb_hcon_wl=urb_hcon_wl(1)
   CASE('teb_frac_gz')
     teb_frac_gz=teb_frac_gz(1)
   CASE('teb_tcool_target')
@@ -501,8 +436,6 @@ DO j=1,SIZE(a)
     ahf_traffic=ahf_traffic(1)
   CASE('ahf_industry')
     ahf_industry=ahf_industry(1)
-  CASE('teb_fai')
-    teb_fai=teb_fai(1)
   CASE('urb_z0_gdn')
     urb_z0_gdn=urb_z0_gdn(1)
   CASE('urb_z0_o_z0h_gdn')
@@ -560,9 +493,9 @@ CALL check_building(path,a,teb_ctype_bem,teb_lbem_ac,teb_ctype_bem_cool,teb_ctyp
   teb_zresidential,teb_bem_inf,teb_bem_vent,teb_bem_cop,teb_cap_sys_rat,teb_m_sys_rat,teb_cap_sys_heat)
 CALL check_irrigation(path,a,teb_lroad_irrig,teb_rd_irrig_start_m,teb_rd_irrig_end_m, &
   teb_rd_irrig_start_h,teb_rd_irrig_end_h,teb_rd_irrig_sum)
-CALL check_surface(path,a,'rf',urb_alb_rf_so,urb_emis_rf,urb_alb_rf_th,0.03,urb_hcap_rf,urb_hcon_rf)
-CALL check_surface(path,a,'rd',urb_alb_rd_so,urb_emis_rd,urb_alb_rd_th,0.04,urb_hcap_rd,urb_hcon_rd)
-CALL check_surface(path,a,'wl',urb_alb_wl_so,urb_emis_wl,urb_alb_wl_th,0.03,urb_hcap_wl,urb_hcon_wl)
+CALL check_surface(path,a,'rf',urb_alb_rf_so,urb_emis_rf,urb_alb_rf_th,0.03)
+CALL check_surface(path,a,'rd',urb_alb_rd_so,urb_emis_rd,urb_alb_rd_th,0.04)
+CALL check_surface(path,a,'wl',urb_alb_wl_so,urb_emis_wl,urb_alb_wl_th,0.03)
 CALL check_vegetation(path,a,'gdn',urb_z0_gdn,urb_alb_gdn,urb_emis_gdn,urb_z0_o_z0h_gdn,XUNDEF,proxy_phu_gdn)
 CALL check_vegetation(path,a,'grf',urb_z0_grf,urb_alb_grf,urb_emis_grf,urb_z0_o_z0h_grf,XUNDEF,proxy_phu_grf)
 CALL check_initial_state(path,a,teb_ti_bld_init,teb_qi_bld_init,teb_tcool_target,XUNDEF)
@@ -593,9 +526,6 @@ c%sa_uc=1.
 c%teb_nroof_layer=teb_nroof_layer
 c%teb_nroad_layer=teb_nroad_layer
 c%teb_nwall_layer=teb_nwall_layer
-c%urb_d_rf=urb_d_rf
-c%urb_d_rd=urb_d_rd
-c%urb_d_wl=urb_d_wl
 c%teb_nfloor_layer=5
 c%dt=dt
 c%urb_h_bld=urb_h_bld
@@ -609,36 +539,33 @@ c%teb_ti_bld=teb_ti_bld_init
 c%teb_qi_bld=teb_qi_bld_init
 c%urb_alb_rf_so=urb_alb_rf_so
 c%urb_alb_rf_th=urb_alb_rf_th
-c%materials%hcap_rf=SPREAD(urb_hcap_rf,2,teb_nroof_layer)
-c%materials%hcon_rf=SPREAD(urb_hcon_rf,2,teb_nroof_layer)
+c%materials%hcap_rf=1580000.
+c%materials%hcon_rf=1.15
 c%urb_alb_rd_so=urb_alb_rd_so
 c%urb_alb_rd_th=urb_alb_rd_th
-c%materials%hcap_rd=SPREAD(urb_hcap_rd,2,teb_nroad_layer)
-c%materials%hcon_rd=SPREAD(urb_hcon_rd,2,teb_nroad_layer)
+c%materials%hcap_rd=1740000.
+c%materials%hcon_rd=0.82
 c%urb_alb_wl_so=urb_alb_wl_so
 c%urb_alb_wl_th=urb_alb_wl_th
 c%urb_z0_rd=urb_z0_rd
 c%urb_z0_rf=urb_z0_rf
 c%urb_z0_snow=urb_z0_snow
-c%materials%hcap_wl=SPREAD(urb_hcap_wl,2,teb_nwall_layer)
-c%materials%hcon_wl=SPREAD(urb_hcon_wl,2,teb_nwall_layer)
-! A bare FAI is isotropic within each cell. Without a base assignment,
-! use the cell's mean windward projection for all eight directions.
-IF(ANY(a%name=='teb_fai' .AND. a%profile_cell<0)) THEN
-  CALL check_values(path,a,'teb_fai',teb_fai,'expected finite positive FAI',0.,open_lo=.TRUE.)
-  c%teb_fai=SPREAD(teb_fai,2,SIZE(c%teb_fai,2))
-ELSE IF(.NOT.ANY(a%name=='teb_fai' .AND. a%profile_cell==0)) THEN
-  DO k=1,nvec
-    c%teb_fai(k,:)=TEB_WALL_AREA_INDEX(urb_h2w(k),urb_fr_bld(k))/XPI
-  END DO
-END IF
+c%materials%hcap_wl=1580000.
+c%materials%hcon_wl=1.15
+! Defaults are resolved on the original input grid before scattering.
+DO k=1,nvec
+  c%teb_fai(k,:)=TEB_WALL_AREA_INDEX(urb_h2w(k),urb_fr_bld(k))/XPI
+END DO
 ! Apply per-cell overrides last, regardless of the order in the file.
 DO j=1,SIZE(a)
-  IF(a(j)%profile_cell==0) CALL read_column_profile(a(j),c,path)
+  IF(is_profile(a(j)%name) .AND. a(j)%profile_cell==0) CALL read_column_profile(a(j),c,path)
 END DO
 DO j=1,SIZE(a)
   IF(a(j)%profile_cell>0) CALL read_column_profile(a(j),c,path)
 END DO
+CALL check_layer_depths(path,a,'urb_d_rf',c%materials%d_rf)
+CALL check_layer_depths(path,a,'urb_d_rd',c%materials%d_rd)
+CALL check_layer_depths(path,a,'urb_d_wl',c%materials%d_wl)
 ! Explicit inputs were checked before broadcasting. Geometric defaults are
 ! isotropic and have no assignment line, even when another cell has one.
 CALL check_values(path,a(:0),'teb_fai',c%teb_fai(:,1),'expected finite positive FAI from geometry',0.,open_lo=.TRUE.)
@@ -730,9 +657,15 @@ END SUBROUTINE READ_OFFLINE_PARAMETERS
 SUBROUTINE check_layer_depths(path,a,key,depths)
 CHARACTER(LEN=*), INTENT(IN) :: path,key
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)
-REAL, INTENT(IN) :: depths(:)
-CALL check_values(path,a,key,depths,'layer depths must be finite and positive',0.,open_lo=.TRUE.,axis='layer')
-IF(ANY(depths==XUNDEF)) CALL fail(path,key,line_of(a,key),'explicit profile required for this layer count')
+REAL, INTENT(IN) :: depths(:,:)
+INTEGER :: k
+CHARACTER(LEN=16) :: cell
+! Explicit values have been validated. Only missing nondefault depths remain.
+DO k=1,SIZE(depths,1)
+  IF(.NOT.ANY(depths(k,:)==XUNDEF)) CYCLE
+  WRITE(cell,'(I0)') k
+  CALL fail(path,key,line_of(a,key),'explicit profile required for this layer count, cell='//TRIM(cell))
+END DO
 END SUBROUTINE check_layer_depths
 
 SUBROUTINE read_column_profile(a,c,path)
@@ -742,6 +675,12 @@ CHARACTER(LEN=*),INTENT(IN)::path
 SELECT CASE(a%name)
 CASE('teb_fai')
   CALL set_profile(a,c%teb_fai,path)
+CASE('urb_d_rf')
+  CALL set_profile(a,c%materials%d_rf,path)
+CASE('urb_d_rd')
+  CALL set_profile(a,c%materials%d_rd,path)
+CASE('urb_d_wl')
+  CALL set_profile(a,c%materials%d_wl,path)
 CASE('urb_hcap_rf')
   CALL set_profile(a,c%materials%hcap_rf,path)
 CASE('urb_hcon_rf')
@@ -768,7 +707,27 @@ IF(cell>SIZE(target,1)) THEN
   IF(a%name=='teb_fai') CALL fail(path,a%name,a%line,'FAI cell index out of range')
   CALL fail(path,a%name,a%line,'material cell index out of range')
 END IF
-CALL read_profile_values(a,path,profile)
+! Pre-migration FAI and thermal profiles swapped the meanings of bare
+! lists and (:). Equal extents are the only ambiguous multi-value case.
+IF(cell==0 .AND. a%count>1 .AND. a%count==SIZE(target,1) .AND. &
+   a%count==SIZE(target,2) .AND. INDEX(a%name,'urb_d_')/=1) THEN
+  IF(a%cell_list) THEN
+    WRITE(*,'(A,I0,A)') 'WARNING '//TRIM(path)//' line ',a%line,': '//TRIM(a%name)// &
+      '(:) is a cell list. Remove (:) for a common profile.'
+  ELSE
+    WRITE(*,'(A,I0,A)') 'WARNING '//TRIM(path)//' line ',a%line,': '//TRIM(a%name)// &
+      ' is a common profile. Use (:) for a cell list.'
+  END IF
+END IF
+IF(a%cell_list) THEN
+  BLOCK
+    REAL :: cells(SIZE(target,1))
+    CALL read_profile_values(a,path,cells,XUNDEF)
+    target=SPREAD(cells,2,SIZE(target,2))
+  END BLOCK
+  RETURN
+END IF
+CALL read_profile_values(a,path,profile,XUNDEF)
 IF(cell==0) THEN
   target=SPREAD(profile,1,SIZE(target,1))
 ELSE

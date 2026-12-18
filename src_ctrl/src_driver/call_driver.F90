@@ -78,6 +78,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !      11/2026 -- OpenAI Codex
 !        Pass explicit exchange selections into the reference TEB options.
 !      12/2026 -- OpenAI Codex
+!        Set layer depths from material profiles before cold start.
 !        Apply each material scalar to every layer unless a full profile
 !        is supplied. Report the resolved layer inputs.
 !        Resolve town lengths with the same routine as the input checks.
@@ -741,11 +742,7 @@ ALLOCATE(ZTC_ROOF    (1,NROOF_LAYER))
 ALLOCATE(ZD_ROOF     (1,NROOF_LAYER)) 
 ZHC_ROOF(1,:) = ZHC_ROOF_S(1)
 ZTC_ROOF(1,:) = ZTC_ROOF_S(1)
-ZD_ROOF(1,1)  = 0.001      ! thickcness (m) (external layer)
-ZD_ROOF(1,2)  = 0.098      ! thickcness (m)
-ZD_ROOF(1,3)  = 0.132      ! thickcness (m)
-ZD_ROOF(1,4)  = 0.098      ! thickcness (m)
-ZD_ROOF(1,5)  = 0.001      ! thickcness (m) (inner layer)
+ZD_ROOF(1,:) = MATERIALS%D_RF
 
 !============================================================
 !============================================================
@@ -758,11 +755,7 @@ ALLOCATE(ZTC_ROAD    (1,NROAD_LAYER))
 ALLOCATE(ZD_ROAD     (1,NROAD_LAYER)) 
 ZHC_ROAD(1,:) = ZHC_ROAD_S(1)
 ZTC_ROAD(1,:) = ZTC_ROAD_S(1)
-ZD_ROAD(1,1)  = 0.001       ! thickcness (m) (surface layer)
-ZD_ROAD(1,2)  = 0.045296296  ! thickcness (m)
-ZD_ROAD(1,3)  = 0.092592593  ! thickcness (m)
-ZD_ROAD(1,4)  = 0.27777778  ! thickcness (m)
-ZD_ROAD(1,5)  = 0.83333333  ! thickcness (m) (deep soil layer)
+ZD_ROAD(1,:) = MATERIALS%D_RD
 !============================================================
 !============================================================
 ! Wall
@@ -774,11 +767,7 @@ ALLOCATE(ZTC_WALL    (1,NWALL_LAYER))
 ALLOCATE(ZD_WALL     (1,NWALL_LAYER)) 
 ZHC_WALL(1,:) = ZHC_WALL_S(1)
 ZTC_WALL(1,:) = ZTC_WALL_S(1)
-ZD_WALL(1,1)  = 0.001       ! thickcness (m) (external layer)
-ZD_WALL(1,2)  = 0.098       ! thickcness (m)
-ZD_WALL(1,3)  = 0.132       ! thickcness (m)
-ZD_WALL(1,4)  = 0.098       ! thickcness (m)
-ZD_WALL(1,5)  = 0.001       ! thickcness (m) (inner layer)
+ZD_WALL(1,:) = MATERIALS%D_WL
 !============================================================
 !============================================================
 ! Floor and internal mass

@@ -28,7 +28,7 @@
 !!        Read and validate model and forcing input through the shared scanner.
 !!        Check numerical inputs before the first physics call.
 !!        Supply the rated HVAC capacity and air flow before namelist input.
-!!        Broadcast scalar FAI and accept a shared directional profile.
+!!        Route FAI and material inputs through the common profile reader.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
@@ -36,7 +36,7 @@ USE sfc_teb,        ONLY : teb_interface
 USE MODD_TEB_n,     ONLY : TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, &
-                          days_in_month, assignment_text, line_of, supplied, fail, check_values, check_geometry, &
+                          days_in_month, is_profile, assignment_text, line_of, supplied, fail, check_values, check_geometry, &
                           check_roughness, check_timestep, fail_read, &
                           check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
                           check_town_lengths, check_humidity
@@ -437,16 +437,14 @@ NAMELIST /tebparams/ &
   urb_h_bld, urb_fr_bld, &
   fr_garden, urb_h2w, teb_road_dir, &
   teb_ti_bld_init, teb_qi_bld_init, urb_alb_rf_so, &
-  urb_alb_rf_th, urb_emis_rf, urb_hcap_rf, &
-  urb_hcon_rf, urb_alb_rd_so, urb_alb_rd_th, &
-  urb_emis_rd, urb_hcap_rd, urb_hcon_rd, &
+  urb_alb_rf_th, urb_emis_rf, urb_alb_rd_so, urb_alb_rd_th, urb_emis_rd, &
   urb_alb_wl_so, urb_alb_wl_th, urb_emis_wl, &
-  urb_hcap_wl, urb_hcon_wl, teb_frac_gz, &
+  teb_frac_gz, &
   teb_tcool_target, teb_theat_target, teb_zresidential, &
   teb_dt_res, teb_dt_off, teb_bem_inf, &
   teb_bem_vent, teb_bem_cop, teb_cap_sys_rat, &
   teb_m_sys_rat, teb_cap_sys_heat, ahf_traffic, &
-  ahf_industry, teb_fai, teb_frac_gr, &
+  ahf_industry, teb_frac_gr, &
   teb_fr_panel, teb_rd_irrig_start_m, teb_rd_irrig_end_m, &
   teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum, &
   teb_utc_hour, &
@@ -736,7 +734,7 @@ teb_ctype_z0_o_z0h_rd='200'
 teb_ctype_z0_o_z0h_rf='200'
 teb_ctype_z0_o_z0h_town='200'
 urb_z0_snow=XZ0SN
-CALL CTRL_PREPARE_NAMELISTS(TRIM(namelist_path_local),nml_options,nml_parameters,material_profiles,teb_fai(1,:))
+CALL CTRL_PREPARE_NAMELISTS(TRIM(namelist_path_local),nml_options,nml_parameters,material_profiles,teb_fai(1,:),XUNDEF)
 teb_ctype_bem=teb_itype_bem
 teb_ctype_natvent=teb_itype_natvent
 teb_ctype_bem_cool=teb_itype_bem_cool
@@ -785,15 +783,10 @@ IF(.NOT.teb_lwrite_runoff) CALL fail(namelist_path_local,'teb_lwrite_runoff',lin
 IF(teb_lwrite_test_dump) CALL fail(namelist_path_local,'teb_lwrite_test_dump', &
   line_of(nml_options,'teb_lwrite_test_dump'),'src_ctrl does not support block dumps')
 DO item=1,SIZE(nml_parameters)
-  IF(nml_parameters(item)%profile_cell>=0) CYCLE
+  IF(is_profile(nml_parameters(item)%name)) CYCLE
   nml_text=assignment_text('tebparams',nml_parameters(item))
   READ(nml_text,NML=tebparams,IOSTAT=rc,IOMSG=nml_message)
   IF(rc/=0) CALL fail_read(namelist_path_local,nml_parameters(item),nml_message)
-  IF(nml_parameters(item)%name=='teb_fai') THEN
-    CALL check_values(namelist_path_local,nml_parameters,'teb_fai',teb_fai(:,1), &
-      'expected finite positive FAI',0.,open_lo=.TRUE.)
-    teb_fai(1,:)=teb_fai(1,1)
-  END IF
 END DO
 ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
   CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr,teb_fr_panel,teb_frac_gz, &
@@ -809,9 +802,9 @@ ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
     teb_zresidential,teb_bem_inf,teb_bem_vent,teb_bem_cop,teb_cap_sys_rat,teb_m_sys_rat,teb_cap_sys_heat)
   CALL check_irrigation(path,a,teb_lroad_irrig,teb_rd_irrig_start_m,teb_rd_irrig_end_m, &
     teb_rd_irrig_start_h,teb_rd_irrig_end_h,teb_rd_irrig_sum)
-  CALL check_surface(path,a,'rf',urb_alb_rf_so,urb_emis_rf,urb_alb_rf_th,0.03,urb_hcap_rf,urb_hcon_rf)
-  CALL check_surface(path,a,'rd',urb_alb_rd_so,urb_emis_rd,urb_alb_rd_th,0.04,urb_hcap_rd,urb_hcon_rd)
-  CALL check_surface(path,a,'wl',urb_alb_wl_so,urb_emis_wl,urb_alb_wl_th,0.03,urb_hcap_wl,urb_hcon_wl)
+  CALL check_surface(path,a,'rf',urb_alb_rf_so,urb_emis_rf,urb_alb_rf_th,0.03)
+  CALL check_surface(path,a,'rd',urb_alb_rd_so,urb_emis_rd,urb_alb_rd_th,0.04)
+  CALL check_surface(path,a,'wl',urb_alb_wl_so,urb_emis_wl,urb_alb_wl_th,0.03)
   CALL check_vegetation(path,a,'gdn',[urb_z0_gdn],[urb_alb_gdn],[urb_emis_gdn],[urb_z0_o_z0h_gdn])
   IF(teb_lgarden .AND. (teb_ctype_garden=='EXT' .OR. teb_ctype_garden=='EXT_NEU')) &
     CALL check_values(path,a,'urb_z0_gdn',[urb_z0_gdn],'external garden requires z0 < XUNDEF',hi=XUNDEF,open_hi=.TRUE.)

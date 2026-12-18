@@ -146,9 +146,7 @@ def prepare(layout: bc.Layout, args) -> int:
         options = {name: value for name, value in overrides.items() if name in OPTION_NAMES}
         params = {name: value for name, value in overrides.items() if name not in OPTION_NAMES}
         text = bc.render_namelist(ctrl_tpl, bc.GROUP_CTRL_OPTS, options)
-        existing = bc.group_values(text, bc.GROUP_CTRL_PARAMS)
-        material_scalars = [key[:-3] for key in profiles if key[:-3] in existing]
-        removals = list(spec.get('ctrl_param_removals') or ()) + material_scalars
+        removals = list(spec.get('ctrl_param_removals') or ())
         if removals:
             text = bc.remove_namelist_items(text, bc.GROUP_CTRL_PARAMS, removals)
         params.update(profiles)

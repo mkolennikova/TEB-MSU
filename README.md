@@ -161,18 +161,18 @@ W:/Work_TEB/TEB-Ru/my-build/bin/TEB_offline_dev.exe -param_nml parameters.nml -f
 The parameter file contains `&tebopts` (runtime `nvec`, timestep `dt`, common scheme settings
 and output switches) and `&tebparams` (physical parameters and initial values).
 In `src_dev`, the CBS switch, H/W threshold and transition width belong in `&tebopts`.
-For an ordinary cell-dependent parameter, supply one literal for the whole block
-or exactly `nvec` literals. Repetition notation, null elements, partial indexed
-assignments and duplicate assignments are rejected. Omitted parameters retain
-their defaults. The forcing file retains the common `&tebforcing` series.
+In `&tebparams`, an unindexed scalar applies to the entire block. Both
+trees accept full profiles without indices for `teb_fai` (eight directions)
+and `urb_d_*`, `urb_hcap_*` and `urb_hcon_*` (one value per layer).
+In `src_dev`, use `key(:)` for exactly `nvec` values in input-cell order
+and `key(i,:)` for the profile of cell `i`. Defaults and the shared
+`&tebforcing` series are unchanged.
 
-For `teb_fai`, `urb_hcap_*` and `urb_hcon_*`, a bare list in `src_dev`
-always follows cell order. Use `(:)` for a common profile of directions or
-layers in either tree and `(:, i)` to override input cell `i` in `src_dev`.
-When migrating older files, write directional lists as `teb_fai(:)`, even
-with `nvec=8`. In `src_ctrl`, material scalars and defaults now apply to
-all five layers. See the [profile rules](docs/TEB_MSU_variables_description.md#21-input-rules)
-and [material migration instructions](docs/TEB_MSU_variables_description.md#29-layer-configuration).
+**Migrating existing files.** Change old cell lists to `key(:)`, remove
+`(:)` from old common profiles and change `(:,i)` to `(i,:)`. Review
+lists where the number of cells equals the number of layers or directions.
+See the [input and migration rules](docs/TEB_MSU_variables_description.md#21-input-rules)
+and [layer examples](docs/TEB_MSU_variables_description.md#29-layer-configuration).
 
 ```fortran
 &tebopts
@@ -183,11 +183,13 @@ and [material migration instructions](docs/TEB_MSU_variables_description.md#29-l
  teb_lcbs_scheme=.TRUE.,
 /
 &tebparams
- urb_h_bld=12.,20.,28.,
+ urb_h_bld(:)=12.,20.,28.,
  urb_h2w=1.5,
- ahf_traffic=0.,20.,40.,
- teb_fai=.2,.3,.4,
- teb_fai(:,2)=.1,.2,.3,.4,.5,.6,.7,.8,
+ ahf_traffic(:)=0.,20.,40.,
+ teb_fai(:)=.2,.3,.4,
+ urb_d_rf=.001,.098,.132,.098,.001,
+ urb_d_rf(2,:)=.002,.10,.16,.10,.002,
+ teb_fai(2,:)=.1,.2,.3,.4,.5,.6,.7,.8,
 /
 ```
 
@@ -219,7 +221,7 @@ python -B python_tests/check_offline_block.py --out-root W:/Work_TEB/TEB-Ru/bloc
 ```
 
 The suite checks `nvec=1,2,7,16,31`, explicit parameter lists, common forcing,
-cell lists and directional FAI profiles with `nvec=8`,
+cell lists and profiles with `nvec=8` for FAI and `nvec=5` for materials,
 independent reference processes, masks, permutations, all three CSV streams and
 restart inside a runoff interval. Instrumented external API copies check both
 inter-step memory loads and their deliberate removal. `--quick` reduces the

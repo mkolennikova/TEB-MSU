@@ -58,9 +58,11 @@ The eleven containers hold **466 fields**. The 246 fields in `DMT` are checked b
 
 For roof, road and walls, `TEB_HOST` allocates arrays using the positive layer counts supplied to `teb_interface`. Work containers are recreated when sizes change between calls; prognostic state remains host-owned and is loaded before each column calculation. Building floor and internal mass retain five layers.
 
-`urb_d_rf`, `urb_d_rd`, `urb_d_wl` are optional one-dimensional thickness profiles shared by the entire API call. `TEB_CHECK_LAYER_DEPTHS` checks length, finiteness and positivity before calculation. Omitting a profile is allowed for five layers and selects standard depths. `TEB_FILL_DERIVED` writes profiles into `TPARAMS%XD_ROOF/XD_ROAD/XD_WALL` and applies input `urb_hcap_*` and `urb_hcon_*` to every layer of the corresponding surface. Initial temperatures use actual layer counts. Namelist parameters and defaults are in [§2.9 of the variable reference](TEB_MSU_variables_description.md#29-layer-configuration).
+The optional `material_profiles` argument to `teb_interface` has type `TEB_MATERIAL_PROFILES_t` from `MODD_TEB_PARAMS_n`. It supplies six heat capacity and conductivity arrays (`HCAP_*`, `HCON_*`) of shape `(nvec, layer_count)`. They replace the uniform material values for each active column before physics. The offline driver also allocates `D_RF`, `D_RD` and `D_WL` with the same shape for each surface's thicknesses in metres. It resolves [namelist profiles](TEB_MSU_variables_description.md#29-layer-configuration) in input order and copies each complete row with the cell state.
 
-The optional `material_profiles` argument to `teb_interface` has type `TEB_MATERIAL_PROFILES_t` from `MODD_TEB_PARAMS_n`. It supplies all six arrays of shape `(nvec, layer_count)` for the corresponding surfaces. For each active column these arrays replace the uniformly filled heat capacities and conductivities before physics. The offline driver resolves its namelist into this type and copies complete profiles with the column state.
+The three `D_*` fields follow the original six fields in both trees. Existing positional constructors keep the order `HCAP_RF`, `HCON_RF`, `HCAP_RD`, `HCON_RD`, `HCAP_WL`, `HCON_WL`. Recompile callers with the updated type definition. The reference driver uses fixed five-element arrays initialized with the standard thicknesses.
+
+In `src_dev`, external hosts may leave any `D_*` component unallocated. For that surface, a one-dimensional `urb_d_rf`, `urb_d_rd` or `urb_d_wl` argument supplies shared thicknesses. Supplying both forms for one surface is an error. With neither input, the five-layer defaults apply. `PREPARE_DEPTHS` checks the dimensions and calls `TEB_CHECK_LAYER_DEPTHS` for shared inputs. Active rows must be finite, positive and different from `XUNDEF`. `TEB_FILL_DERIVED` places the selected profiles in `TPARAMS%XD_ROOF`, `XD_ROAD` and `XD_WALL` before cold-start temperatures are computed.
 
 **Momentum roughness inputs.** Each call to `teb_interface` requires three `REAL, DIMENSION(nvec), INTENT(IN)` arrays in metres. The arguments follow `urb_alb_wl_th` in the positional interface. Each value must be finite and positive in every active urban column, including `urb_z0_snow` on snow-free steps. To reproduce the offline defaults, fill `urb_z0_rd` with `0.05`, `urb_z0_rf` with `0.15` and `urb_z0_snow` with `0.001`. Recompile the host against the updated `sfc_teb` module.
 
@@ -236,7 +238,7 @@ The block options include surface switches `LGARDEN` and `LGREENROOF`, model nam
 
 `teb_interface` parses all five selectors once per call before the column loop. `TEB_FILL_PARAMS` copies the resulting `TEB_Z0H_RULE_t` values to `TZ0H_ROAD`, `TZ0H_ROOF`, `TZ0H_TOWN`, `TZ0H_GARDEN` and `TZ0H_GREENROOF`. Each rule has a `CFORM` tag. Only `RATIO` uses the numeric `XRATIO` payload. `KANDA07` and `BRUT82` use local flow conditions. `EXTERNAL` obtains a ratio from `EXT`. Thermal lengths are computed within the applicable exchange paths. The exchange algorithm is selected independently.
 
-Offline checkpoint format 7 is unchanged. The parameter file checksum must match on restart, including the spelling of each ratio. The five options come from that file, and the vegetation ratios are restored by saved column ID for formats 4–7. The legacy scalar slots in the packet are ignored after reading. Format 5 and later preserve the per-cell `1/L` history. Format 4 requires both town stability options to be `'OFF'`.
+The parameter file checksum must match on restart, including the spelling of each ratio. The five options come from that file, and the vegetation ratios are restored by saved column ID for formats 4–8. The legacy scalar slots in the packet are ignored after reading. Format 5 and later preserve the per-cell `1/L` history. Format 4 requires both town stability options to be `'OFF'`.
 
 ### 5.3 `TPARAMS` — TEB parameters (`TEB_PARAMS_t`, 41 param + 4 flux)
 
@@ -244,7 +246,9 @@ Static geometry/materials: fractions (`XBLD`, `XROAD`, `XGARDEN`, `XGREENROOF`),
 
 `XZ0_ROAD`, `XZ0_ROOF` and `XZ0_SNOW` hold the nominal momentum roughness lengths from `urb_z0_rd`, `urb_z0_rf` and `urb_z0_snow`. `URBAN_DRAG` applies the [road height limit](TEB_MSU_variables_description.md#23-urban-aerodynamics) locally for both exchange paths. `URBAN_SNOW_EVOL` uses the same `XZ0_SNOW` for snow on the road and roof. `XROUGH_DOE_ROOF` and `XROUGH_DOE_WALL` are dimensionless DOE-2 convection multipliers.
 
-Offline checkpoint format 7 stores all three roughness arrays in block order. Formats 4–6 restore them from the matching parameter file using the saved column IDs. Formats 6 and 7 store the complete material profiles. Formats 4 and 5 restore the saved material scalars uniformly across layers.
+Offline checkpoint format 8 stores the full thickness arrays in block order. Formats 4–7 contain a shared thickness vector for each surface, expanded over all cells on read. Finish runs with the original executable when an old namelist needs [migration](TEB_MSU_variables_description.md#21-input-rules).
+
+Formats 7 and 8 store all three roughness arrays in block order. Formats 4–6 restore them from the matching parameter file using the saved column IDs. Formats 6–8 store the complete heat capacity and conductivity profiles. Formats 4 and 5 restore the saved material scalars uniformly across layers.
 
 ### 5.4 `TSTATE` — TEB state (`TEB_t`, 10 state + 1 reserved)
 

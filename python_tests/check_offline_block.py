@@ -280,10 +280,14 @@ def write_physics(path, cfg, overrides=None):
     values.update(PROFILE_OVERRIDES[cfg['profile']])
     values['dt'] = repr(cfg.get('dt', 300.))
     if overrides:
+        # Replace fixture defaults with explicit cell lists. Insert overrides
+        # in the requested order so both base/override orders can be tested.
+        for key in overrides:
+            values.pop(key.removesuffix('(:)'), None)
         values.update(overrides)
         values = {name: value for name, value in values.items() if value is not None}
         for surface in ('rf', 'rd', 'wl'):
-            if 'urb_emis_' + surface in overrides:
+            if any(k.removesuffix('(:)') == 'urb_emis_' + surface for k in overrides):
                 values.pop('urb_alb_' + surface + '_th', None)
     enabled = nml_value(cfg.get('model_log', False))
     opts = dict(nvec=str(cfg['nvec']), teb_lwrite_output=enabled,
@@ -575,7 +579,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         for profile in ('DEF', 'BEM_WANG', 'COMBINED_EXT'):
             scalar = self.run(nvec=7, profile=profile)
             values = dict(BASE_PARAMETERS, **PROFILE_OVERRIDES[profile])
-            repeated = {name: ', '.join([values[name]] * 7)
+            repeated = {name + '(:)': ', '.join([values[name]] * 7)
                         for name in ('urb_h_bld', 'urb_h2w', 'urb_hcap_rd',
                                      'ahf_traffic', 'teb_tcool_target', 'teb_qi_bld_init',
                                      'teb_fai', 'urb_z0_rd', 'urb_z0_rf', 'urb_z0_snow')}
@@ -585,11 +589,12 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         fai = '0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8'
         values = tuple(map(float, fai.split(',')))
         for by_cell in (True, False):
-            params = {'teb_fai': fai} if by_cell else {'teb_fai': None, 'teb_fai(:)': fai}
+            params = {'teb_fai(:)' if by_cell else 'teb_fai': fai}
             eight = self.run(nvec=8, nsteps=2, profile='WANG', parameters=params)
             log = (eight.directory / 'run.log').read_text(encoding='utf-8')
-            if ('Use teb_fai(:) for eight directions' in log) != by_cell:
-                raise AssertionError('Expected the FAI migration warning only for a bare list of eight')
+            warning = 'teb_fai(:) is a cell list' if by_cell else 'teb_fai is a common profile'
+            if log.count(warning) != 1:
+                raise AssertionError('Missing or repeated FAI migration warning')
             fields = [eight.field(f'teb_fai[{i}]') for i in range(1, 9)]
             for record in eight.before:
                 expected = (values[record.meta[2] - 1],) * 8 if by_cell else values
@@ -597,7 +602,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                     raise AssertionError('nvec=8 was confused with the eight FAI directions')
         self.record('fai_cells_and_directions_when_nvec_equals_eight')
         long_list = ', '.join(['1.3815800000000000'] * 257)
-        long_case = self.run(nvec=257, nsteps=1, profile='DEF', parameters={'urb_h2w': long_list})
+        long_case = self.run(nvec=257, nsteps=1, profile='DEF', parameters={'urb_h2w(:)': long_list})
         if any(r.data[long_case.field('urb_h2w')] != 1.38158 for r in long_case.before):
             raise AssertionError('A long namelist record was truncated')
         self.record('long_namelist_record', nvec=257, characters=len(long_list))
@@ -624,10 +629,9 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         }
         common = dict(teb_ctype_bem="'BEM'", teb_ctype_wind="'WANG'",
                       teb_ti_bld_init=None, teb_qi_bld_init=None,
-                      teb_fai=None)
+                      teb_fai=fai)
         common.update(teb_ctype_z0_o_z0h_gdn="'EXTERNAL'", teb_ctype_z0_o_z0h_grf="'EXTERNAL'")
-        common['teb_fai(:)'] = fai
-        parameters = dict(common, **{name: ', '.join(map(repr, values))
+        parameters = dict(common, **{name + '(:)': ', '.join(map(repr, values))
                                     for name, values in series.items()})
         cfg = dict(nvec=7, nblocks=2, nsteps=0, profile='COMBINED_EXT',
                    forcing_source='FILE', forcing_nml=forcing.as_posix(), model_log=True,
@@ -655,7 +659,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                         raise AssertionError(f'Common forcing differs across cells: {name}')
         for record in block.before:
             for direction in range(1, 9):
-                expected = float(common['teb_fai(:)'].split(',')[direction-1])
+                expected = float(common['teb_fai'].split(',')[direction-1])
                 if record.data[block.field(f'teb_fai[{direction}]')] != expected:
                     raise AssertionError('FAI profile was not broadcast across the block')
         flow = block.field('teb_m_sys_rat')
@@ -735,8 +739,8 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         self.record('cbs_options', nvec=3, threshold=0.8, width=0.4)
 
         aero = self.run(nvec=2, nsteps=3, profile='CBS', model_log=True, parameters={
-            'urb_z0_rd': '0.12, 0.18',
-            'urb_h_bld': '12., 2.',  # The second cell caps road z0 at 0.1 m.
+            'urb_z0_rd(:)': '0.12, 0.18',
+            'urb_h_bld(:)': '12., 2.',  # The second cell caps road z0 at 0.1 m.
             'urb_z0_rf': '0.25',
             'teb_ctype_exch_rd': "'DELAGE'",
             'teb_ctype_z0_o_z0h_rd': "'80'",
@@ -775,11 +779,11 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             numeric = self.run(**cfg, parameters={**surface, **values})
             quoted = self.run(**cfg, parameters={**surface, **dict(zip(keys, ("'80'", "'90'", "'100'", "'1'", "'5'")))})
             equivalent = [quoted]
-            for form in ('scalar', 'list'):
+            for suffix in ('', '(:)'):
                 equivalent.append(self.run(**cfg, parameters={
                     **surface, **values, keys[3]: "'EXTERNAL'", keys[4]: "'EXTERNAL'",
-                    'urb_z0_o_z0h_gdn': '1.' if form == 'scalar' else '1., 1.',
-                    'urb_z0_o_z0h_grf': '5.' if form == 'scalar' else '5., 5.'}))
+                    'urb_z0_o_z0h_gdn' + suffix: '1.' if not suffix else '1., 1.',
+                    'urb_z0_o_z0h_grf' + suffix: '5.' if not suffix else '5., 5.'}))
             for run in equivalent:
                 self.comparisons += compare_reference(run, {1: numeric, 2: numeric})
                 for name in numeric.directory.glob('TEB_*.csv'):
@@ -788,7 +792,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             # The original cell ID selects the two independent ratio lists.
             mixed = self.run(**cfg, parameters={
                 **surface, keys[3]: "'EXTERNAL'", keys[4]: "'EXTERNAL'",
-                'urb_z0_o_z0h_gdn': '1., 8.', 'urb_z0_o_z0h_grf': '5., 1.'})
+                'urb_z0_o_z0h_gdn(:)': '1., 8.', 'urb_z0_o_z0h_grf(:)': '5., 1.'})
             for cell in (1, 2):
                 with (mixed.directory/f'TEB_output_b1_c{cell}.csv').open(newline='') as stream:
                     rows = list(csv.DictReader(stream, delimiter=';'))
@@ -841,7 +845,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             dict(urb_z0_rd=.05, urb_z0_rf=.12, urb_z0_snow=.001),
             dict(urb_z0_rd=.08, urb_z0_rf=.25, urb_z0_snow=.002),
         ]
-        params = {key: ', '.join(repr(column[key]) for column in columns) for key in defaults}
+        params = {key + '(:)': ', '.join(repr(column[key]) for column in columns) for key in defaults}
         refs = {i: self.run(nblocks=cfg['nblocks'], profile=cfg['profile'], nsteps=cfg['nsteps'],
                             parameters={key: repr(value) for key, value in column.items()})
                 for i, column in enumerate(columns, 1)}
@@ -885,7 +889,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                         raise AssertionError('Shared layer depths differ between cells')
             self.record('variable_layer_counts', layers=counts, nvec=7)
 
-        # All material inputs retain scalar-or-nvec semantics, independently
+        # Explicit cell lists broadcast within each cell, independently
         # of the layer count and the common vertical depth profile.
         params = profiles(3, 7, 2)
         material = {name: [base + k*step for k in range(7)]
@@ -893,7 +897,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                         ('urb_hcap_rf', 1.1e6, 1.e5), ('urb_hcon_rf', .7, .1),
                         ('urb_hcap_rd', 1.2e6, 1.e5), ('urb_hcon_rd', .8, .1),
                         ('urb_hcap_wl', 1.3e6, 1.e5), ('urb_hcon_wl', .9, .1))}
-        listed = dict(params, **{name: ', '.join(map(repr, values))
+        listed = dict(params, **{name + '(:)': ', '.join(map(repr, values))
                                 for name, values in material.items()})
         block = self.run(nvec=7, profile='BEM', parameters=listed)
         refs = {k+1: self.run(profile='BEM', parameters=dict(
@@ -940,44 +944,56 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
     def material_profiles(self):
         sizes = {'rf': 5, 'rd': 5, 'wl': 2}
         common = {
+            'urb_d_rf': (.001, .098, .132, .098, .001),
             'urb_hcap_rf': (1580000, 1700000, 1300000, 1127845.62, 52030),
             'urb_hcon_rf': (1.15, 1.15, 1.15, .095454545, .03),
             'urb_hcap_rd': (1740000,),
             'urb_hcap_wl': (1580000, 1127845.6),
             'urb_hcon_wl': (1.15, .095454545),
         }
-        by_cell = (.72, .82, .92, 1.02, 1.12)
+        # Cells 1 and 2 differ only in the deep roof conductivity.
+        by_cell = (.72, .72, .92, 1.02, 1.12)
+        depths = (.06, .06, .08, .09, .10)
+        wall = {('urb_d_wl', i): (.1, d) for i, d in enumerate((.2, .2, .23, .24, .25), 1)}
         overrides = {
+            **wall,  # Nondefault layer count with no base: cover all cells.
+            ('urb_d_rf', 4): (.04,),
+            ('urb_d_rd', 5): (.001, .045, .09, .27, .83),
             ('urb_hcon_rf', 2): (1.15, 1.15, 1.15, .20, .06),
             ('urb_hcon_rd', 3): (.82, .82, 1.976584, .5915493, .4),
             ('urb_hcap_rd', 4): (2100000,),
         }
-        geometry = {'teb_nwall_layer': '2', 'urb_d_wl': '.1, .2'}
+        geometry = {'teb_nwall_layer': '2'}
 
         def values(profile):
             return ', '.join(map(str, profile))
 
-        params = dict(geometry, **dict.fromkeys(common))
+        params = dict(geometry)
         # Individual assignments precede the common ones to exercise precedence.
-        params.update({f'{name}(:, {i})': values(profile) for (name, i), profile in overrides.items()})
-        params.update({name + '(:)': values(profile) for name, profile in common.items()})
-        params['urb_hcon_rd'] = values(by_cell)
+        params.update({f'{name}({i}, :)': values(profile) for (name, i), profile in overrides.items()})
+        params.update({name: values(profile) for name, profile in common.items()})
+        params['urb_hcon_rd(:)'] = values(by_cell)
+        params['urb_d_rd(:)'] = values(depths)
         cfg = dict(nvec=5, nsteps=10, profile='BEM', parameters=params)
         block = self.run(**cfg)
 
         expected = {}
         refs = {}
+        log = (block.directory / 'run.log').read_text(encoding='utf-8')
+        for warning in ('urb_hcap_rf is a common profile', 'urb_hcon_rd(:) is a cell list'):
+            if log.count(warning) != 1:
+                raise AssertionError(f'Missing or repeated warning for nvec=5: {warning}')
         for i, conductivity in enumerate(by_cell, start=1):
-            profiles = dict(common, urb_hcon_rd=(conductivity,))
+            profiles = dict(common, urb_hcon_rd=(conductivity,), urb_d_rd=(depths[i-1],))
             profiles.update({name: row for (name, cell), row in overrides.items() if cell == i})
-            scalar = dict(geometry, **dict.fromkeys(profiles))
+            scalar = dict(geometry)
             for name, row in profiles.items():
-                scalar[name + '(:)'] = values(row)
-                surface = name[-2:]
+                scalar[name] = values(row)
+                _, prop, surface = name.split('_')
                 if len(row) == 1:
                     row *= sizes[surface]
                 for layer, value in enumerate(row, start=1):
-                    expected[i, surface, layer, name[4:8]] = value
+                    expected[i, surface, layer, 'depth' if prop == 'd' else prop] = value
             refs[i] = self.run(profile='BEM', nsteps=10, parameters=scalar)
         self.comparisons += compare_reference(block, refs)
         roof = block.field('teb_troof[1]')
@@ -991,12 +1007,29 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                 for row in csv.DictReader(stream, delimiter=';'):
                     if row['surface'] in sizes:
                         key = int(row['cell']), row['surface'], int(row['layer'])
-                        for prop in ('hcap', 'hcon'):
+                        for prop in ('depth', 'hcap', 'hcon'):
                             actual[(*key, prop)] = float(row[prop])
+            with (run.directory / 'parameters.csv').open(encoding='utf-8', newline='') as stream:
+                table = {(int(row['cell']), row['parameter']): float(row['value'])
+                         for row in csv.DictReader(stream, delimiter=';') if row['parameter'].startswith('urb_d_')}
+            if table != {(i, f'urb_d_{x}[{k}]'): v for (i, x, k, p), v in expected.items() if p == 'depth'}:
+                raise AssertionError(f'Incorrect depth metadata: {run.directory}')
             if actual != expected:
                 raise AssertionError(f'Profile metadata differs by original cell ID: {run.directory}')
 
         check_metadata(block)
+        # An override without a base leaves the default thicknesses intact
+        # in the other columns, including after reordering.
+        partial = self.run(profile='BEM', nsteps=3, nvec=3, permute_step=1, parameters={'urb_d_rd(2,:)': '.07'})
+        default = self.run(profile='BEM', nsteps=3)
+        changed = self.run(profile='BEM', nsteps=3, parameters={'urb_d_rd': '.07,.07,.07,.07,.07'})
+        self.comparisons += compare_reference(partial, {1: default, 2: changed, 3: default})
+        # Cell-dependent uniform depths and equivalent layer profiles must
+        # agree even for a single nondefault layer.
+        point = self.run(profile='DEF', nsteps=2, parameters={'teb_nwall_layer': '1', 'urb_d_wl': '.1'})
+        for form, data in (('urb_d_wl', '.1'), ('urb_d_wl(:)', '.1, .1')):
+            result = self.run(profile='DEF', nvec=2, nsteps=2, parameters={'teb_nwall_layer': '1', form: data})
+            self.comparisons += compare_reference(result, {1: point, 2: point})
         serial = self.run(**cfg, layout='SERIAL')
         self.comparisons += compare_reference(serial, refs)
         cfg.update(mask_stride=3, permute_step=2, scenario='SINGLE', parameter='urb_hcap_rd',
@@ -1024,26 +1057,28 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         heights = (.5, .75, 1., 1.25)
         cfg = dict(nvec=4, nblocks=2, nsteps=8, profile='WANG')
         options = dict(teb_ctype_z0_town="'MACDONALD1998'")
-        overrides = {'teb_fai(:, 2)': ','.join(map(str, directions)), 'teb_fai(:,4)': '.28'}
-        common = dict(options, urb_h2w=','.join(map(str, heights)), **overrides)
+        overrides = {'teb_fai(2,:)': ','.join(map(str, directions)), 'teb_fai(4,:)': '.28'}
+        common = {**options, 'urb_h2w(:)': ','.join(map(str, heights))}
         cell_values = (.17, .23, .31, .48)
         for base in ('teb_fai', 'teb_fai(:)', None):
-            # The cell list precedes the overrides. The common profile follows them.
-            params = dict(common, teb_fai=None)
-            if base == 'teb_fai':
+            # Exercise both orders and the geometric fallback.
+            params = dict(common)
+            if base is None:
+                params['teb_fai'] = None
+            elif base == 'teb_fai(:)':
                 params[base] = ','.join(map(str, cell_values))
-            elif base:
-                params[base] = '.37'
+            params.update(overrides)
+            if base == 'teb_fai':
+                params[base] = ','.join(['.37'] * 8)
             expected = {}
             refs = {}
             for cell, hw in enumerate(heights, 1):
                 default = .37 if base else 2. * hw * (1. - .4) / math.pi
-                if base == 'teb_fai':
+                if base == 'teb_fai(:)':
                     default = cell_values[cell - 1]
                 values = {2: directions, 4: (.28,) * 8}.get(cell, (default,) * 8)
                 expected[cell] = values
-                point = dict(options, urb_h2w=str(hw), teb_fai=None)
-                point['teb_fai(:)'] = ','.join(map(str, values))
+                point = dict(options, urb_h2w=str(hw), teb_fai=','.join(map(str, values)))
                 refs[cell] = self.run(**dict(cfg, nvec=1, source_nvec=4, sample_column=cell,
                                              parameters=point))
 
@@ -1062,8 +1097,9 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
 
             run_cfg = dict(cfg, parameters=params, permute_step=2)
             check(self.run(**run_cfg))
-            if base != 'teb_fai(:)':
-                checkpoint = self.work / 'checks' / f'fai_{base}_checkpoint.bin'
+            if base != 'teb_fai':
+                label = 'cells' if base else 'geometry'
+                checkpoint = self.work / 'checks' / f'fai_{label}_checkpoint.bin'
                 check(self.run(**run_cfg, stop_after=5, checkpoint_file=str(checkpoint)))
                 check(self.run(**run_cfg, restart_file=str(checkpoint)))
         self.record('common_and_cell_fai_profiles', nvec=4, nblocks=2, permutation=True, restart=True)
@@ -1077,7 +1113,19 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'fractional_layers': ("&tebopts teb_nwall_layer=2.5 / &tebparams /", 'teb_nwall_layer'),
             'layer_count_list': ("&tebopts nvec=3,teb_nroof_layer=3,3,3 / &tebparams /", 'teb_nroof_layer'),
             'missing_depths': ("&tebopts teb_nroof_layer=3 / &tebparams /", 'urb_d_rf'),
-            'depth_short': ("&tebopts / &tebparams urb_d_rf=.2 /", 'urb_d_rf'),
+            'depth_short': ("&tebopts / &tebparams urb_d_rf=.2,.3 /", 'expected 1 or 5'),
+            'depth_invalid_default': ("&tebparams urb_d_rf=1.e20 /", 'reserved XUNDEF'),
+            'depth_missing_cell': ("&tebopts nvec=3,teb_nroad_layer=2 / "
+                                   "&tebparams urb_d_rd(3,:)=.1,.2 urb_d_rd(1,:)=.1 /", 'cell=2'),
+            'depth_bad_cell': ("&tebopts nvec=2 / &tebparams urb_d_rf(:)=.1,0. urb_d_rf(2,:)=.1 /", 'cell=2'),
+            'depth_bad_layer': ("&tebparams urb_d_rd(1,:)=.1,.2,.3,0.,.5 /", 'layer=4, cell=1'),
+            'depth_short_list': ("&tebopts nvec=3 / &tebparams urb_d_wl(:)=.2 /", 'expected exactly 3'),
+            'old_override': ("&tebparams urb_hcon_rf(:,1)=.1 /", 'Use urb_hcon_rf(i,:)'),
+            'old_list': ("&tebopts nvec=2 / &tebparams urb_h_bld=10.,20. /", 'require urb_h_bld(:)'),
+            'ordinary_profile': ("&tebparams urb_h_bld(1,:)=10. /", 'expected (:)'),
+            'scalar_utc': ("&tebparams teb_utc_hour(:)=0 /", 'scalar only'),
+            'scalar_garden': ("&tebparams proxy_phu_gdn(:)=.5 /", 'scalar only'),
+            'scalar_greenroof': ("&tebparams proxy_phu_grf(:)=.5 /", 'scalar only'),
             'depth_per_cell': ("&tebopts nvec=3 / &tebparams urb_d_rf="+','.join(['.1']*15)+" /", 'urb_d_rf'),
             'depth_negative': ("&tebopts / &tebparams urb_d_wl=.001,.1,-.1,.1,.001 /", 'urb_d_wl'),
             'depth_zero': ("&tebopts / &tebparams urb_d_rd=.001,.1,0.,.1,.001 /", 'urb_d_rd'),
@@ -1086,47 +1134,47 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'depth_repeat': ("&tebopts / &tebparams urb_d_rf=5*.1 /", 'urb_d_rf'),
             'depth_null': ("&tebopts / &tebparams urb_d_rf=.1,.1,,.1,.1 /", 'urb_d_rf'),
             'depth_wrong_group': ("&tebopts urb_d_rf=.001,.1,.1,.1,.001 / &tebparams /", 'urb_d_rf'),
-            'material_short': ("&tebparams urb_hcon_rf(:)=.1,.2 /", 'expected 1 or 5'),
-            'material_out_of_range': ("&tebopts nvec=2 / &tebparams urb_hcap_wl(:,3)=1000000. /",
+            'material_short': ("&tebparams urb_hcon_rf=.1,.2 /", 'expected 1 or 5'),
+            'material_out_of_range': ("&tebopts nvec=2 / &tebparams urb_hcap_wl(3,:)=1000000. /",
                                       'material cell index out of range'),
-            'material_zero_index': ("&tebparams urb_hcon_rf(:,0)=.1 /", 'positive material cell index'),
-            'material_duplicate_override': ("&tebopts nvec=2 / &tebparams urb_hcon_rf(:,2)=.1 urb_hcon_rf(:,02)=.2 /",
+            'material_zero_index': ("&tebparams urb_hcon_rf(0,:)=.1 /", 'positive cell index'),
+            'material_duplicate_override': ("&tebopts nvec=2 / &tebparams urb_hcon_rf(2,:)=.1 urb_hcon_rf(02,:)=.2 /",
                                             'duplicate parameter'),
             'material_duplicate_common': ("&tebparams urb_hcap_rf(:)=1000000. urb_hcap_rf(:)=2000000. /",
                                           'duplicate parameter'),
             'material_conflict': ("&tebparams urb_hcon_rd=.2 urb_hcon_rd(:)=.1 /", 'cannot combine'),
-            'material_zero': ("&tebparams urb_hcap_wl(:,1)=0. /", 'finite positive material'),
+            'material_zero': ("&tebparams urb_hcap_wl(1,:)=0. /", 'finite positive material'),
             'material_negative': ("&tebparams urb_hcon_rf(:)=-1. /", 'finite positive material'),
             'material_nan': ("&tebparams urb_hcon_rf(:)=NaN /", 'finite positive material'),
             'material_inf': ("&tebparams urb_hcon_rf(:)=Inf /", 'finite positive material'),
             'material_wrong_group': ("&tebopts urb_hcon_rf(:)=.1 / &tebparams /", 'indexed assignments'),
             'count_wrong_group': ("&tebopts / &tebparams teb_nroof_layer=5 /", 'teb_nroof_layer'),
-            'short_list': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,20. /", 'urb_h_bld'),
-            'long_list': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,20.,30.,40. /", 'urb_h_bld'),
-            'repeat': ("&tebopts nvec=3 / &tebparams urb_h_bld=3*10. /", 'urb_h_bld'),
-            'null': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,,30. /", 'urb_h_bld'),
+            'short_list': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,20. /", 'urb_h_bld'),
+            'long_list': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,20.,30.,40. /", 'urb_h_bld'),
+            'repeat': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=3*10. /", 'urb_h_bld'),
+            'null': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,,30. /", 'urb_h_bld'),
             'leading_null': ("&tebopts nvec=3 / &tebparams urb_h_bld=,10. /", 'urb_h_bld'),
             'indexed': ("&tebopts nvec=3 / &tebparams urb_h_bld(1)=10. /", 'urb_h_bld'),
             'duplicate': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,urb_h_bld=20. /", 'urb_h_bld'),
             'logical_array': ("&tebopts nvec=3,teb_lgarden=T,F,T / &tebparams /", 'teb_lgarden'),
             'selector_array': ("&tebopts nvec=3,teb_ctype_bem='DEF','BEM','DEF' / &tebparams /", 'teb_ctype_bem'),
             'scalar_array': ("&tebopts nvec=3,dt=300.,300.,300. / &tebparams /", 'dt'),
-            'fai_short': ("&tebopts nvec=3 / &tebparams teb_fai=.1,.2 /", 'expected 1 or 3'),
-            'fai_legacy': ("&tebopts nvec=3 / &tebparams teb_fai=.1,.2,.3,.4,.5,.6,.7,.8 /",
-                           'Use teb_fai(:) for eight directions'),
-            'fai_zero_in_list': ("&tebopts nvec=3 / &tebparams teb_fai=.1,0.,.3 teb_fai(:,2)=.2 /", 'cell=2'),
+            'fai_short': ("&tebopts nvec=3 / &tebparams teb_fai=.1,.2 /", 'expected 1 or 8'),
+            'fai_legacy': ("&tebopts nvec=3 / &tebparams teb_fai(:)=.1,.2,.3,.4,.5,.6,.7,.8 /",
+                           'Use teb_fai ='),
+            'fai_zero_in_list': ("&tebopts nvec=3 / &tebparams teb_fai(:)=.1,0.,.3 teb_fai(2,:)=.2 /", 'cell=2'),
             'fai_duplicate_base': ("&tebparams teb_fai=.2 teb_fai(:)=.3 /", 'cannot combine'),
             'fai_duplicate_common': ("&tebparams teb_fai(:)=.2 teb_fai(:)=.3 /", 'duplicate parameter'),
-            'fai_duplicate_cell': ("&tebparams teb_fai(:,1)=.1 teb_fai(:,01)=.2 /", 'duplicate parameter'),
-            'fai_invalid_index': ("&tebparams teb_fai(:,0)=.5 /", 'positive FAI cell index'),
-            'fai_out_of_range': ("&tebopts nvec=2 / &tebparams teb_fai(:,3)=.1 /", 'FAI cell index out of range'),
-            'fai_partial': ("&tebparams teb_fai(1)=.1 /", 'expected FAI selector'),
-            'fai_bad_count': ("&tebparams teb_fai(:,1)=.1,.2 /", 'expected 1 or 8'),
-            'fai_bad_cell': ("&tebopts nvec=2 / &tebparams teb_fai(:,2)=.1,.2,Inf,.4,.5,.6,.7,.8 /",
+            'fai_duplicate_cell': ("&tebparams teb_fai(1,:)=.1 teb_fai(01,:)=.2 /", 'duplicate parameter'),
+            'fai_invalid_index': ("&tebparams teb_fai(0,:)=.5 /", 'positive cell index'),
+            'fai_out_of_range': ("&tebopts nvec=2 / &tebparams teb_fai(3,:)=.1 /", 'FAI cell index out of range'),
+            'fai_partial': ("&tebparams teb_fai(1)=.1 /", 'expected (:)'),
+            'fai_bad_count': ("&tebparams teb_fai(1,:)=.1,.2 /", 'expected 1 or 8'),
+            'fai_bad_cell': ("&tebopts nvec=2 / &tebparams teb_fai(2,:)=.1,.2,Inf,.4,.5,.6,.7,.8 /",
                              'direction=3, cell=2'),
-            'fai_bad_base': ("&tebparams teb_fai(:,1)=.4 teb_fai(:)=-.2 /", 'finite positive FAI'),
-            'fai_zero_common': ("&tebparams teb_fai(:)=.1,.2,.3,.4,.5,.6,.7,0. /", 'direction=8'),
-            'fai_zero_cell': ("&tebopts nvec=2 / &tebparams teb_fai=.3 teb_fai(:,2)=0. /",
+            'fai_bad_base': ("&tebparams teb_fai(1,:)=.4 teb_fai(:)=-.2 /", 'finite positive FAI'),
+            'fai_zero_common': ("&tebparams teb_fai=.1,.2,.3,.4,.5,.6,.7,0. /", 'direction=8'),
+            'fai_zero_cell': ("&tebopts nvec=2 / &tebparams teb_fai=.3 teb_fai(2,:)=0. /",
                               'direction=1, cell=2'),
             'fai_flattened': ("&tebopts nvec=3 / &tebparams teb_fai="+','.join(['.5']*24)+" /", 'teb_fai'),
             'wrong_group': ("&tebopts nvec=3 / &tebparams teb_lgarden=T /", 'teb_lgarden'),
@@ -1137,17 +1185,17 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'invalid_nvec': ("&tebopts nvec=0 / &tebparams /", 'nvec'),
             'real_nvec': ("&tebopts nvec=3.0 / &tebparams /", 'integer'),
             'missing_slash': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.", 'terminating slash'),
-            'bad_geometry': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,-1.,20. /", 'geometry'),
-            'nonfinite': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,NaN,20. /", 'non-finite'),
+            'bad_geometry': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,-1.,20. /", 'geometry'),
+            'nonfinite': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,NaN,20. /", 'non-finite'),
             'long_selector': ("&tebopts nvec=3,teb_ctype_bem='BEM_extra' / &tebparams /", 'length'),
             'invalid_thermal_ratio': (
                 "&tebopts teb_ctype_z0_o_z0h_gdn=1.e30 / &tebparams /", 'below XUNDEF'),
             'short_thermal_ratio_list': (
                 "&tebopts nvec=3,teb_lgreenroof=T,teb_ctype_greenroof='EXT',teb_ctype_z0_o_z0h_grf='EXTERNAL' / "
-                "&tebparams urb_z0_o_z0h_grf=3.,4. /", 'expected 1 or 3'),
+                "&tebparams urb_z0_o_z0h_grf(:)=3.,4. /", 'expected exactly 3'),
             'invalid_thermal_ratio_list_value': (
                 "&tebopts nvec=3,teb_lgarden=T,teb_ctype_garden='EXT_NEU',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
-                "&tebparams urb_z0_o_z0h_gdn=1.,0.5,4. /", 'finite ratio >= 1'),
+                "&tebparams urb_z0_o_z0h_gdn(:)=1.,0.5,4. /", 'finite ratio >= 1'),
             'external_missing': (
                 "&tebopts teb_lgarden=T,teb_ctype_garden='EXT',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
                 "&tebparams /", 'requires &tebparams urb_z0_o_z0h_gdn'),
@@ -1208,11 +1256,11 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                              'expected 1 or 1'),
         })
         for key in ('urb_z0_rd', 'urb_z0_rf', 'urb_z0_snow'):
-            cases[key + '_short'] = (f'&tebopts nvec=3 / &tebparams {key}=.05,.06 /', 'expected 1 or 3')
-            cases[key + '_long'] = (f'&tebopts nvec=2 / &tebparams {key}=.05,.06,.07 /', 'expected 1 or 2')
+            cases[key + '_short'] = (f'&tebopts nvec=3 / &tebparams {key}(:)=.05,.06 /', 'expected exactly 3')
+            cases[key + '_long'] = (f'&tebopts nvec=2 / &tebparams {key}(:)=.05,.06,.07 /', 'expected exactly 2')
             cases[key + '_zero'] = (f'&tebparams {key}=0. /', 'finite positive roughness')
             for suffix, bad in (('zero', '0.'), ('negative', '-.1'), ('nan', 'NaN'), ('inf', 'Inf')):
-                cases[key + '_cell_' + suffix] = (f'&tebopts nvec=3 / &tebparams {key}=.05,{bad},.07 /',
+                cases[key + '_cell_' + suffix] = (f'&tebopts nvec=3 / &tebparams {key}(:)=.05,{bad},.07 /',
                                                  'cell=2')
         for key in ('teb_itype_bem', 'teb_itype_natvent', 'teb_itype_bem_cool',
                     'teb_itype_bem_heat', 'teb_itype_wind', 'teb_type_garden', 'teb_type_greenroof'):

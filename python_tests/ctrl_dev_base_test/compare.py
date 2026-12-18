@@ -144,11 +144,7 @@ def prepare_namelists(out: Path, smoke_steps: int, forcing_source: Path,
                                              "teb_rd_irrig_end_m": str(end)})
     param_paths = {}
     for case, overrides in case_overrides.items():
-        template = param
-        if case == "upstream_materials":
-            template = upstream.remove_namelist_items(
-                template, "tebparams", [name[:-3] for name in overrides if name[:-3] in parameters])
-        case_param = apply_model_overrides(template, {**common, **overrides}, defaults=AERODYNAMIC_DEFAULTS)
+        case_param = apply_model_overrides(param, {**common, **overrides}, defaults=AERODYNAMIC_DEFAULTS)
         param_path = out / "config" / case / "namelist.nml"
         write_template(param_path, case_param)
         param_paths[case] = param_path
@@ -412,18 +408,19 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     directions = ".1,.2,.3,.4,.5,.6,.7,.8"
     for name, selector, values, error in (
         ("scalar", "", ".23", None),
-        ("repeated", "(:)", ",".join([".23"] * 8), None),
-        ("common_scalar", "(:)", ".23", None),
-        ("legacy_directions", "", directions, "Use teb_fai(:) for eight directions"),
-        ("common_directions", "(:)", directions, None),
-        ("cell", "(:,1)", ".23", {"ctrl": "only the FAI selector (:)", "dev_bugs": None}),
+        ("repeated", "", ",".join([".23"] * 8), None),
+        ("cell_list", "(:)", ".23", {"ctrl": "only unindexed", "dev_bugs": None}),
+        ("legacy_directions", "(:)", directions, {"ctrl": "only unindexed", "dev_bugs": "Expected exactly 1"}),
+        ("common_directions", "", directions, None),
+        ("legacy_cell", "(:,1)", ".23", "deprecated selector (:,i)"),
+        ("cell", "(1,:)", ".23", {"ctrl": "only unindexed", "dev_bugs": None}),
         ("short", "", ".1,.2", "received 2 values"),
-        ("short_profile", "(:)", ".1,.2", "expected 1 or 8"),
-        ("negative_direction", "(:)", ".2,.3,.2,-.1,.2,.3,.2,.1", ("teb_fai:", "direction=4")),
-        ("invalid", "(:)", "NaN", ("teb_fai:", "direction=1")),
+        ("short_profile", "(1,:)", ".1,.2", {"ctrl": "only unindexed", "dev_bugs": "Expected 1 or 8"}),
+        ("negative_direction", "", ".2,.3,.2,-.1,.2,.3,.2,.1", ("teb_fai:", "direction=4")),
+        ("invalid", "", "NaN", ("teb_fai:", "cell=1")),
         ("negative", "", "-.1", ("teb_fai:", "cell=1")),
         ("zero_wang", "", "0.", ("teb_fai: expected finite positive FAI", "cell=1")),
-        ("zero_direction", "(:)", ".1,.2,.3,.4,.5,0.,.7,.8", ("teb_fai:", "direction=6")),
+        ("zero_direction", "", ".1,.2,.3,.4,.5,0.,.7,.8", ("teb_fai:", "direction=6")),
     ):
         changed = apply_model_overrides(no_fai, {"teb_fai" + selector: values})
         cases["fai_" + name] = (changed, forcing, error)
@@ -434,10 +431,20 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     cases["materials_omitted"] = (no_materials, forcing, None)
     scalars = {key: str(1500000 + i * 10000 if "hcap" in key else 1. + i / 10)
                for i, key in enumerate(material_keys)}
+    scalars.update({"urb_d_rf": ".08", "urb_d_rd": ".09", "urb_d_wl": ".10"})
     cases["materials_scalar"] = (apply_model_overrides(params, scalars), forcing, None)
-    for name, count in (("common", 1), ("profile", 5)):
-        overrides = {key + "(:)": ",".join([value] * count) for key, value in scalars.items()}
-        cases["materials_" + name] = (apply_model_overrides(no_materials, overrides), forcing, None)
+    uniform = {key: ",".join([value] * 5) for key, value in scalars.items()}
+    cases["materials_profile"] = (apply_model_overrides(params, uniform), forcing, None)
+    defaults = {"urb_d_rf": ".001,.098,.132,.098,.001", "urb_d_wl": ".001,.098,.132,.098,.001",
+                "urb_d_rd": ".001,.045296296,.092592593,.27777778,.83333333"}
+    cases["depths_explicit"] = (apply_model_overrides(params, defaults), forcing, None)
+    for name, key, values, error in (
+        ("short", "urb_d_rf", ".1,.2", "Expected 1 or 5"),
+        ("negative", "urb_d_rd", ".1,.2,-.1,.2,.3", ("urb_d_rd:", "layer=3")),
+        ("nonfinite", "urb_d_wl", "NaN", "finite and positive"),
+        ("old_cell", "urb_d_rf(:,1)", ".1", "deprecated selector (:,i)"),
+    ):
+        cases["depth_" + name] = (apply_model_overrides(params, {key: values}), forcing, error)
 
     # A warm indoor start exercises the coil even in the winter CAPITOUL fixture.
     cooling = apply_model_overrides(params, {
@@ -460,21 +467,21 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         "forcing duration exceeds integer day range",
     )
     for name, changes, messages in (
-        ("cell_length", {"teb_ctype_z0_town": "'5m'", "urb_h_bld": "20.,5.,20."},
+        ("cell_length", {"teb_ctype_z0_town": "'5m'", "urb_h_bld(:)": "20.,5.,20."},
          ("teb_ctype_z0_town:", "cell=2")),
-        ("cell_fai", {"teb_fai": ".1,NaN,.3"}, ("teb_fai:", "cell=2")),
-        ("cell_property", {"urb_hcap_rd": "1.e6,1.e6,0."}, ("urb_hcap_rd:", "cell=3")),
-        ("cell_flow", {"teb_m_sys_rat": ".00335,0.,.0134"}, ("teb_m_sys_rat:", "cell=2")),
-        ("cell_disabled", {"teb_rd_irrig_sum": "0.,Inf,1."}, ("teb_rd_irrig_sum:", "cell=2")),
+        ("cell_fai", {"teb_fai(:)": ".1,NaN,.3"}, ("teb_fai:", "cell=2")),
+        ("cell_property", {"urb_hcap_rd(:)": "1.e6,1.e6,0."}, ("urb_hcap_rd:", "cell=3")),
+        ("cell_flow", {"teb_m_sys_rat(:)": ".00335,0.,.0134"}, ("teb_m_sys_rat:", "cell=2")),
+        ("cell_disabled", {"teb_rd_irrig_sum(:)": "0.,Inf,1."}, ("teb_rd_irrig_sum:", "cell=2")),
     ):
         changed = apply_model_overrides(params, {"nvec": "3", **changes})
-        cases[name] = (changed, forcing, {"ctrl": "src_ctrl supports nvec=1 only", "dev_bugs": messages})
-    for selector, error in (("(:)", ("urb_hcon_rd:", "layer=3")),
-                            ("(:,1)", {"ctrl": "only the material selector (:)",
+        cases[name] = (changed, forcing, {"ctrl": "only unindexed", "dev_bugs": messages})
+    for selector, error in (("", ("urb_hcon_rd:", "layer=3")),
+                            ("(1,:)", {"ctrl": "only unindexed",
                                        "dev_bugs": ("urb_hcon_rd:", "layer=3", "cell=1")})):
         profile = upstream.remove_namelist_items(params, "tebparams", ["urb_hcon_rd"])
         profile = apply_model_overrides(profile, {"urb_hcon_rd" + selector: ".1,.2,NaN,.4,.5"})
-        cases["profile_" + ("common" if selector == "(:)" else "cell")] = (profile, forcing, error)
+        cases["profile_" + ("common" if not selector else "cell")] = (profile, forcing, error)
 
     results = {}
     for name, (parameter_text, forcing_text, error) in cases.items():
@@ -503,15 +510,17 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     for label in binaries:
         filename = "TEB_output_b1_c1.csv" if label == "dev_bugs" else "TEB_output.csv"
         inputs = out / "runs" / "namelist_inputs"
-        equivalent = [("scalar", "repeated"), ("common_scalar", "repeated")]
+        equivalent = [("scalar", "repeated")]
+        if label == "dev_bugs":
+            equivalent.append(("cell_list", "repeated"))
         equivalent.append(("omitted", "half") if label == "ctrl" else ("cell", "repeated"))
         for left, right in equivalent:
             actual = (inputs / ("fai_" + left) / label / filename).read_bytes()
             expected = (inputs / ("fai_" + right) / label / filename).read_bytes()
             if len(actual.splitlines()) != 2 or actual != expected:
                 raise RuntimeError(f"FAI inputs {left} and {right} differ in {label}")
-        for reference_name, names in (("leap_day_without_final_newline", ("materials_omitted",)),
-                                      ("materials_scalar", ("materials_common", "materials_profile"))):
+        for reference_name, names in (("leap_day_without_final_newline", ("materials_omitted", "depths_explicit")),
+                                      ("materials_scalar", ("materials_profile",))):
             reference = (inputs / reference_name / label / "materials.csv").read_bytes()
             for name in names:
                 if not reference or reference != (inputs / name / label / "materials.csv").read_bytes():

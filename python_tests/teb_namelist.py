@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 
 OPTION_NAMES = frozenset((
@@ -60,15 +61,22 @@ def find_group(lines: list[str], group: str) -> tuple[int, int]:
     raise SystemExit(f'ERROR: namelist group &{group} has no terminating /')
 
 
-def _replace_item(line: str, key: str, value: str) -> str | None:
+def _base_key(key: str) -> str:
+    # Bare assignments and (:) are mutually exclusive. Keep (i,:) distinct.
+    return re.sub(r'\s+', '', key).lower().removesuffix('(:)')
+
+
+def _replace_item(line: str, key: str, value: str, *, model_parameter: bool) -> str | None:
     """Replace ``key = ...`` in a single namelist line, or return None."""
     code, sep, comment = line.partition('!')
-    pattern = re.compile(
-        r'^(\s*)(' + re.escape(key) + r')(\s*=\s*)(.*?)(\s*),?\s*$', re.I)
-    m = pattern.match(code)
+    m = re.match(r'^(\s*)([\w]+(?:\s*\([\d,:\s]+\))?)(\s*=\s*)(.*?)(\s*),?\s*$', code)
     if not m:
         return None
     prefix, name, eq = m.group(1), m.group(2), m.group(3)
+    if model_parameter and _base_key(name) == _base_key(key):
+        name = key
+    elif name.lower() != key.lower():
+        return None
     tail = ''
     if sep:
         tail = ' !' + comment
@@ -88,7 +96,7 @@ def apply_namelist_overrides(text: str, group: str, overrides: dict[str, str]) -
     for key, value in overrides.items():
         replaced = False
         for i in range(start + 1, end):
-            new_line = _replace_item(lines[i], key, value)
+            new_line = _replace_item(lines[i], key, value, model_parameter=group.lower() == 'tebparams')
             if new_line is not None:
                 lines[i] = new_line
                 replaced = True
@@ -142,8 +150,9 @@ def apply_model_overrides(text: str, overrides: dict[str, str], *,
         text = newline.join(('&tebopts', '/', text))
     for group, is_option in (('tebopts', True), ('tebparams', False)):
         existing = group_values(text, group)
+        supplied = {_base_key(name) for name in (*existing, *overrides)}
         edits = {name: value for name, value in (defaults or {}).items()
-                 if (name in OPTION_NAMES) == is_option and name not in existing}
+                 if (name in OPTION_NAMES) == is_option and _base_key(name) not in supplied}
         edits.update((name, value) for name, value in overrides.items()
                      if (name in OPTION_NAMES) == is_option)
         text = apply_namelist_overrides(text, group, edits)
@@ -154,6 +163,12 @@ def read_model_namelist(path):
     """Load the split model groups for callers already using f90nml."""
     import f90nml
 
+    # f90nml interprets these as native array sections and loses the
+    # distinction between common profiles and per-cell lists on writing.
+    text = Path(path).read_text(encoding='utf-8-sig')
+    code = re.sub(r'!.*', '', text)
+    if re.search(r'(?is)&tebparams\b[^/]*?\b\w+\s*\(', code):
+        raise ValueError(f"{path}: indexed &tebparams require text-based apply_model_overrides")
     nml = f90nml.read(str(path))
     if 'tebparam' in nml:
         raise ValueError(f"{path}: &tebparam is no longer supported. Use &tebopts and &tebparams.")

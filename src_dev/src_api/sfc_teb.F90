@@ -27,7 +27,7 @@
 !!        Expose dynamic town roughness and displacement height, sharing the
 !!        per-column stability history.
 !!      12/2026 -- OpenAI Codex
-!!        Accept optional full material arrays through the host adapter.
+!!        Accept full material arrays, with shared or per-cell thickness.
 !!        Validate the host's rated HVAC air flow for BEM.
 !!        Require per-column road, roof and snow momentum roughness.
 !!        Parse heat roughness rules and validate host vegetation ratios.
@@ -49,7 +49,7 @@ USE TEB_HOST, ONLY : TEB_FILL_PARAMS, TEB_FILL_DERIVED, TEB_FILL_FORCING, &
                     TEB_FILL_EXT, TEB_HOST_ENSURE, TOPTS, TPARAMS, BOPTS, &
                     BPARAMS, TSTATE, BSTATE, TPN, TIR, DMT, FORC, EXT, &
                     TEB_BIND_STATE, TEB_UNBIND_STATE, TEB_INIT_STATE, &
-                    TEB_HOST_FINAL, TEB_CHECK_LAYER_DEPTHS
+                    TEB_HOST_FINAL, TEB_CHECK_LAYER_DEPTHS, TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL
 USE TEB_LOG,  ONLY : TEB_LOG_SET_FILTER, TEB_LOG_AT_CADENCE, TEB_LOG_EMIT, TEB_LOG_FINAL
 USE MODD_SURF_PAR, ONLY : teb_undef => XUNDEF, module_snow_check => teb_snow_check
 IMPLICIT NONE
@@ -157,7 +157,8 @@ LOGICAL, OPTIONAL, INTENT(IN), VALUE :: teb_snow_check
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_road
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_roof
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_canyon
-! Layer depths in metres, shared by all columns; omitted profiles use defaults.
+! Each surface accepts shared depths in metres or a cell-dependent array
+! in material_profiles. With neither input, use the five-layer defaults.
 REAL, OPTIONAL, INTENT(IN) :: urb_d_rf(:), urb_d_rd(:), urb_d_wl(:)
 TYPE(TEB_MATERIAL_PROFILES_t), OPTIONAL, INTENT(IN) :: material_profiles
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_z0_town_dyncorr
@@ -410,6 +411,7 @@ REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: ahf_traffic_now                 
 !* in the coupled model both lists are empty by default (no filter).
 INTEGER, DIMENSION(:), INTENT(IN) :: KTEB_LOG_BLOCK  ! blocks to write
 INTEGER, DIMENSION(:), INTENT(IN) :: KTEB_LOG_POINT  ! points to write
+REAL :: depth_rf(teb_nroof_layer), depth_rd(teb_nroad_layer), depth_wl(teb_nwall_layer)
 
 
 !------------------------------------------------------------------------------
@@ -422,9 +424,15 @@ IF (ivstart < 1 .OR. ivstart > nvec+1 .OR. ivend < 0 .OR. ivend > nvec .OR. &
 IF (teb_nfloor_layer /= 5) ERROR STOP 'TEB_INTERFACE: floor requires five layers'
 IF (teb_ctype_wind /= 'DEF' .AND. teb_ctype_wind /= 'WANG') &
   ERROR STOP 'TEB_INTERFACE: teb_ctype_wind must be DEF or WANG'
-CALL TEB_CHECK_LAYER_DEPTHS('urb_d_rf', teb_nroof_layer, urb_d_rf)
-CALL TEB_CHECK_LAYER_DEPTHS('urb_d_rd', teb_nroad_layer, urb_d_rd)
-CALL TEB_CHECK_LAYER_DEPTHS('urb_d_wl', teb_nwall_layer, urb_d_wl)
+IF (PRESENT(material_profiles)) THEN
+  CALL PREPARE_DEPTHS('urb_d_rf',depth_rf,urb_d_rf,TEB_DEFAULT_D_RF,nvec,material_profiles%d_rf)
+  CALL PREPARE_DEPTHS('urb_d_rd',depth_rd,urb_d_rd,TEB_DEFAULT_D_RD,nvec,material_profiles%d_rd)
+  CALL PREPARE_DEPTHS('urb_d_wl',depth_wl,urb_d_wl,TEB_DEFAULT_D_WL,nvec,material_profiles%d_wl)
+ELSE
+  CALL PREPARE_DEPTHS('urb_d_rf',depth_rf,urb_d_rf,TEB_DEFAULT_D_RF,nvec)
+  CALL PREPARE_DEPTHS('urb_d_rd',depth_rd,urb_d_rd,TEB_DEFAULT_D_RD,nvec)
+  CALL PREPARE_DEPTHS('urb_d_wl',depth_wl,urb_d_wl,TEB_DEFAULT_D_WL,nvec)
+END IF
 HEXCH_ROAD = TEB_EXCH_METHOD(teb_ctype_exch_road, 'teb_ctype_exch_road')
 HEXCH_ROOF = TEB_EXCH_METHOD(teb_ctype_exch_roof, 'teb_ctype_exch_roof')
 HEXCH_CANYON = TEB_EXCH_METHOD(teb_ctype_exch_canyon, 'teb_ctype_exch_canyon')
@@ -516,9 +524,14 @@ DO i = ivstart, ivend
                         teb_rd_irrig_start_m(i:i), teb_rd_irrig_end_m(i:i), teb_rd_irrig_start_h(i:i), &
                         teb_rd_irrig_end_h(i:i), teb_rd_irrig_sum(i:i), &
                         HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, CZ0_TOWN_DYNCORR, CZD_TOWN_DYNCORR)
+  IF (PRESENT(material_profiles)) THEN
+    IF (ALLOCATED(material_profiles%d_rf)) CALL COPY_MATERIAL_PROFILE(depth_rf,material_profiles%d_rf,nvec,i,'urb_d_rf')
+    IF (ALLOCATED(material_profiles%d_rd)) CALL COPY_MATERIAL_PROFILE(depth_rd,material_profiles%d_rd,nvec,i,'urb_d_rd')
+    IF (ALLOCATED(material_profiles%d_wl)) CALL COPY_MATERIAL_PROFILE(depth_wl,material_profiles%d_wl,nvec,i,'urb_d_wl')
+  END IF
   CALL TEB_FILL_DERIVED (1, 1, urb_z0_town, urb_zd_town, urb_hcap_rd(i:i), urb_hcap_rf(i:i), &
                          urb_hcap_wl(i:i), urb_hcon_rd(i:i), urb_hcon_rf(i:i), urb_hcon_wl(i:i), ahf_traffic(i:i), &
-                         teb_fai(i:i,:), urb_d_rf, urb_d_rd, urb_d_wl)
+                         teb_fai(i:i,:), depth_rf, depth_rd, depth_wl)
   IF (PRESENT(material_profiles)) THEN
     CALL COPY_MATERIAL_PROFILE(TPARAMS%XHC_ROOF(1,:),material_profiles%hcap_rf,nvec,i,'urb_hcap_rf')
     CALL COPY_MATERIAL_PROFILE(TPARAMS%XTC_ROOF(1,:),material_profiles%hcon_rf,nvec,i,'urb_hcon_rf')
@@ -685,6 +698,31 @@ DO i = ivstart, ivend
 END DO
 END SUBROUTINE teb_interface
 
+SUBROUTINE PREPARE_DEPTHS(key,depth,shared,defaults,nvec,profiles)
+CHARACTER(LEN=*), INTENT(IN) :: key
+REAL, INTENT(OUT) :: depth(:)
+REAL, OPTIONAL, INTENT(IN) :: shared(:)
+REAL, INTENT(IN) :: defaults(:)
+INTEGER, INTENT(IN) :: nvec
+REAL, ALLOCATABLE, OPTIONAL, INTENT(IN) :: profiles(:,:)
+IF (PRESENT(profiles)) THEN
+  IF (ALLOCATED(profiles)) THEN
+    IF (PRESENT(shared)) ERROR STOP 'TEB_INTERFACE: shared and cell depths both set for '//key
+    IF (SIZE(depth)<1 .OR. SIZE(profiles,1)/=nvec .OR. SIZE(profiles,2)/=SIZE(depth)) &
+      ERROR STOP 'TEB_INTERFACE: incorrect profile dimensions for '//key
+    ! The active column is copied and checked inside the physics window.
+    RETURN
+  END IF
+END IF
+CALL TEB_CHECK_LAYER_DEPTHS(key,SIZE(depth),shared)
+IF (PRESENT(shared)) THEN
+  IF (ANY(shared==teb_undef)) ERROR STOP 'TEB_INTERFACE: reserved XUNDEF for '//key
+  depth=shared
+ELSE
+  depth=defaults
+END IF
+END SUBROUTINE PREPARE_DEPTHS
+
 SUBROUTINE COPY_MATERIAL_PROFILE(destination,profiles,nvec,cell,key)
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 REAL, INTENT(OUT) :: destination(:)
@@ -697,6 +735,9 @@ IF (SIZE(profiles,1)/=nvec .OR. SIZE(profiles,2)/=SIZE(destination)) &
 IF (.NOT.ALL(IEEE_IS_FINITE(profiles(cell,:)))) &
   ERROR STOP 'TEB_INTERFACE: expected finite positive material values for '//key
 IF (ANY(profiles(cell,:)<=0.)) ERROR STOP 'TEB_INTERFACE: expected finite positive material values for '//key
+IF (INDEX(key,'urb_d_')==1) THEN
+  IF (ANY(profiles(cell,:)==teb_undef)) ERROR STOP 'TEB_INTERFACE: reserved XUNDEF for '//key
+END IF
 destination=profiles(cell,:)
 END SUBROUTINE COPY_MATERIAL_PROFILE
 
