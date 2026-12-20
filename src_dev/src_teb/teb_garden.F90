@@ -62,6 +62,7 @@
 !!      12/2026 -- OpenAI Codex
 !!        Resolve the vegetation ratios once per column for drag and fluxes.
 !!        Read the UTC timestamp from the forcing.
+!!        Read the snow filter and shading flags from the block options.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -78,7 +79,7 @@ USE MODD_TEB_EXT_SURF_n, ONLY : TEB_EXT_SURF_t
 USE MODD_DIAG_MISC_TEB_n, ONLY : DIAG_MISC_TEB_t
 !
 USE MODD_CSTS,              ONLY: XTT, XSTEFAN
-USE MODD_SURF_PAR,          ONLY: XUNDEF, teb_snow_check, XTEB_SNOW_RATE_MIN
+USE MODD_SURF_PAR,          ONLY: XUNDEF, XTEB_SNOW_RATE_MIN
 USE MODD_SNOW_PAR,          ONLY: XEMISSN, XANSMAX
 !
 USE MODE_THERMOS
@@ -484,7 +485,7 @@ ENDDO
 !*      2.1    Snow-covered fractions from existing cover and accepted new snow
 !              --------------------------------------------------------------
 GNEW_SNOW(:) = FORC%XSNOW(:) > 0.
-IF (teb_snow_check) GNEW_SNOW(:) = FORC%XSNOW(:) >= XTEB_SNOW_RATE_MIN
+IF (TOPTS%LSNOW_CHECK) GNEW_SNOW(:) = FORC%XSNOW(:) >= XTEB_SNOW_RATE_MIN
 CALL SNOW_FRAC_ROAD(TSTATE%TSNOW_ROAD%WSNOW(:,1), GNEW_SNOW, DMT%XPDN_RD(1:1), ZDF_RD)
 CALL SNOW_FRAC_ROOF(TSTATE%TSNOW_ROOF%WSNOW(:,1), GNEW_SNOW, DMT%XPDN_RF(1:1), ZDF_RF)
 !
@@ -495,7 +496,7 @@ WHERE (TSTATE%TSNOW_ROAD%WSNOW(:,1)==0. .AND. GNEW_SNOW(:))
   TSTATE%TSNOW_ROAD%ALB (:) = XANSMAX
   TSTATE%TSNOW_ROAD%EMIS(:) = XEMISSN
   TSTATE%TSNOW_ROAD%TS  (:) = MIN(TSTATE%XT_ROAD(:,1), XTT)
-ELSEWHERE (teb_snow_check .AND. TSTATE%TSNOW_ROAD%WSNOW(:,1)==0.)
+ELSEWHERE (TOPTS%LSNOW_CHECK .AND. TSTATE%TSNOW_ROAD%WSNOW(:,1)==0.)
   TSTATE%TSNOW_ROAD%ALB (:) = XUNDEF
   TSTATE%TSNOW_ROAD%EMIS(:) = XUNDEF
   TSTATE%TSNOW_ROAD%TS  (:) = XUNDEF
@@ -504,7 +505,7 @@ WHERE (TSTATE%TSNOW_ROOF%WSNOW(:,1)==0. .AND. GNEW_SNOW(:))
   TSTATE%TSNOW_ROOF%ALB (:) = XANSMAX
   TSTATE%TSNOW_ROOF%EMIS(:) = XEMISSN
   TSTATE%TSNOW_ROOF%TS  (:) = MIN(TSTATE%XT_ROOF(:,1), XTT)
-ELSEWHERE (teb_snow_check .AND. TSTATE%TSNOW_ROOF%WSNOW(:,1)==0.)
+ELSEWHERE (TOPTS%LSNOW_CHECK .AND. TSTATE%TSNOW_ROOF%WSNOW(:,1)==0.)
   TSTATE%TSNOW_ROOF%ALB (:) = XUNDEF
   TSTATE%TSNOW_ROOF%EMIS(:) = XUNDEF
   TSTATE%TSNOW_ROOF%TS  (:) = XUNDEF
@@ -613,7 +614,7 @@ ENDIF
 !  
 GSHADE(:) = .FALSE.
 IF (TOPTS%CBEM=="BEM") THEN
-  CALL WINDOW_SHADING_AVAILABILITY(BSTATE%LSHADE, BSTATE%XTI_BLD, DMT%XTCOOL_TARGET, GSHADE)
+  CALL WINDOW_SHADING_AVAILABILITY(BOPTS%LSHADE, BSTATE%XTI_BLD, DMT%XTCOOL_TARGET, GSHADE)
 ! MT deactivation of shading devices
 !GSHADE(:) = .FALSE.
 !

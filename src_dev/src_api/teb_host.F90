@@ -9,13 +9,9 @@
 !!
 !!    PURPOSE
 !!    -------
-!!    The parameter containers (TOPTS, TPARAMS, BOPTS, BPARAMS) are filled here, at the
-!!    level where the configuration values are known: in TEB_INTERFACE.
-!!    CALL_DRIVER therefore does not copy its arguments into the containers
-!!    any more, and does not need them as dummies.
-!!
-!!    Only the window KSTART:KEND is filled, so the inactive tail of the
-!!    arrays is never touched.
+!!    TEB_INTERFACE loads TOPTS and BOPTS once per active block call. It
+!!    fills the column parameters, forcing and state in the workspace before
+!!    calling the physics. Array fills apply to the window KSTART:KEND.
 !!
 !!    AUTHOR
 !!    ------
@@ -49,13 +45,13 @@
 !!        Load the traffic UTC offset for each active column.
 !!        Initialize the options when allocating the workspace and store
 !!        the UTC timestamp with the forcing.
+!!        Populate both option containers once per active block call.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
 !
 !
-USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_OPTIONS_INIT, &
-                             TEB_Z0H_RULE_t, CTEB_TOWN_DYNCORR_DEFAULT
+USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_OPTIONS_INIT, TEB_Z0H_RULE_t
 USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS
 USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t, BEM_OPTIONS_INIT
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS
@@ -135,46 +131,76 @@ END SUBROUTINE TEB_CHECK_LAYER_DEPTHS
 
 !
 !------------------------------------------------------------------------------
-!*      1.   FILL THE PARAMETER CONTAINERS FROM THE CONFIGURATION
+!*      1.   FILL THE OPTION AND PARAMETER CONTAINERS
 !------------------------------------------------------------------------------
+SUBROUTINE TEB_FILL_OPTIONS (teb_itype_bem, teb_itype_bem_cool, teb_itype_bem_heat, teb_lbem_ac, &
+                             teb_itype_natvent, teb_lshade, teb_lgarden, teb_type_garden, &
+                             teb_lgreenroof, teb_type_greenroof, teb_lgreenroof_ext, &
+                             teb_hroad_dir, teb_wall_opt, teb_ctype_wind, teb_lsolar_panel, &
+                             teb_lroad_irrig, teb_snow_check, teb_lcbs_scheme, teb_tau_hw_thresh, &
+                             teb_tau_hw_width, HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, &
+                             YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF, &
+                             urb_z0_town, urb_zd_town, HZ0_TOWN_DYNCORR, HZD_TOWN_DYNCORR)
+! The host supplies one set of options for the entire block.
+CHARACTER(LEN=*), INTENT(IN) :: teb_itype_bem, teb_itype_bem_cool, teb_itype_bem_heat, teb_itype_natvent
+CHARACTER(LEN=*), INTENT(IN) :: teb_type_garden, teb_type_greenroof, teb_hroad_dir, teb_wall_opt, teb_ctype_wind
+CHARACTER(LEN=6), INTENT(IN) :: HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON
+CHARACTER(LEN=16), INTENT(IN) :: urb_z0_town, urb_zd_town
+CHARACTER(LEN=7), INTENT(IN) :: HZ0_TOWN_DYNCORR, HZD_TOWN_DYNCORR
+LOGICAL, INTENT(IN) :: teb_lbem_ac, teb_lshade, teb_lgarden, teb_lgreenroof, teb_lgreenroof_ext
+LOGICAL, INTENT(IN) :: teb_lsolar_panel, teb_lroad_irrig, teb_snow_check, teb_lcbs_scheme
+REAL, INTENT(IN) :: teb_tau_hw_thresh, teb_tau_hw_width
+TYPE(TEB_Z0H_RULE_t), INTENT(IN) :: YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF
+!
+TOPTS%CBEM                  = teb_itype_bem
+TOPTS%LGARDEN               = teb_lgarden
+TOPTS%CTYPE_GARDEN          = teb_type_garden
+TOPTS%LGREENROOF            = teb_lgreenroof
+TOPTS%CTYPE_GREENROOF       = teb_type_greenroof
+TOPTS%LGREENROOF_EXT        = teb_lgreenroof_ext
+TOPTS%CROAD_DIR             = teb_hroad_dir
+TOPTS%CWALL_OPT             = teb_wall_opt
+TOPTS%CTYPE_WIND            = teb_ctype_wind
+TOPTS%LSOLAR_PANEL          = teb_lsolar_panel
+TOPTS%LROAD_IRRIG           = teb_lroad_irrig
+TOPTS%LSNOW_CHECK           = teb_snow_check
+TOPTS%LCBS_SCHEME           = teb_lcbs_scheme
+TOPTS%XTAU_HW_THRESH        = teb_tau_hw_thresh
+TOPTS%XTAU_HW_WIDTH         = teb_tau_hw_width
+TOPTS%CEXCH_ROAD            = HEXCH_ROAD
+TOPTS%CEXCH_ROOF            = HEXCH_ROOF
+TOPTS%CEXCH_CANYON          = HEXCH_CANYON
+TOPTS%TZ0H_ROAD             = YZ0H_ROAD
+TOPTS%TZ0H_ROOF             = YZ0H_ROOF
+TOPTS%TZ0H_TOWN             = YZ0H_TOWN
+TOPTS%TZ0H_GARDEN           = YZ0H_GARDEN
+TOPTS%TZ0H_GREENROOF        = YZ0H_GREENROOF
+TOPTS%CTYPE_Z0_TOWN         = urb_z0_town
+TOPTS%CTYPE_ZD_TOWN         = urb_zd_town
+TOPTS%CTYPE_Z0_TOWN_DYNCORR = HZ0_TOWN_DYNCORR
+TOPTS%CTYPE_ZD_TOWN_DYNCORR = HZD_TOWN_DYNCORR
+!
+BOPTS%CCOOL_COIL = teb_itype_bem_cool
+BOPTS%CHEAT_COIL = teb_itype_bem_heat
+BOPTS%LBEM_AC    = teb_lbem_ac
+BOPTS%CNATVENT   = teb_itype_natvent
+BOPTS%LSHADE     = teb_lshade
+END SUBROUTINE TEB_FILL_OPTIONS
+!
 SUBROUTINE TEB_FILL_PARAMS (KSTART, KEND, &
-                            teb_itype_bem_cool, teb_itype_bem_heat, teb_tcool_target, &
-                            teb_theat_target, teb_frac_gz, teb_bem_inf, teb_bem_vent, &
-                            teb_cap_sys_heat, teb_bem_cop, teb_itype_natvent, teb_lgarden, &
-                            teb_hroad_dir, teb_wall_opt, teb_itype_bem, teb_lgreenroof, &
-                            teb_type_garden, teb_type_greenroof, teb_lsolar_panel, &
-                            teb_lcbs_scheme, teb_tau_hw_thresh, teb_tau_hw_width, &
-                            YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF, &
+                            teb_tcool_target, teb_theat_target, teb_frac_gz, teb_bem_inf, &
+                            teb_bem_vent, teb_cap_sys_heat, teb_bem_cop, &
                             teb_road_dir, fr_garden, &
                             teb_frac_gr, urb_fr_bld, urb_h2w, urb_h_bld, urb_alb_rf_so, &
                             urb_alb_rd_so, urb_alb_wl_so, urb_alb_rd_th, urb_alb_rf_th, &
                             urb_alb_wl_th, urb_z0_rd, urb_z0_rf, urb_z0_snow, &
                             teb_zresidential, teb_dt_res, teb_dt_off, &
-                            ahf_industry, teb_ctype_wind, teb_utc_hour, &
-                            teb_lgreenroof_ext, teb_lbem_ac, &
-                            teb_fr_panel, teb_lroad_irrig, teb_rd_irrig_start_m, &
-                            teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, &
-                            teb_rd_irrig_sum, HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, &
-                            HZ0_TOWN_DYNCORR, HZD_TOWN_DYNCORR)
+                            ahf_industry, teb_utc_hour, teb_fr_panel, teb_rd_irrig_start_m, &
+                            teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum)
 !
-!*       0.1  containers
-!             ----------
-!
-!*       0.2  configuration
-!             -------------
+!* Column parameters
 INTEGER, INTENT(IN) :: KSTART, KEND
-CHARACTER(LEN=*), INTENT(IN) :: teb_itype_bem_cool, teb_itype_bem_heat, teb_itype_natvent
-CHARACTER(LEN=*), INTENT(IN) :: teb_itype_bem, teb_hroad_dir, teb_wall_opt
-CHARACTER(LEN=*), INTENT(IN) :: teb_type_garden, teb_type_greenroof
-CHARACTER(LEN=6), INTENT(IN) :: HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON
-CHARACTER(LEN=7), INTENT(IN) :: HZ0_TOWN_DYNCORR
-CHARACTER(LEN=7), INTENT(IN), OPTIONAL :: HZD_TOWN_DYNCORR
-LOGICAL, INTENT(IN) :: teb_lgarden, teb_lgreenroof, teb_lsolar_panel, teb_lcbs_scheme
-CHARACTER(LEN=*), INTENT(IN) :: teb_ctype_wind
 INTEGER, INTENT(IN) :: teb_utc_hour
-LOGICAL, INTENT(IN) :: teb_lgreenroof_ext, teb_lbem_ac, teb_lroad_irrig
-REAL, INTENT(IN) :: teb_tau_hw_thresh, teb_tau_hw_width
-TYPE(TEB_Z0H_RULE_t), INTENT(IN) :: YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF
 REAL, DIMENSION(:), INTENT(IN) :: teb_tcool_target, teb_theat_target, teb_frac_gz
 REAL, DIMENSION(:), INTENT(IN) :: teb_bem_inf, teb_bem_vent, teb_cap_sys_heat, teb_bem_cop
 REAL, DIMENSION(:), INTENT(IN) :: teb_road_dir, fr_garden, teb_frac_gr, urb_fr_bld
@@ -186,17 +212,12 @@ REAL, DIMENSION(:), INTENT(IN) :: teb_zresidential, teb_dt_res, teb_dt_off, ahf_
 REAL, DIMENSION(:), INTENT(IN) :: teb_fr_panel, teb_rd_irrig_start_m, teb_rd_irrig_end_m
 REAL, DIMENSION(:), INTENT(IN) :: teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum
 !
-!*       0.3  locals
-!             ------
 INTEGER :: K
 !------------------------------------------------------------------------------
 !
 DO K = KSTART, KEND
 !
-!* BEM options and parameters
-  BOPTS%CCOOL_COIL         = teb_itype_bem_cool
-  BOPTS%CHEAT_COIL         = teb_itype_bem_heat
-  BOPTS%LBEM_AC            = teb_lbem_ac
+!* BEM parameters
   BPARAMS%XTCOOL_TARGET(K) = teb_tcool_target(K)
   BPARAMS%XTHEAT_TARGET(K) = teb_theat_target(K)
   BPARAMS%XGR(K)           = teb_frac_gz(K)
@@ -204,33 +225,6 @@ DO K = KSTART, KEND
   BPARAMS%XV_VENT(K)       = teb_bem_vent(K)
   BPARAMS%XCAP_SYS_HEAT(K) = teb_cap_sys_heat(K)
   BPARAMS%XCOP_RAT(K)      = teb_bem_cop(K)
-  BPARAMS%CNATVENT(K)      = teb_itype_natvent
-!
-!* TEB options
-  TOPTS%LGARDEN         = teb_lgarden
-  TOPTS%CROAD_DIR       = teb_hroad_dir
-  TOPTS%CWALL_OPT       = teb_wall_opt
-  TOPTS%CEXCH_ROAD     = HEXCH_ROAD
-  TOPTS%CEXCH_ROOF     = HEXCH_ROOF
-  TOPTS%CEXCH_CANYON   = HEXCH_CANYON
-  TOPTS%CTYPE_Z0_TOWN_DYNCORR = HZ0_TOWN_DYNCORR
-  TOPTS%CTYPE_ZD_TOWN_DYNCORR = CTEB_TOWN_DYNCORR_DEFAULT
-  IF (PRESENT(HZD_TOWN_DYNCORR)) TOPTS%CTYPE_ZD_TOWN_DYNCORR = HZD_TOWN_DYNCORR
-  TOPTS%CBEM            = teb_itype_bem
-  TOPTS%LGREENROOF      = teb_lgreenroof
-  TOPTS%CTYPE_GARDEN    = teb_type_garden
-  TOPTS%CTYPE_GREENROOF = teb_type_greenroof
-  TOPTS%LSOLAR_PANEL    = teb_lsolar_panel
-  TOPTS%CTYPE_WIND      = teb_ctype_wind
-  TOPTS%LGREENROOF_EXT  = teb_lgreenroof_ext
-  TOPTS%LCBS_SCHEME     = teb_lcbs_scheme
-  TOPTS%XTAU_HW_THRESH  = teb_tau_hw_thresh
-  TOPTS%XTAU_HW_WIDTH   = teb_tau_hw_width
-  TOPTS%TZ0H_ROAD       = YZ0H_ROAD
-  TOPTS%TZ0H_ROOF       = YZ0H_ROOF
-  TOPTS%TZ0H_TOWN       = YZ0H_TOWN
-  TOPTS%TZ0H_GARDEN     = YZ0H_GARDEN
-  TOPTS%TZ0H_GREENROOF  = YZ0H_GREENROOF
 !
 !* TEB parameters
   TPARAMS%XROAD_DIR(K)     = teb_road_dir(K)
@@ -259,7 +253,6 @@ DO K = KSTART, KEND
   TPN%XALB_PANEL(K)      = 0.1
   TPN%XEFF_PANEL(K)      = 0.14
   TPN%XFRAC_PANEL(K)     = teb_fr_panel(K)
-  TIR%LPAR_RD_IRRIG      = teb_lroad_irrig
   TIR%XRD_START_MONTH(K) = teb_rd_irrig_start_m(K)
   TIR%XRD_END_MONTH(K)   = teb_rd_irrig_end_m(K)
   TIR%XRD_START_HOUR(K)  = teb_rd_irrig_start_h(K)
@@ -281,7 +274,6 @@ END FUNCTION TEB_WALL_AREA_INDEX
 !*      1b.  DERIVED STATIC PARAMETERS OF THE URBAN SURFACE
 !------------------------------------------------------------------------------
 SUBROUTINE TEB_FILL_DERIVED (KSTART, KEND, &
-                             urb_z0_town, urb_zd_town, &
                              urb_hcap_rd, urb_hcap_rf, urb_hcap_wl, &
                              urb_hcon_rd, urb_hcon_rf, urb_hcon_wl, &
                              ahf_traffic, fai, urb_d_rf, urb_d_rd, urb_d_wl)
@@ -292,7 +284,6 @@ SUBROUTINE TEB_FILL_DERIVED (KSTART, KEND, &
 !* containers TPARAMS and BPARAMS for the window KSTART:KEND.
 !
 INTEGER, INTENT(IN) :: KSTART, KEND
-CHARACTER(LEN=16), INTENT(IN) :: urb_z0_town, urb_zd_town
 REAL, DIMENSION(:), INTENT(IN) :: urb_hcap_rd, urb_hcap_rf, urb_hcap_wl
 REAL, DIMENSION(:), INTENT(IN) :: urb_hcon_rd, urb_hcon_rf, urb_hcon_wl
 REAL, DIMENSION(:), INTENT(IN) :: ahf_traffic
@@ -413,17 +404,18 @@ DO K = KSTART, KEND
   BSTATE%XTRAN_WIN(K:K) = ZTRAN_WIN
 !
 !* z0 and zd from the namelist (URB_AERO_PARAMS, moved out of CALL_DRIVER)
-  CALL URB_AERO_PARAMS(urb_z0_town, urb_zd_town, TPARAMS%XBLD_HEIGHT(K:K), TPARAMS%XBLD(K:K), TPARAMS%XFAI(K:K,:), ZZ0, ZZDU)
+  CALL URB_AERO_PARAMS(TOPTS%CTYPE_Z0_TOWN, TOPTS%CTYPE_ZD_TOWN, &
+                       TPARAMS%XBLD_HEIGHT(K:K), TPARAMS%XBLD(K:K), TPARAMS%XFAI(K:K,:), ZZ0, ZZDU)
   TPARAMS%XZ0_TOWN(K) = ZZ0(1)
   TPARAMS%XZD_TOWN(K) = ZZDU(1)
   IF (TPARAMS%XZ0_TOWN(K) <= 0. .OR. TPARAMS%XZ0_TOWN(K) > 0.5*TPARAMS%XBLD_HEIGHT(K)) THEN
-    WRITE(*,*) 'ERROR in CALL_DRIVER: urb_z0_town = ', TRIM(urb_z0_town), ' -> z0 = ', TPARAMS%XZ0_TOWN(K), ' m'
+    WRITE(*,*) 'ERROR in CALL_DRIVER: urb_z0_town = ', TRIM(TOPTS%CTYPE_Z0_TOWN), ' -> z0 = ', TPARAMS%XZ0_TOWN(K), ' m'
     WRITE(*,*) '   z0 must be in (0, 0.5*urb_h_bld], urb_h_bld = ', TPARAMS%XBLD_HEIGHT(K), ' m'
     STOP
   ENDIF
   IF (TPARAMS%XZD_TOWN(K) < 0. .OR. TPARAMS%XZD_TOWN(K) >= TPARAMS%XBLD_HEIGHT(K)) THEN
     WRITE(*,*) 'ERROR in CALL_DRIVER: teb_ctype_zd_town = ', &
-      TRIM(urb_zd_town), ' -> zd = ', TPARAMS%XZD_TOWN(K), ' m'
+      TRIM(TOPTS%CTYPE_ZD_TOWN), ' -> zd = ', TPARAMS%XZD_TOWN(K), ' m'
     WRITE(*,*) '   zd must be in [0, urb_h_bld), urb_h_bld = ', TPARAMS%XBLD_HEIGHT(K), ' m'
     STOP
   ENDIF
@@ -650,7 +642,14 @@ END IF
 !
 END SUBROUTINE TEB_HOST_FINAL
 
-SUBROUTINE TEB_BIND_STATE (KSTART, KEND, teb_ti_bld, teb_twin2, teb_qi_bld, teb_cap_sys_rat, teb_m_sys_rat, teb_twin1, teb_lshade, teb_shad_day, teb_natvent_night, teb_ws_roof, teb_troof, teb_troad, teb_twalla, teb_twallb, teb_wsnow_roof, teb_tsnow_roof, teb_rsnow_roof, teb_asnow_roof, teb_esnow_roof, teb_tssnow_roof, teb_wsnow_road, teb_tsnow_road, teb_rsnow_road, teb_asnow_road, teb_esnow_road, teb_tssnow_road, teb_tcanyon, teb_qcanyon, teb_ws_road, teb_tfloor, teb_tmass)
+SUBROUTINE TEB_BIND_STATE (KSTART, KEND, teb_ti_bld, teb_twin2, teb_qi_bld, teb_cap_sys_rat, &
+                           teb_m_sys_rat, teb_twin1, teb_shad_day, teb_natvent_night, &
+                           teb_ws_roof, teb_troof, teb_troad, teb_twalla, teb_twallb, &
+                           teb_wsnow_roof, teb_tsnow_roof, teb_rsnow_roof, &
+                           teb_asnow_roof, teb_esnow_roof, teb_tssnow_roof, &
+                           teb_wsnow_road, teb_tsnow_road, teb_rsnow_road, &
+                           teb_asnow_road, teb_esnow_road, teb_tssnow_road, &
+                           teb_tcanyon, teb_qcanyon, teb_ws_road, teb_tfloor, teb_tmass)
 !
 INTEGER, INTENT(IN) :: KSTART, KEND
 REAL, DIMENSION(:), INTENT(IN) :: teb_ti_bld
@@ -659,7 +658,6 @@ REAL, DIMENSION(:), INTENT(IN) :: teb_qi_bld
 REAL, DIMENSION(:), INTENT(IN) :: teb_cap_sys_rat
 REAL, DIMENSION(:), INTENT(IN) :: teb_m_sys_rat
 REAL, DIMENSION(:), INTENT(IN) :: teb_twin1
-LOGICAL, INTENT(IN) :: teb_lshade
 LOGICAL, DIMENSION(:), INTENT(IN) :: teb_shad_day
 LOGICAL, DIMENSION(:), INTENT(IN) :: teb_natvent_night
 REAL, DIMENSION(:), INTENT(IN) :: teb_ws_roof
@@ -691,7 +689,6 @@ BSTATE%XQI_BLD(KSTART:KEND)            = teb_qi_bld(KSTART:KEND)
 BSTATE%XCAP_SYS_RAT(KSTART:KEND)       = teb_cap_sys_rat(KSTART:KEND)
 BSTATE%XM_SYS_RAT(KSTART:KEND)         = teb_m_sys_rat(KSTART:KEND)
 BSTATE%XT_WIN1(KSTART:KEND)            = teb_twin1(KSTART:KEND)
-BSTATE%LSHADE(KSTART:KEND)             = teb_lshade
 BSTATE%LSHAD_DAY(KSTART:KEND)          = teb_shad_day(KSTART:KEND)
 BSTATE%LNATVENT_NIGHT(KSTART:KEND)     = teb_natvent_night(KSTART:KEND)
 TSTATE%XWS_ROOF(KSTART:KEND)           = teb_ws_roof(KSTART:KEND)
@@ -825,7 +822,14 @@ DO J = KSTART, KEND
 END DO
 END SUBROUTINE TEB_INIT_STATE
 
-SUBROUTINE TEB_UNBIND_STATE (KSTART, KEND, teb_ti_bld, teb_twin2, teb_qi_bld, teb_cap_sys_rat, teb_m_sys_rat, teb_twin1, teb_lshade, teb_shad_day, teb_natvent_night, teb_ws_roof, teb_troof, teb_troad, teb_twalla, teb_twallb, teb_wsnow_roof, teb_tsnow_roof, teb_rsnow_roof, teb_asnow_roof, teb_esnow_roof, teb_tssnow_roof, teb_wsnow_road, teb_tsnow_road, teb_rsnow_road, teb_asnow_road, teb_esnow_road, teb_tssnow_road, teb_tcanyon, teb_qcanyon, teb_ws_road, teb_tfloor, teb_tmass, teb_albwin)
+SUBROUTINE TEB_UNBIND_STATE (KSTART, KEND, teb_ti_bld, teb_twin2, teb_qi_bld, teb_cap_sys_rat, &
+                             teb_m_sys_rat, teb_twin1, teb_shad_day, teb_natvent_night, &
+                             teb_ws_roof, teb_troof, teb_troad, teb_twalla, teb_twallb, &
+                             teb_wsnow_roof, teb_tsnow_roof, teb_rsnow_roof, &
+                             teb_asnow_roof, teb_esnow_roof, teb_tssnow_roof, &
+                             teb_wsnow_road, teb_tsnow_road, teb_rsnow_road, &
+                             teb_asnow_road, teb_esnow_road, teb_tssnow_road, &
+                             teb_tcanyon, teb_qcanyon, teb_ws_road, teb_tfloor, teb_tmass, teb_albwin)
 !
 INTEGER, INTENT(IN) :: KSTART, KEND
 REAL, DIMENSION(:), INTENT(INOUT) :: teb_ti_bld
@@ -834,7 +838,6 @@ REAL, DIMENSION(:), INTENT(INOUT) :: teb_qi_bld
 REAL, DIMENSION(:), INTENT(INOUT) :: teb_cap_sys_rat
 REAL, DIMENSION(:), INTENT(INOUT) :: teb_m_sys_rat
 REAL, DIMENSION(:), INTENT(INOUT) :: teb_twin1
-LOGICAL, INTENT(IN) :: teb_lshade
 LOGICAL, DIMENSION(:), INTENT(INOUT) :: teb_shad_day
 LOGICAL, DIMENSION(:), INTENT(INOUT) :: teb_natvent_night
 REAL, DIMENSION(:), INTENT(INOUT) :: teb_ws_roof

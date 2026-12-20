@@ -121,7 +121,6 @@ ALLOCATE(BSTATE%XT_WIN1(1))       ! outdoor window temperature [K]
 ALLOCATE(BSTATE%XALB_WIN(1))      ! window albedo
 ALLOCATE(BSTATE%XABS_WIN(1))      ! window absortance
 ALLOCATE(BSTATE%XUGG_WIN(1))      ! Window glass-to-glass U-factor [K m W-2]
-ALLOCATE(BSTATE%LSHADE(1))        ! flag to activate shading devices -> LOGICAL in the code
 ALLOCATE(BSTATE%XSHADE(1))        ! flag to activate shading devices -> REAL for i/o 0. or 1.
 ALLOCATE(BSTATE%XNATVENT(1))      ! flag to describe surventilation system for i/o 
 ! 0 for NONE, 1 for MANU and 2 for AUTO

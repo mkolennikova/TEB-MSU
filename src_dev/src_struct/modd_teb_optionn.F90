@@ -50,6 +50,7 @@
 !!        Move the traffic UTC offset to the column parameters.
 !!        Keep time and layer dimensions outside the options and select
 !!        DOE-2 exterior convection with a logical flag.
+!!        Store the town length rules, road watering and trace snow settings.
 !             ------------
 !
 USE MODD_SURF_PAR, ONLY : XUNDEF
@@ -98,6 +99,8 @@ TYPE TEB_OPTIONS_t
   CHARACTER(LEN=6)               :: CEXCH_ROAD = CTEB_EXCH_DEFAULT
   CHARACTER(LEN=6)               :: CEXCH_ROOF = CTEB_EXCH_DEFAULT
   CHARACTER(LEN=6)               :: CEXCH_CANYON = CTEB_EXCH_DEFAULT
+  CHARACTER(LEN=16)              :: CTYPE_Z0_TOWN ! rule for neutral town z0
+  CHARACTER(LEN=16)              :: CTYPE_ZD_TOWN ! rule for neutral town zd
   CHARACTER(LEN=7)               :: CTYPE_Z0_TOWN_DYNCORR = CTEB_TOWN_DYNCORR_DEFAULT
   CHARACTER(LEN=7)               :: CTYPE_ZD_TOWN_DYNCORR = CTEB_TOWN_DYNCORR_DEFAULT
   TYPE(TEB_Z0H_RULE_t)           :: TZ0H_ROAD
@@ -119,6 +122,8 @@ TYPE TEB_OPTIONS_t
   LOGICAL                        :: LGREENROOF    ! T: green roofs (call ISBA from TEB)
   LOGICAL                        :: LHYDRO        ! T: urban subsoil and hydrology processes
   LOGICAL                        :: LSOLAR_PANEL  ! T: solar panels on roofs
+  LOGICAL                        :: LROAD_IRRIG   ! T: prescribed road watering
+  LOGICAL                        :: LSNOW_CHECK   ! T: filter trace snow on bare surfaces
 ! type of the garden model (namelist teb_type_garden):
 !   'PROXY_OLD' : fixed Bowen-ratio proxy (the historical scheme)
 !   'PROXY_NEW' : diagnostic closed surface energy balance (default)
@@ -326,6 +331,8 @@ YTEB_OPTIONS%CBLD_ATYPE=' '
 YTEB_OPTIONS%CEXCH_ROAD=CTEB_EXCH_DEFAULT
 YTEB_OPTIONS%CEXCH_ROOF=CTEB_EXCH_DEFAULT
 YTEB_OPTIONS%CEXCH_CANYON=CTEB_EXCH_DEFAULT
+YTEB_OPTIONS%CTYPE_Z0_TOWN='0.1H'
+YTEB_OPTIONS%CTYPE_ZD_TOWN='H/3'
 YTEB_OPTIONS%CTYPE_Z0_TOWN_DYNCORR=CTEB_TOWN_DYNCORR_DEFAULT
 YTEB_OPTIONS%CTYPE_ZD_TOWN_DYNCORR=CTEB_TOWN_DYNCORR_DEFAULT
 YTEB_OPTIONS%TZ0H_ROAD=TEB_Z0H_RULE_t()
@@ -342,6 +349,8 @@ YTEB_OPTIONS%CTYPE_GARDEN='PROXY_NEW'
 YTEB_OPTIONS%CTYPE_GREENROOF='PROXY_NEW'
 YTEB_OPTIONS%LHYDRO=.FALSE.
 YTEB_OPTIONS%LSOLAR_PANEL=.FALSE.
+YTEB_OPTIONS%LROAD_IRRIG=.FALSE.
+YTEB_OPTIONS%LSNOW_CHECK=.FALSE.
 YTEB_OPTIONS%LCBS_SCHEME=.FALSE.
 YTEB_OPTIONS%XTAU_HW_THRESH=0.5
 YTEB_OPTIONS%XTAU_HW_WIDTH=0.25

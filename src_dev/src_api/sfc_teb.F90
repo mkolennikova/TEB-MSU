@@ -31,6 +31,7 @@
 !!        Validate the host's rated HVAC air flow for BEM.
 !!        Require per-column road, roof and snow momentum roughness.
 !!        Parse heat roughness rules and validate host vegetation ratios.
+!!        Load shared physics options before the column loop.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -45,13 +46,13 @@ MODULE sfc_teb
 USE MODI_CALL_DRIVER, ONLY : CALL_DRIVER
 USE MODI_INI_CSTS,   ONLY : INI_CSTS
 USE MODD_DIAG_MISC_TEB_n, ONLY : DIAG_MISC_TEB_t
-USE TEB_HOST, ONLY : TEB_FILL_PARAMS, TEB_FILL_DERIVED, TEB_FILL_FORCING, &
+USE TEB_HOST, ONLY : TEB_FILL_OPTIONS, TEB_FILL_PARAMS, TEB_FILL_DERIVED, TEB_FILL_FORCING, &
                     TEB_FILL_EXT, TEB_HOST_ENSURE, TOPTS, TPARAMS, BOPTS, &
                     BPARAMS, TSTATE, BSTATE, TPN, TIR, DMT, FORC, EXT, &
                     TEB_BIND_STATE, TEB_UNBIND_STATE, TEB_INIT_STATE, &
                     TEB_HOST_FINAL, TEB_CHECK_LAYER_DEPTHS, TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL
 USE TEB_LOG,  ONLY : TEB_LOG_SET_FILTER, TEB_LOG_AT_CADENCE, TEB_LOG_EMIT, TEB_LOG_FINAL
-USE MODD_SURF_PAR, ONLY : teb_undef => XUNDEF, module_snow_check => teb_snow_check
+USE MODD_SURF_PAR, ONLY : teb_undef => XUNDEF
 IMPLICIT NONE
 PRIVATE
 INTEGER, PARAMETER :: teb_real_kind = KIND(0.0)
@@ -165,7 +166,7 @@ CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_z0_town_dyncorr
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_zd_town_dyncorr
 CHARACTER(LEN=6) :: HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON
 TYPE(TEB_Z0H_RULE_t) :: YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF
-LOGICAL :: LZ0H_VALID
+LOGICAL :: LZ0H_VALID, LSNOW_CHECK
 REAL, DIMENSION(1) :: ZZ0_O_Z0H_GD, ZZ0_O_Z0H_GR
 CHARACTER(LEN=7) :: CZ0_TOWN_DYNCORR, CZD_TOWN_DYNCORR
 LOGICAL :: LTOWN_DYNCORR_VALID, LTOWN_DYNCORR
@@ -474,7 +475,6 @@ IF (LTOWN_DYNCORR) THEN
   IF (SIZE(teb_inv_l_town_prev) /= nvec) &
     ERROR STOP 'TEB_INTERFACE: teb_inv_l_town_prev must have nvec elements'
 END IF
-IF (PRESENT(teb_snow_check)) module_snow_check = teb_snow_check
 CALL TEB_LOG_SET_FILTER(KTEB_LOG_BLOCK, KTEB_LOG_POINT)
 ! All blocks of the same model step share the output decision.
 LWRITE_LOG = TEB_LOG_AT_CADENCE(ntstep)
@@ -482,19 +482,29 @@ IF (ivend < ivstart) RETURN
 IF (.NOT. ANY(sa_uc(ivstart:ivend) > 0.)) RETURN
 CALL INI_CSTS
 CALL TEB_HOST_ENSURE(1, teb_nroof_layer, teb_nroad_layer, teb_nwall_layer, teb_nfloor_layer)
+LSNOW_CHECK = .FALSE.
+IF (PRESENT(teb_snow_check)) LSNOW_CHECK = teb_snow_check
+CALL TEB_FILL_OPTIONS (teb_itype_bem, teb_itype_bem_cool, teb_itype_bem_heat, teb_lbem_ac, &
+                        teb_itype_natvent, teb_lshade, teb_lgarden, teb_type_garden, &
+                        teb_lgreenroof, teb_type_greenroof, teb_lgreenroof_ext, &
+                        teb_hroad_dir, teb_wall_opt, teb_ctype_wind, teb_lsolar_panel, &
+                        teb_lroad_irrig, LSNOW_CHECK, teb_lcbs_scheme, teb_tau_hw_thresh, &
+                        teb_tau_hw_width, HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, &
+                        YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF, &
+                        urb_z0_town, urb_zd_town, CZ0_TOWN_DYNCORR, CZD_TOWN_DYNCORR)
 DO i = ivstart, ivend
   IF (.NOT. (sa_uc(i) > 0.)) CYCLE
-  IF (YZ0H_GARDEN%CFORM == 'EXTERNAL') THEN
+  IF (TOPTS%TZ0H_GARDEN%CFORM == 'EXTERNAL') THEN
     IF (.NOT. TEB_VEG_RATIO_VALID(teb_z0_o_z0h_gd(i))) &
       ERROR STOP 'TEB_INTERFACE: teb_z0_o_z0h_gd must be a finite ratio in [1,XUNDEF)'
     ZZ0_O_Z0H_GD(1) = teb_z0_o_z0h_gd(i)
   END IF
-  IF (YZ0H_GREENROOF%CFORM == 'EXTERNAL') THEN
+  IF (TOPTS%TZ0H_GREENROOF%CFORM == 'EXTERNAL') THEN
     IF (.NOT. TEB_VEG_RATIO_VALID(teb_z0_o_z0h_gr(i))) &
       ERROR STOP 'TEB_INTERFACE: teb_z0_o_z0h_gr must be a finite ratio in [1,XUNDEF)'
     ZZ0_O_Z0H_GR(1) = teb_z0_o_z0h_gr(i)
   END IF
-  IF (teb_itype_bem == 'BEM') THEN
+  IF (TOPTS%CBEM == 'BEM') THEN
     IF (.NOT. IEEE_IS_FINITE(teb_m_sys_rat(i))) &
       ERROR STOP 'TEB_INTERFACE: teb_m_sys_rat must be finite for BEM'
     IF (teb_m_sys_rat(i) <= 0.) &
@@ -510,26 +520,22 @@ DO i = ivstart, ivend
     ERROR STOP 'TEB_INTERFACE: road, roof and snow roughness must be finite'
   IF (MIN(urb_z0_rd(i), urb_z0_rf(i), urb_z0_snow(i)) <= 0.) &
     ERROR STOP 'TEB_INTERFACE: road, roof and snow roughness must be positive'
-  CALL TEB_FILL_PARAMS (1, 1, teb_itype_bem_cool, teb_itype_bem_heat, teb_tcool_target(i:i), &
+  CALL TEB_FILL_PARAMS (1, 1, teb_tcool_target(i:i), &
                         teb_theat_target(i:i), teb_frac_gz(i:i), teb_bem_inf(i:i), teb_bem_vent(i:i), teb_cap_sys_heat(i:i), &
-                        teb_bem_cop(i:i), teb_itype_natvent, teb_lgarden, teb_hroad_dir, teb_wall_opt, teb_itype_bem, &
-                        teb_lgreenroof, teb_type_garden, teb_type_greenroof, teb_lsolar_panel, teb_lcbs_scheme, &
-                        teb_tau_hw_thresh, teb_tau_hw_width, YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, &
-                        YZ0H_GARDEN, YZ0H_GREENROOF, teb_road_dir(i:i), &
+                        teb_bem_cop(i:i), teb_road_dir(i:i), &
                         fr_garden(i:i), teb_frac_gr(i:i), urb_fr_bld(i:i), urb_h2w(i:i), urb_h_bld(i:i), urb_alb_rf_so(i:i), &
                         urb_alb_rd_so(i:i), urb_alb_wl_so(i:i), urb_alb_rd_th(i:i), urb_alb_rf_th(i:i), urb_alb_wl_th(i:i), &
                         urb_z0_rd(i:i), urb_z0_rf(i:i), urb_z0_snow(i:i), &
-                        teb_zresidential(i:i), teb_dt_res(i:i), teb_dt_off(i:i), ahf_industry(i:i), teb_ctype_wind, &
-                        teb_utc_hour, teb_lgreenroof_ext, teb_lbem_ac, teb_fr_panel(i:i), teb_lroad_irrig, &
+                        teb_zresidential(i:i), teb_dt_res(i:i), teb_dt_off(i:i), ahf_industry(i:i), &
+                        teb_utc_hour, teb_fr_panel(i:i), &
                         teb_rd_irrig_start_m(i:i), teb_rd_irrig_end_m(i:i), teb_rd_irrig_start_h(i:i), &
-                        teb_rd_irrig_end_h(i:i), teb_rd_irrig_sum(i:i), &
-                        HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, CZ0_TOWN_DYNCORR, CZD_TOWN_DYNCORR)
+                        teb_rd_irrig_end_h(i:i), teb_rd_irrig_sum(i:i))
   IF (PRESENT(material_profiles)) THEN
     IF (ALLOCATED(material_profiles%d_rf)) CALL COPY_MATERIAL_PROFILE(depth_rf,material_profiles%d_rf,nvec,i,'urb_d_rf')
     IF (ALLOCATED(material_profiles%d_rd)) CALL COPY_MATERIAL_PROFILE(depth_rd,material_profiles%d_rd,nvec,i,'urb_d_rd')
     IF (ALLOCATED(material_profiles%d_wl)) CALL COPY_MATERIAL_PROFILE(depth_wl,material_profiles%d_wl,nvec,i,'urb_d_wl')
   END IF
-  CALL TEB_FILL_DERIVED (1, 1, urb_z0_town, urb_zd_town, urb_hcap_rd(i:i), urb_hcap_rf(i:i), &
+  CALL TEB_FILL_DERIVED (1, 1, urb_hcap_rd(i:i), urb_hcap_rf(i:i), &
                          urb_hcap_wl(i:i), urb_hcon_rd(i:i), urb_hcon_rf(i:i), urb_hcon_wl(i:i), ahf_traffic(i:i), &
                          teb_fai(i:i,:), depth_rf, depth_rd, depth_wl)
   IF (PRESENT(material_profiles)) THEN
@@ -552,7 +558,7 @@ DO i = ivstart, ivend
                      teb_z0_gd(i:i), teb_alb_gd(i:i), teb_emis_gd(i:i), teb_ts_gd(i:i), teb_qs_gd(i:i), teb_shfl_gd(i:i), &
                      teb_lhfl_gd(i:i), teb_qvfl_gd(i:i), teb_runoff_gd(i:i), ZZ0_O_Z0H_GR, ZZ0_O_Z0H_GD)
   CALL TEB_BIND_STATE (1, 1, teb_ti_bld(i:i), teb_twin2(i:i), teb_qi_bld(i:i), teb_cap_sys_rat(i:i), &
-                       teb_m_sys_rat(i:i), teb_twin1(i:i), teb_lshade, teb_shad_day(i:i), teb_natvent_night(i:i), &
+                       teb_m_sys_rat(i:i), teb_twin1(i:i), teb_shad_day(i:i), teb_natvent_night(i:i), &
                        teb_ws_roof(i:i), teb_troof(i:i,:), teb_troad(i:i,:), teb_twalla(i:i,:), teb_twallb(i:i,:), &
                        teb_wsnow_roof(i:i,:), teb_tsnow_roof(i:i,:), teb_rsnow_roof(i:i,:), teb_asnow_roof(i:i), &
                        teb_esnow_roof(i:i), teb_tssnow_roof(i:i), teb_wsnow_road(i:i,:), teb_tsnow_road(i:i,:), &
@@ -578,7 +584,7 @@ DO i = ivstart, ivend
   teb_cd_greenroof_atm(i:i) = DMT%XPCD_GREENROOF_ATM(1:1)
   IF (ntstep == 0) DMT%XTSTOWN_S_NOW(1:1) = DMT%XTSTOWN_S(1:1)
   CALL TEB_UNBIND_STATE (1, 1, teb_ti_bld(i:i), teb_twin2(i:i), teb_qi_bld(i:i), teb_cap_sys_rat(i:i), &
-                         teb_m_sys_rat(i:i), teb_twin1(i:i), teb_lshade, teb_shad_day(i:i), teb_natvent_night(i:i), &
+                         teb_m_sys_rat(i:i), teb_twin1(i:i), teb_shad_day(i:i), teb_natvent_night(i:i), &
                          teb_ws_roof(i:i), teb_troof(i:i,:), teb_troad(i:i,:), teb_twalla(i:i,:), teb_twallb(i:i,:), &
                          teb_wsnow_roof(i:i,:), teb_tsnow_roof(i:i,:), teb_rsnow_roof(i:i,:), teb_asnow_roof(i:i), &
                          teb_esnow_roof(i:i), teb_tssnow_roof(i:i), teb_wsnow_road(i:i,:), teb_tsnow_road(i:i,:), &
@@ -646,12 +652,12 @@ DO i = ivstart, ivend
     teb_hwaste(i:i) = DMT%XH_WASTE(1:1)
   IF (PRESENT(teb_hvac_cool)) THEN
     teb_hvac_cool(i:i) = 0.
-    IF (teb_itype_bem == 'BEM') &
+    IF (TOPTS%CBEM == 'BEM') &
       teb_hvac_cool(i:i) = DMT%XHVAC_COOL(1:1)
   END IF
   IF (PRESENT(teb_hvac_heat)) THEN
     teb_hvac_heat(i:i) = 0.
-    IF (teb_itype_bem == 'BEM') &
+    IF (TOPTS%CBEM == 'BEM') &
       teb_hvac_heat(i:i) = DMT%XHVAC_HEAT(1:1)
   END IF
   IF (PRESENT(teb_dqs_town)) &

@@ -42,6 +42,7 @@
 !!        container interface.
 !!      12/2026 -- OpenAI Codex
 !!        Initialize building options in the host for read-only physics.
+!!        Store the block's ventilation mode and shading availability.
 !             ------------
 !
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
@@ -54,6 +55,8 @@ TYPE BEM_OPTIONS_t
 !*   param - building options set by TEB_HOST, read-only in physics
   CHARACTER(LEN=6)              :: CCOOL_COIL    ! type of cooling coil
   CHARACTER(LEN=6)              :: CHEAT_COIL    ! type of heating coil
+  CHARACTER(LEN=4)              :: CNATVENT     ! 'NONE', 'AUTO', 'MECH', 'MANU'
+  LOGICAL                       :: LSHADE       ! T: window shading is equipped
   LOGICAL                       :: LAUTOSIZE     ! Flag to activate autosize calculations
   LOGICAL                       :: LBEM_AC       ! T: air conditioners are used
 !
@@ -74,6 +77,8 @@ REAL(KIND=JPRB) :: ZHOOK_HANDLE
 IF (LHOOK) CALL DR_HOOK("MODD_BEM_N:BEM_OPTIONS_INIT",0,ZHOOK_HANDLE)
 YBEM_OPTIONS%CCOOL_COIL   = '      '
 YBEM_OPTIONS%CHEAT_COIL   = '      '
+YBEM_OPTIONS%CNATVENT     = 'NONE'
+YBEM_OPTIONS%LSHADE       = .TRUE.
 YBEM_OPTIONS%LAUTOSIZE    = .FALSE.
 YBEM_OPTIONS%LBEM_AC      = .FALSE.
 IF (LHOOK) CALL DR_HOOK("MODD_BEM_N:BEM_OPTIONS_INIT",1,ZHOOK_HANDLE)

@@ -27,6 +27,9 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      Original       07/2006
+!!      TEB-MSU development
+!!      12/2026 -- OpenAI Codex
+!!        Keep the road watering switch in the shared TEB options.
 !
 !*       0.   DECLARATIONS
 !             ------------
@@ -39,14 +42,13 @@ IMPLICIT NONE
 
 TYPE TEB_IRRIG_t
 !* CONTRACT (checked by python_tests/container_fields_inventory.py):
-!*   param    - road irrigation (LPAR_RD_IRRIG, XRD_*), set from the namelist
+!*   param    - road watering schedule and amount (XRD_*), set by column
 !*   reserved - garden and greenroof irrigation (LTEB_IRRIG, LPAR_{GD,GR}_IRRIG,
 !*              X{GD,GR}_*): not used in TEB-MSU
 !
   LOGICAL                        :: LTEB_IRRIG       ! flag to use irrigation for gardens or greenroofs
   LOGICAL                        :: LPAR_GD_IRRIG    ! flag to use prescribed irrigation for gardens
   LOGICAL                        :: LPAR_GR_IRRIG    ! flag to use prescribed irrigation for greenroofs
-  LOGICAL                        :: LPAR_RD_IRRIG    ! flag to use prescribed irrigation for roads
   REAL,    POINTER, DIMENSION(:) :: XGD_START_MONTH  ! gardens : start month for irrigation (included)
   REAL,    POINTER, DIMENSION(:) :: XGD_END_MONTH    ! gardens : end   month for irrigation (included)
   REAL,    POINTER, DIMENSION(:) :: XGD_START_HOUR   ! gardens : start solar hour for irrigation (included, hour)
@@ -96,7 +98,6 @@ NULLIFY(YTEB_IRRIG%XRD_24H_IRRIG)
 YTEB_IRRIG%LTEB_IRRIG = .FALSE.
 YTEB_IRRIG%LPAR_GD_IRRIG = .FALSE.
 YTEB_IRRIG%LPAR_GR_IRRIG = .FALSE.
-YTEB_IRRIG%LPAR_RD_IRRIG = .FALSE.
 IF (LHOOK) CALL DR_HOOK("MODD_TEB_IRRIG_N:TEB_IRRIG_INIT",1,ZHOOK_HANDLE)
 END SUBROUTINE TEB_IRRIG_INIT
 

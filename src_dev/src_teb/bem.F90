@@ -399,21 +399,21 @@ DO JJ=1,SIZE(PT_CAN)
   !
   !    *no surventilation possible
 
-  IF (BPARAMS%CNATVENT(JJ)=='NONE') THEN
+  IF (BOPTS%CNATVENT=='NONE') THEN
     !
     GNAT_VENT(JJ) = .FALSE.
     !
     !    *automatic management of surventilation
-  ELSEIF (BPARAMS%CNATVENT(JJ)=='AUTO' .OR. BPARAMS%CNATVENT(JJ)=='MECH') THEN
+  ELSEIF (BOPTS%CNATVENT=='AUTO' .OR. BOPTS%CNATVENT=='MECH') THEN
     !
     IF (MOD(PSUNTIME(JJ), 3600.) .LT. PTSTEP) THEN
       !
       IF ( BSTATE%XTI_BLD(JJ).GT. PT_CAN(JJ) + 0.5 ) THEN  ! condition to enable the
-        IF (BPARAMS%CNATVENT(JJ)=='AUTO') THEN
+        IF (BOPTS%CNATVENT=='AUTO') THEN
           ! natural surventilation rate calculation (window opening)
           CALL GET_NAT_VENT(BSTATE%XTI_BLD(JJ), PT_CAN(JJ), PU_CAN(JJ), BPARAMS%XGR(JJ), &
                             BPARAMS%XFLOOR_HW_RATIO(JJ), TPARAMS%XBLD_HEIGHT(JJ), ZNAT_VENT(JJ))
-        ELSE IF (BPARAMS%CNATVENT(JJ)=='MECH') THEN
+        ELSE IF (BOPTS%CNATVENT=='MECH') THEN
           ! mechanical surventilation rate calculation : 5 volumes/hour
           ZNAT_VENT(JJ) =  5.0*TPARAMS%XBLD_HEIGHT(JJ)/3600.
         END IF
@@ -442,7 +442,7 @@ DO JJ=1,SIZE(PT_CAN)
     ENDIF
     !
     !    *manual management of surventilation
-  ELSEIF (BPARAMS%CNATVENT(JJ)=='MANU') THEN
+  ELSEIF (BOPTS%CNATVENT=='MANU') THEN
     !
     BSTATE%LNATVENT_NIGHT(JJ) = BSTATE%LNATVENT_NIGHT(JJ) .AND. &
       .NOT. ( PSUNTIME(JJ) > 5.*3600 .AND. PSUNTIME(JJ) < 18.*3600 )

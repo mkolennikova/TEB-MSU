@@ -33,6 +33,8 @@
 !!      10/2026 -- Mikhail Varentsov (MV)
 !!        Create the static BEM parameter container and its allocation/lifecycle
 !!        routines, separate from prognostic state.
+!!      12/2026 -- OpenAI Codex
+!!        Move the ventilation mode to the shared building options.
 !!------------------------------------------------------------------------------
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
 USE PARKIND1  ,ONLY : JPRB
@@ -77,7 +79,6 @@ TYPE BEM_PARAMS_t
   REAL, POINTER, DIMENSION(:)   :: XCAP_SYS_HEAT  ! Capacity of the heating system
 !                                                  ! [W m-2(bld)]
   REAL, POINTER, DIMENSION(:)   :: XCOP_RAT            ! Rated COP of the cooling system
-  CHARACTER(LEN=4), POINTER, DIMENSION(:) :: CNATVENT  ! flag to activate natural ventilation 'NONE', 'MANU', 'AUTO'
 !
   !indoor relative surfaces and view factors
   REAL, POINTER, DIMENSION(:) :: XN_FLOOR         ! Number of floors
@@ -129,7 +130,6 @@ NULLIFY(YBEM_PARAMS%XHR_TARGET)
 NULLIFY(YBEM_PARAMS%XV_VENT)
 NULLIFY(YBEM_PARAMS%XCAP_SYS_HEAT)
 NULLIFY(YBEM_PARAMS%XCOP_RAT)
-NULLIFY(YBEM_PARAMS%CNATVENT)
 NULLIFY(YBEM_PARAMS%XN_FLOOR)
 NULLIFY(YBEM_PARAMS%XGLAZ_O_BLD)
 NULLIFY(YBEM_PARAMS%XMASS_O_BLD)
@@ -176,7 +176,6 @@ ALLOCATE(YBEM_PARAMS%XHR_TARGET(1))    ! Relative humidity setpoint
 ALLOCATE(YBEM_PARAMS%XV_VENT(1))       ! Ventilation flow rate [AC/H]
 ALLOCATE(YBEM_PARAMS%XCAP_SYS_HEAT(1))  ! Capacity of the heating system
 ALLOCATE(YBEM_PARAMS%XCOP_RAT(1))      ! Rated COP of the cooling system
-ALLOCATE(YBEM_PARAMS%CNATVENT(1))      ! flag to activate natural ventilation 'NONE', 'MANU', 'AUTO'
 ALLOCATE(YBEM_PARAMS%XN_FLOOR(1))        ! Number of floors
 ALLOCATE(YBEM_PARAMS%XGLAZ_O_BLD(1))     ! Window area [m2_win/m2_bld]
 ALLOCATE(YBEM_PARAMS%XMASS_O_BLD(1))     ! Mass area [m2_mass/m2_bld]
@@ -220,7 +219,6 @@ DEALLOCATE(YBEM_PARAMS%XHR_TARGET)    ! Relative humidity setpoint
 DEALLOCATE(YBEM_PARAMS%XV_VENT)       ! Ventilation flow rate [AC/H]
 DEALLOCATE(YBEM_PARAMS%XCAP_SYS_HEAT)  ! Capacity of the heating system
 DEALLOCATE(YBEM_PARAMS%XCOP_RAT)      ! Rated COP of the cooling system
-DEALLOCATE(YBEM_PARAMS%CNATVENT)      ! flag to activate natural ventilation 'NONE', 'MANU', 'AUTO'
 DEALLOCATE(YBEM_PARAMS%XN_FLOOR)        ! Number of floors
 DEALLOCATE(YBEM_PARAMS%XGLAZ_O_BLD)     ! Window area [m2_win/m2_bld]
 DEALLOCATE(YBEM_PARAMS%XMASS_O_BLD)     ! Mass area [m2_mass/m2_bld]

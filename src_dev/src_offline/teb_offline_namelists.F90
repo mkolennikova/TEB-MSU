@@ -46,7 +46,7 @@ USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, a
                            check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
                            check_town_lengths, check_cell_count, is_profile
 USE MODD_CSTS, ONLY: XPI
-USE MODD_SURF_PAR, ONLY: XUNDEF, teb_snow_check
+USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_SNOW_PAR, ONLY: XZ0SN
 USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, TEB_TOWN_LENGTH_VALID, &
                              CTEB_Z0H_DEFAULT, CTEB_Z0H_VEG_DEFAULT, &
@@ -60,10 +60,11 @@ IMPLICIT NONE
 PRIVATE
 PUBLIC :: READ_OFFLINE_PARAMETERS
 CONTAINS
-SUBROUTINE READ_OFFLINE_PARAMETERS(path,c,cfg)
+SUBROUTINE READ_OFFLINE_PARAMETERS(path,c,cfg,teb_snow_check)
 CHARACTER(LEN=*), INTENT(IN) :: path
 TYPE(TEB_BLOCK), INTENT(OUT) :: c
 TYPE(BLOCK_CONFIG), INTENT(INOUT) :: cfg
+LOGICAL, INTENT(OUT) :: teb_snow_check
 TYPE(NML_ASSIGNMENT), ALLOCATABLE :: a(:),o(:)
 CHARACTER(LEN=:), ALLOCATABLE :: text,body
 CHARACTER(LEN=1024) :: message

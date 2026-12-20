@@ -397,7 +397,7 @@ IF (TEB_LOG_VERBOSE_FIRST()) THEN
   PRINT*, '    TPARAMS%XDT_RES       = ', TPARAMS%XDT_RES
   PRINT*, '    TPARAMS%XDT_OFF       = ', TPARAMS%XDT_OFF
   PRINT*, '    BPARAMS%XCAP_SYS_HEAT(icell:icell) = ', BPARAMS%XCAP_SYS_HEAT(icell)
-  PRINT*, '    BPARAMS%CNATVENT(icell:icell)      = ', BPARAMS%CNATVENT(icell:icell)
+  PRINT*, '    BOPTS%CNATVENT     = ', BOPTS%CNATVENT
   PRINT*, '    BOPTS%CCOOL_COIL    = ', BOPTS%CCOOL_COIL
   PRINT*, '    BOPTS%CHEAT_COIL    = ', BOPTS%CHEAT_COIL
   PRINT*, '  Green roofs:'
@@ -411,7 +411,7 @@ IF (TEB_LOG_VERBOSE_FIRST()) THEN
   PRINT*, '    TOPTS%LSOLAR_PANEL  = ', TOPTS%LSOLAR_PANEL
   PRINT*, '    TPN%XFRAC_PANEL = ', TPN%XFRAC_PANEL(1)
   PRINT*, '  Irrigation:'
-  PRINT*, '    TIR%LPAR_RD_IRRIG = ', TIR%LPAR_RD_IRRIG
+  PRINT*, '    TOPTS%LROAD_IRRIG  = ', TOPTS%LROAD_IRRIG
   PRINT*, '    TIR%XRD_START_MONTH = ', TIR%XRD_START_MONTH(1)
   PRINT*, '    TIR%XRD_END_MONTH   = ', TIR%XRD_END_MONTH(1)
   PRINT*, '    TIR%XRD_START_HOUR  = ', TIR%XRD_START_HOUR(1)
@@ -428,7 +428,7 @@ IF (TEB_LOG_VERBOSE_FIRST()) THEN
   PRINT*, '    ZH_INDUSTRY   = ', TPARAMS%XH_INDUSTRY(icell)
   PRINT*, '    TPARAMS%NUTC_HOUR(icell) = ', TPARAMS%NUTC_HOUR(icell)
   PRINT*, '  Shading flag:'
-  PRINT*, '    BSTATE%LSHADE(icell:icell)        = ', BSTATE%LSHADE(icell:icell)
+  PRINT*, '    BOPTS%LSHADE       = ', BOPTS%LSHADE
   PRINT*, '=================================================='
 END IF
 

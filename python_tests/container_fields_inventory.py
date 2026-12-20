@@ -85,7 +85,8 @@ CATEGORY = {
             'LCCH_DOE2', 'CBEM', 'LGREENROOF', 'LSOLAR_PANEL',
             'CTYPE_GARDEN', 'CTYPE_GREENROOF',
             'LCBS_SCHEME', 'XTAU_HW_THRESH', 'XTAU_HW_WIDTH',
-            'CTYPE_WIND', 'LGREENROOF_EXT',
+            'CTYPE_WIND', 'LGREENROOF_EXT', 'CTYPE_Z0_TOWN', 'CTYPE_ZD_TOWN',
+            'LROAD_IRRIG', 'LSNOW_CHECK',
         },
         'reserved': {'CBLD_ATYPE', 'CTREE', 'LHYDRO'},
     },
@@ -112,12 +113,12 @@ CATEGORY = {
         'flux': {'XLE_TRAFFIC', 'XH_INDUSTRY', 'XLE_INDUSTRY', 'XH_TRAFFIC_MEAN'},
     },
     'BEM_OPTIONS_t': {
-        'param': {'CCOOL_COIL', 'CHEAT_COIL', 'LAUTOSIZE', 'LBEM_AC'},
+        'param': {'CCOOL_COIL', 'CHEAT_COIL', 'LAUTOSIZE', 'LBEM_AC', 'CNATVENT', 'LSHADE'},
     },
     'BEM_t': {
         'state': {
             'XTI_BLD', 'XT_FLOOR', 'XT_MASS', 'XQI_BLD', 'XT_WIN1', 'XT_WIN2',
-            'LSHADE', 'LSHAD_DAY', 'LNATVENT_NIGHT',
+            'LSHAD_DAY', 'LNATVENT_NIGHT',
         },
         'work': {
             'XAUX_MAX', 'XT_ADP', 'XCAP_SYS_RAT', 'XM_SYS_RAT',
@@ -132,7 +133,7 @@ CATEGORY = {
             'XTCOOL_TARGET', 'XTHEAT_TARGET', 'XF_WASTE_CAN', 'XEFF_HEAT',
             'XQIN', 'XQIN_FRAD', 'XSHGC', 'XSHGC_SH', 'XU_WIN', 'XGR',
             'XFLOOR_HEIGHT', 'XINF', 'XF_WATER_COND', 'XQIN_FLAT', 'XHR_TARGET',
-            'XV_VENT', 'XCAP_SYS_HEAT', 'XCOP_RAT', 'CNATVENT',
+            'XV_VENT', 'XCAP_SYS_HEAT', 'XCOP_RAT',
             'XN_FLOOR', 'XGLAZ_O_BLD', 'XMASS_O_BLD', 'XFLOOR_HW_RATIO',
             'XF_FLOOR_MASS', 'XF_FLOOR_WALL', 'XF_FLOOR_WIN', 'XF_FLOOR_ROOF',
             'XF_WALL_FLOOR', 'XF_WALL_MASS', 'XF_WALL_WIN',
@@ -146,7 +147,6 @@ CATEGORY = {
     },
     'TEB_IRRIG_t': {
         'param': {
-            'LPAR_RD_IRRIG',
             'XRD_START_MONTH', 'XRD_END_MONTH', 'XRD_START_HOUR', 'XRD_END_HOUR', 'XRD_24H_IRRIG',
         },
         'reserved': {

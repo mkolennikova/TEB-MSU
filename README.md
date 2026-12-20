@@ -116,9 +116,9 @@ The `src_dev` API also requires five [thermal roughness selectors](docs/TEB_MSU_
 Hosts selecting `'EXTERNAL'` supply the garden or greenroof `z0/z0h` ratios
 for each step. See the [namelist migration instructions](docs/TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes)
 for existing `urb_z0_o_z0h_*` entries.
-The optional `teb_interface` argument, `teb_snow_check`, selects the
-shared snow filter for that call; omitting it preserves the current setting.
-The offline driver passes the namelist setting at every step. Call
+The optional `teb_interface` argument `teb_snow_check` selects the snow filter
+for the block and defaults to `.FALSE.` on each call. The offline driver
+passes the namelist setting at every step. Call
 `teb_finalize()` at host shutdown to close diagnostic files and release the
 workspace. It is safe before initialization and on repeated calls, and leaves
 host-owned state and physical settings intact. A subsequent warm call must

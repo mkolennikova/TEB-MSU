@@ -35,7 +35,6 @@ USE TEB_HOST, ONLY: TEB_HOST_FINAL, &
                    TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL
 USE MODD_TEB_PARAMS_n, ONLY: TEB_MATERIAL_PROFILES_t
 USE TEB_LOG, ONLY: TEB_LOG_INIT, TEB_LOG_FINAL
-USE MODD_SURF_PAR, ONLY: teb_snow_check
 USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, CTEB_TOWN_DYNCORR_DEFAULT, &
                              CTEB_Z0H_DEFAULT, CTEB_Z0H_VEG_DEFAULT
 USE MODD_CSTS, ONLY: XRD,XRV,XG,XSTEFAN
@@ -1405,10 +1404,7 @@ d%ahf_traffic_now(k:k)=s%ahf_traffic_now(j:j)
 END SUBROUTINE
 SUBROUTINE api_step(c,snow_check)
 TYPE(TEB_BLOCK),INTENT(INOUT)::c
-LOGICAL,OPTIONAL,INTENT(IN)::snow_check
-LOGICAL::selected_snow_check
-selected_snow_check=teb_snow_check
-IF(PRESENT(snow_check)) selected_snow_check=snow_check
+LOGICAL,INTENT(IN)::snow_check
 CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_year=c%teb_year, &
                    teb_month=c%teb_month, teb_day=c%teb_day, teb_hour=c%teb_hour, teb_min=c%teb_min, &
                    teb_sec=c%teb_sec, &
@@ -1513,7 +1509,7 @@ CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_y
                    teb_tch_top=c%teb_tch_top, teb_wind_top=c%teb_wind_top, &
                    teb_cd_garden_atm=c%teb_cd_garden_atm, &
                    teb_ch_garden_atm=c%teb_ch_garden_atm, ahf_traffic_now=c%ahf_traffic_now, &
-                   teb_snow_check=selected_snow_check, &
+                   teb_snow_check=snow_check, &
                    teb_ctype_exch_road=c%teb_ctype_exch_road, teb_ctype_exch_roof=c%teb_ctype_exch_roof, &
                    teb_ctype_exch_canyon=c%teb_ctype_exch_canyon, &
                    teb_ctype_z0_town_dyncorr=c%teb_ctype_z0_town_dyncorr, teb_inv_l_town_prev=c%teb_inv_l_town_prev, &

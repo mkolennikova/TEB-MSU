@@ -17,11 +17,11 @@ binary and the candidate, each with both namelists. Two checks follow:
 The options (all with BEM active, the CAPITOUL base):
 
   * ``shade``   - window shading devices (``teb_lshade``, default TRUE):
-    ``BSTATE%LSHADE`` feeds WINDOW_SHADING_AVAILABILITY and WINDOW_E_BUDGET;
+    ``BOPTS%LSHADE`` feeds WINDOW_SHADING_AVAILABILITY.
   * ``ac``      - air conditioners (``teb_lbem_ac``, base TRUE): ``PBEM_AC``
     feeds BEM (the HVAC demand and the natural-ventilation condition);
   * ``natvent`` - natural ventilation through the open windows
-    (``teb_itype_natvent``, default NONE): AUTO computes the opening rate from
+    (``teb_ctype_natvent``, default NONE): AUTO computes the opening rate from
     the wind and the canyon air, MECH prescribes five volumes per hour; the
     decision is kept in the state ``BSTATE%LNATVENT_NIGHT``.
 

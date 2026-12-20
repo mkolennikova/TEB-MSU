@@ -20,7 +20,6 @@ USE TEB_OFFLINE_SURFACES, ONLY: EXTERNAL_SURFACES
 USE TEB_LOG, ONLY: TEB_LOG_INIT, TEB_LOG_SET_VERBOSE, TEB_LOG_SET_POINT_IDS
 USE TEB_HOST, ONLY: TEB_HOST_FINAL
 USE MODI_INI_CSTS, ONLY: INI_CSTS
-USE MODD_SURF_PAR, ONLY: teb_snow_check
 USE MODE_THERMOS, ONLY: QSAT
 USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT32
 IMPLICIT NONE
@@ -107,8 +106,7 @@ CHARACTER(LEN=:),ALLOCATABLE::prefix
 INTEGER::b,j,k,m,nselected,cadence,rc,unit,meta_unit,step,first_step,last_step
 LOGICAL::run_snow_check
 CALL INI_CSTS
-CALL READ_OFFLINE_PARAMETERS(TRIM(cfg%param_nml),base,cfg)
-run_snow_check=teb_snow_check
+CALL READ_OFFLINE_PARAMETERS(TRIM(cfg%param_nml),base,cfg,run_snow_check)
 IF(cfg%test_dump .AND. STORAGE_SIZE(base%t)/=64) ERROR STOP 'Block dump requires REAL64'
 CALL validate(cfg)
 cadence=1
@@ -148,7 +146,7 @@ IF(cfg%stop_after>0) THEN
   IF(LEN_TRIM(cfg%checkpoint_file)==0) ERROR STOP 'stop_after requires checkpoint_file'
   last_step=cfg%stop_after-1
 END IF
-CALL WRITE_METADATA(prefix,cfg,blocks,ids)
+CALL WRITE_METADATA(prefix,cfg,blocks,ids,run_snow_check)
 CALL OPEN_OFFLINE_OUTPUT(prefix,cfg,blocks,ids,files)
 nselected=0
 IF(cfg%model_log) THEN

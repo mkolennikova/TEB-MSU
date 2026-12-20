@@ -40,6 +40,8 @@
 !!      10/2026 -- Mikhail Varentsov (MV)
 !!        Move static building parameters into BEM_PARAMS_t and separate state
 !!        from reusable work fields.
+!!      12/2026 -- OpenAI Codex
+!!        Move the shading option to BEM_OPTIONS_t and retain daily history.
 !             ------------
 !
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
@@ -64,7 +66,6 @@ TYPE BEM_t
   REAL, POINTER, DIMENSION(:)   :: XT_WIN1         ! outdoor window temperature [K]
   REAL, POINTER, DIMENSION(:)   :: XT_WIN2         ! Indoor window temperature [K]
   REAL, POINTER, DIMENSION(:)   :: XQI_BLD         ! Indoor air specific humidity [kg kg-1]
-  LOGICAL, POINTER, DIMENSION(:):: LSHADE          ! flag to activate shading devices -> LOGICAL in the code
   LOGICAL, POINTER, DIMENSION(:):: LSHAD_DAY       !Has shading been necessary this day ?
   LOGICAL, POINTER, DIMENSION(:):: LNATVENT_NIGHT  !Has nocturnal surventilation been necessary and possible this night ?
 !
@@ -81,9 +82,7 @@ TYPE BEM_t
   REAL, POINTER, DIMENSION(:)   :: XTRAN_WIN  ! window transmittance (derived)
   REAL, POINTER, DIMENSION(:)   :: XUGG_WIN   ! Window glass-to-glass U-factor (derived)
 !
-! RESERVED: i/o mirrors of the ventilation and shading flags. The physics uses
-! LSHADE and CNATVENT (the logical and the character flags); these REAL mirrors are
-! filled from driver constants and are not read anywhere in this tree.
+! RESERVED: SURFEX I/O mirrors of the ventilation and shading options in BOPTS.
 ! TODO: decide whether they are needed at all (kept for now as the SURFEX i/o
 ! interface).
 !
@@ -123,7 +122,6 @@ NULLIFY(YBEM%XT_ADP)
 NULLIFY(YBEM%XT_WIN1)
 NULLIFY(YBEM%LSHAD_DAY)
 NULLIFY(YBEM%LNATVENT_NIGHT)
-NULLIFY(YBEM%LSHADE)
 NULLIFY(YBEM%XSHADE)
 NULLIFY(YBEM%XNATVENT)
 IF (LHOOK) CALL DR_HOOK("MODD_BEM_N:BEM_INIT",1,ZHOOK_HANDLE)

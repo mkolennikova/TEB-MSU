@@ -1039,7 +1039,7 @@ $(OFFLINE_OBJDIR)/teb_offline_host.o: src_offline/teb_offline_host.F90 \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/sfc_teb.o $(OBJDIR)/teb_host.o $(OBJDIR)/teb_log.o \
     $(OBJDIR)/modd_teb_optionn.o \
-    $(OBJDIR)/modd_surf_par.o $(OBJDIR)/modd_csts.o $(OBJDIR)/modi_ini_csts.o \
+    $(OBJDIR)/modd_csts.o $(OBJDIR)/modi_ini_csts.o \
     $(OBJDIR)/mode_thermos.o $(OBJDIR)/modi_garden.o \
     $(OBJDIR)/garden.o $(OBJDIR)/modd_proxi_svat_par.o \
     $(OFFLINE_OBJDIR)/modd_forc_atm.o $(OFFLINE_OBJDIR)/ol_alloc_atm.o \
@@ -1050,6 +1050,7 @@ $(OFFLINE_OBJDIR)/teb_offline_namelists.o: src_offline/teb_offline_namelists.F90
     $(OFFLINE_OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/modd_snow_par.o \
+    $(OBJDIR)/modd_surf_par.o \
     $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/teb_host.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
