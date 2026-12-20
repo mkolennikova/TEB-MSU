@@ -58,7 +58,7 @@ The eleven containers hold **466 fields**. The 246 fields in `DMT` are checked b
 
 For roof, road and walls, `TEB_HOST` allocates arrays using the positive layer counts supplied to `teb_interface`. Work containers are recreated when sizes change between calls; prognostic state remains host-owned and is loaded before each column calculation. Building floor and internal mass retain five layers.
 
-The optional `material_profiles` argument to `teb_interface` has type `TEB_MATERIAL_PROFILES_t` from `MODD_TEB_PARAMS_n`. It supplies six heat capacity and conductivity arrays (`HCAP_*`, `HCON_*`) of shape `(nvec, layer_count)`. They replace the uniform material values for each active column before physics. The offline driver also allocates `D_RF`, `D_RD` and `D_WL` with the same shape for each surface's thicknesses in metres. It resolves [namelist profiles](TEB_MSU_variables_description.md#29-layer-configuration) in input order and copies each complete row with the cell state.
+The optional `material_profiles` argument to `teb_interface` has type `TEB_MATERIAL_PROFILES_t` from `MODD_TEB_PARAMS_n`. It supplies six heat capacity and conductivity arrays (`HCAP_*`, `HCON_*`) of shape `(nvec, layer_count)`. They replace the uniform material values for each active column before physics. The offline driver also allocates `D_RF`, `D_RD` and `D_WL` with the same shape for each surface's thicknesses in metres. It resolves [namelist profiles](TEB_MSU_variables_description.md#29-layer-configuration) in input-cell order and copies each complete row with the cell state.
 
 The three `D_*` fields follow the original six fields in both trees. Existing positional constructors keep the order `HCAP_RF`, `HCON_RF`, `HCAP_RD`, `HCON_RD`, `HCAP_WL`, `HCON_WL`. Recompile callers with the updated type definition. The reference driver uses fixed five-element arrays initialized with the standard thicknesses.
 
@@ -88,8 +88,8 @@ start with `TEB_OPTIONS_INIT` and `BEM_OPTIONS_INIT`. An empty or omitted
 
 Both trees use `TEB_NAMELIST_IO` in `src_common`. The scanner records the
 key and value lines and rejects duplicate assignments. `check_items`
-checks group membership, availability in the selected tree and the
-number of values. The generic `get_option` reads each
+checks group membership, availability in the selected tree and scalar
+value counts. The generic `get_option` reads each
 supplied scalar directly from the scanned assignments and leaves an
 initialized destination unchanged when the key is absent. It checks the
 destination length before assigning strings and preserves the spelling
@@ -115,6 +115,21 @@ callers using scalar option arguments must adopt this signature and recompile.
 Hosts that set the former `CTYPE_Z0_TOWN` or `CTYPE_ZD_TOWN` fields directly
 must use the [parsed town rules](#52-topts--teb-options-teb_options_t-29-param--3-reserved)
 or initialize the options with one of the public readers.
+
+**Offline physical parameters.** Both drivers initialize their own
+`&tebparams` defaults. In `TEB_NAMELIST_IO`, `get_parameter` shares the
+integer and real scalar procedures with `get_option`. For a real array
+it fills every cell from a single value or checks the length of a
+`(:)` list against the destination size. The reader converts each input
+number once. Missing keys leave initialized fields unchanged. The drivers
+retain the assignments for diagnostics and for defaults that depend on
+which keys were supplied.
+
+Physical parameter input remains separate from the public option readers.
+Both drivers use `read_profile_values` for material layers and FAI. In
+`src_dev`, the driver applies base assignments before individual cell
+overrides and computes the checkpoint signature from the original text.
+See the [input forms](TEB_MSU_variables_description.md#21-input-rules).
 
 **Thermal roughness inputs.** The library resolves the five
 [namelist selectors](TEB_MSU_variables_description.md#23-urban-aerodynamics)

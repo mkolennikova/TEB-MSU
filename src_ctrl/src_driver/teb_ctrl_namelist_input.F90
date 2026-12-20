@@ -13,13 +13,13 @@
 !!        Read and validate model input through the shared offline scanner.
 !!        Resolve bare scalars and full profiles for FAI and all three
 !!        material properties, including layer thickness.
-!!        Validate parameter literals before native assignment and check
-!!        the control column count through the shared option reader.
+!!        Check the control column count through the shared option reader.
+!!        Leave scalar parameter assignment to the control driver.
 !-------------------------------------------------------------------------------
 MODULE TEB_CTRL_NAMELIST_INPUT
 USE MODD_TEB_n, ONLY: TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
-USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, require_count, &
-                          is_profile, read_profile_values, check_integer_range, get_option, check_parameter_values, fail
+USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, &
+                          is_profile, read_profile_values, check_integer_range, get_option, fail
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: CTRL_PREPARE_NAMELISTS
@@ -70,9 +70,6 @@ DO j=1,SIZE(a)
     CASE('urb_hcon_wl')
       materials%hcon_wl=profile
     END SELECT
-  ELSE
-    CALL require_count(a(j),1,1,path)
-    CALL check_parameter_values(a(j),path)
   END IF
 END DO
 END SUBROUTINE CTRL_PREPARE_NAMELISTS

@@ -48,7 +48,11 @@ roughness and displacement selectors are tested with bare, single-quoted
 and double-quoted values beginning with `+` or `.`. Rejection cases include
 unquoted scheme names, option lists, malformed signs and exponents,
 truncated logical words, empty forcing values, overflow and underflow to
-zero. Multiline option tests check the source line of the invalid value.
+zero. Multiline tests check the source lines of invalid options, scalar
+parameters, layer values and cell-list elements. Both drivers reject
+lists for `teb_utc_hour`. For an unindexed list of building heights,
+the tests check the single-value requirement in `src_ctrl` and the
+`urb_h_bld(:)` hint in `src_dev`.
 
 The tests also cover numeric bounds, non-finite values, derived town
 lengths, fractions with their activation switches, material profiles,

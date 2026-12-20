@@ -10,7 +10,8 @@
 !!        Validate scalar and per-cell momentum roughness with one rule.
 !!        Decode scalar options directly for both trees, preserving the
 !!        input spelling of roughness rules and the source line of values.
-!!        Validate individual literals and report their source positions.
+!!        Decode parameter scalars, cell lists and profiles once, preserving
+!!        source positions and expanding scalars to the destination shape.
 !!        Require explicit forcing record counts and intervals in both trees.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_IO
@@ -20,11 +21,11 @@ USE TEB_NAMELIST_LITERALS, ONLY: lower, parse_integer_literal, parse_real_litera
                                  literal_ok, literal_nonfinite, literal_overflow, literal_underflow
 IMPLICIT NONE
 PRIVATE
-PUBLIC :: NML_ASSIGNMENT, read_text, scan_group, assignment_text, require_count, supplied, line_of, fail
-PUBLIC :: check_items, get_option, is_profile, read_profile_values, check_cell_count
-PUBLIC :: check_string_length, check_enum, read_scalar, check_parameter_values
+PUBLIC :: NML_ASSIGNMENT, read_text, scan_group, supplied, line_of, fail
+PUBLIC :: check_items, get_option, get_parameter, is_profile, read_profile_values
+PUBLIC :: check_string_length, check_enum, read_scalar
 PUBLIC :: check_values, check_integer_range, check_geometry, check_town_lengths, check_surface
-PUBLIC :: check_roughness, check_timestep, fail_read
+PUBLIC :: check_roughness, check_timestep
 PUBLIC :: check_vegetation, check_building, check_irrigation, check_initial_state, check_humidity
 PUBLIC :: FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, days_in_month
 
@@ -35,6 +36,10 @@ END INTERFACE check_roughness
 INTERFACE get_option
   MODULE PROCEDURE get_integer, get_real, get_logical, get_character
 END INTERFACE get_option
+
+INTERFACE get_parameter
+  MODULE PROCEDURE get_integer, get_real, get_real_cells
+END INTERFACE get_parameter
 
 INTERFACE read_scalar
   MODULE PROCEDURE read_integer, read_real, read_logical
@@ -548,38 +553,35 @@ CASE (literal_nonfinite)
 CASE DEFAULT
   message='expected a real number'
 END SELECT
-IF (PRESENT(axis) .AND. PRESENT(i)) detail=detail//', '//axis//'='//int_text(i)
+IF (PRESENT(axis) .AND. PRESENT(i)) THEN
+  detail=detail//', '//axis//'='//int_text(i)
+ELSE IF (ANY(a%name==parameters)) THEN
+  ! Keep the same location for scalar and one-column parameter inputs.
+  detail=detail//', cell=1'
+END IF
 IF (a%profile_cell>0) detail=detail//', cell='//int_text(a%profile_cell)
 CALL fail(path,a%name,line,message//' ('//detail//')')
 END SUBROUTINE fail_real
 
-! Non-profile values still use native NAMELIST assignment in both hosts.
-! For profiles the same token walk also supplies the converted values.
-SUBROUTINE check_parameter_values(a,path,profile,axis,rule)
+! The caller checks the extent before decoding. A single value fills
+! the whole destination, whether it spans cells, layers or directions.
+SUBROUTINE read_parameter_values(a,path,values,axis,rule)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: a
-CHARACTER(LEN=*), INTENT(IN) :: path
-REAL, OPTIONAL, INTENT(OUT) :: profile(:)
-CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: axis,rule
-INTEGER :: i,status,offset
-REAL :: x
-CHARACTER(LEN=9) :: location
+CHARACTER(LEN=*), INTENT(IN) :: path,axis
+REAL, INTENT(OUT) :: values(:)
+CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: rule
+INTEGER :: i,status
 
-IF (a%name=='teb_utc_hour') THEN
-  CALL read_scalar(a,path,offset)
-  RETURN
-END IF
-location='cell'
-IF (PRESENT(axis)) location=axis
 DO i=1,a%count
   ASSOCIATE (pos=>a%tokens(i))
     ASSOCIATE (token=>a%value(pos%first:pos%last))
-      CALL parse_real_literal(token,x,status)
-      IF (status/=literal_ok) CALL fail_real(path,a,pos%line,token,status,TRIM(location),i,rule)
-      IF (PRESENT(profile)) profile(i)=x
+      CALL parse_real_literal(token,values(i),status)
+      IF (status/=literal_ok) CALL fail_real(path,a,pos%line,token,status,axis,i,rule)
     END ASSOCIATE
   END ASSOCIATE
 END DO
-END SUBROUTINE check_parameter_values
+IF (a%count==1) values=values(1)
+END SUBROUTINE read_parameter_values
 
 SUBROUTINE check_items(a,path,group,reference)
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a(:)
@@ -596,35 +598,54 @@ DO j=1,SIZE(a)
   IF(expected/=group) CALL fail(path,a(j)%name,a(j)%line,'belongs in &'//expected//'.')
   IF(reference .AND. ANY(a(j)%name==dev_only)) &
     CALL fail(path,a(j)%name,a(j)%line,'supported only in src_dev')
-  IF(group=='tebopts' .AND. a(j)%count/=1) &
+  IF(a(j)%count==1) CYCLE
+  IF(group=='tebopts') &
     CALL fail(path,a(j)%name,a(j)%line,'received '//int_text(a(j)%count)//' values, expected exactly 1')
+  IF(group=='tebparams' .AND. .NOT.is_profile(a(j)%name)) THEN
+    IF(reference .OR. ANY(a(j)%name==scalar_keys)) &
+      CALL fail(path,a(j)%name,a(j)%line,'received '//int_text(a(j)%count)//' values, expected one scalar')
+  END IF
 END DO
 END SUBROUTINE check_items
 
-!> A missing scalar leaves the initialized destination unchanged.
-INTEGER FUNCTION option_index(o,key) RESULT(idx)
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
+! Options and ordinary parameters have at most one assignment per key.
+! Profiles are processed separately because a cell override may precede the base.
+INTEGER FUNCTION assignment_index(a,key) RESULT(idx)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)
 CHARACTER(LEN=*), INTENT(IN) :: key
 INTEGER :: j
 
 idx=0
-DO j=1,SIZE(o)
-  IF (o(j)%name==key) THEN
+DO j=1,SIZE(a)
+  IF (a(j)%name==key) THEN
     idx=j
     RETURN
   END IF
 END DO
-END FUNCTION option_index
+END FUNCTION assignment_index
 
+! A missing key leaves the initialized destination unchanged.
 SUBROUTINE get_integer(o,path,key,value)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
 CHARACTER(LEN=*), INTENT(IN) :: path,key
 INTEGER, INTENT(INOUT) :: value
 INTEGER :: j
 
-j=option_index(o,key)
+j=assignment_index(o,key)
 IF (j>0) CALL read_scalar(o(j),path,value)
 END SUBROUTINE get_integer
+
+SUBROUTINE get_real_cells(a,path,key,values)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)
+CHARACTER(LEN=*), INTENT(IN) :: path,key
+REAL, INTENT(INOUT) :: values(:)
+INTEGER :: j
+
+j=assignment_index(a,key)
+IF (j==0) RETURN
+CALL check_cell_count(a(j),path,SIZE(values))
+CALL read_parameter_values(a(j),path,values,'cell')
+END SUBROUTINE get_real_cells
 
 SUBROUTINE get_real(o,path,key,value)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
@@ -632,7 +653,7 @@ CHARACTER(LEN=*), INTENT(IN) :: path,key
 REAL, INTENT(INOUT) :: value
 INTEGER :: j
 
-j=option_index(o,key)
+j=assignment_index(o,key)
 IF (j>0) CALL read_scalar(o(j),path,value)
 END SUBROUTINE get_real
 
@@ -642,7 +663,7 @@ CHARACTER(LEN=*), INTENT(IN) :: path,key
 LOGICAL, INTENT(INOUT) :: value
 INTEGER :: j
 
-j=option_index(o,key)
+j=assignment_index(o,key)
 IF (j>0) CALL read_scalar(o(j),path,value)
 END SUBROUTINE get_logical
 
@@ -654,7 +675,7 @@ INTEGER, OPTIONAL, INTENT(OUT) :: line
 INTEGER :: j,rc
 
 IF (PRESENT(line)) line=0
-j=option_index(o,key)
+j=assignment_index(o,key)
 IF (j==0) RETURN
 IF (PRESENT(line)) line=o(j)%value_line
 CALL check_string_length(o(j),path,LEN(value))
@@ -830,7 +851,6 @@ IF(a%cell_list) THEN
   IF(a%count/=nvec) CALL fail(path,key,a%line,'received '//int_text(a%count)//' values. Expected exactly '// &
     int_text(nvec)//' values in '//key//'(:). Use '//key//' = ... for a common value or profile.')
 ELSE IF(a%count/=1) THEN
-  IF(ANY(key==scalar_keys)) CALL fail(path,key,a%line,'expected one scalar')
   CALL fail(path,key,a%line,'multiple values require '//key//'(:) for cell-dependent input')
 END IF
 END SUBROUTINE check_cell_count
@@ -863,8 +883,7 @@ ELSE
   rule='expected finite positive material values'
 END IF
 IF(a%cell_list .OR. (a%count==1 .AND. a%profile_cell==0)) axis='cell'
-CALL check_parameter_values(a,path,profile,axis,rule)
-IF(a%count==1) profile=profile(1)
+CALL read_parameter_values(a,path,profile,TRIM(axis),rule)
 CALL check_values(path,[a],a%name,profile,rule,0.,open_lo=.TRUE.,axis=axis)
 IF(INDEX(a%name,'urb_d_')==1) THEN
   DO i=1,SIZE(profile)
@@ -1068,16 +1087,6 @@ DO i=1,SIZE(qi)
     real_text(qi(i))//', cell='//int_text(cell)//')')
 END DO
 END SUBROUTINE check_humidity
-
-SUBROUTINE require_count(a,one,n,path)
-TYPE(NML_ASSIGNMENT),INTENT(IN)::a
-INTEGER,INTENT(IN)::one,n
-CHARACTER(LEN=*),INTENT(IN)::path
-CHARACTER(LEN=160)::message
-IF(a%count==one .OR. a%count==n) RETURN
-WRITE(message,'(A,I0,A,I0,A,I0)') 'received ',a%count,' values; expected ',one,' or ',n
-CALL fail(path,a%name,a%line,TRIM(message))
-END SUBROUTINE
 
 FUNCTION assignment_text(group,a) RESULT(text)
 CHARACTER(LEN=*),INTENT(IN)::group

@@ -25,8 +25,8 @@
 !!        Supply the rated HVAC capacity and air flow before namelist input.
 !!        Route FAI and material inputs through the common profile reader.
 !!        Derive omitted FAI from the validated canyon geometry.
-!!        Read scalar options directly into the control driver through
-!!        the shared option reader.
+!!        Read options and single-column parameters directly into the
+!!        control driver through the shared namelist readers.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
@@ -35,8 +35,8 @@ USE MODD_TEB_n,     ONLY : TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, &
-                          days_in_month, is_profile, assignment_text, line_of, supplied, fail, check_values, check_geometry, &
-                          check_roughness, check_timestep, fail_read, get_option, &
+                          days_in_month, line_of, supplied, fail, check_values, check_geometry, &
+                          check_roughness, check_timestep, get_option, get_parameter, &
                           check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
                           check_town_lengths, check_humidity
 USE MODI_OL_READ_ATM
@@ -396,10 +396,7 @@ CHARACTER(LEN=256)                :: namelist_forcing_path_local
 REAL                              :: forc_step  ! IN forcing time-step (s), /tebforcing/
 TYPE(FORCING_NAMELIST) :: forcing_input
 TYPE(NML_ASSIGNMENT), ALLOCATABLE :: nml_options(:),nml_parameters(:)
-INTEGER :: item
 ! Common options and explicit overrides of the reference exchange algorithm.
-CHARACTER(LEN=:),ALLOCATABLE :: nml_text
-CHARACTER(LEN=1024) :: nml_message
 TYPE(TEB_MATERIAL_PROFILES_t) :: material_profiles
 REAL :: z0_input(nvec), zd_input(nvec)
 LOGICAL :: valid_length, default_ti
@@ -410,24 +407,6 @@ CHARACTER(LEN=6) :: teb_ctype_exch_rd, teb_ctype_exch_rf, teb_ctype_exch_canyon
 LOGICAL :: teb_lcbs_scheme=.FALSE.
 LOGICAL :: teb_lwrite_output=.TRUE.,teb_lwrite_emu=.TRUE.,teb_lwrite_runoff=.TRUE.
 LOGICAL :: teb_lwrite_test_dump=.FALSE.
-NAMELIST /tebparams/ &
-  urb_h_bld, urb_fr_bld, &
-  fr_garden, urb_h2w, teb_road_dir, &
-  teb_ti_bld_init, teb_qi_bld_init, urb_alb_rf_so, &
-  urb_alb_rf_th, urb_emis_rf, urb_alb_rd_so, urb_alb_rd_th, urb_emis_rd, &
-  urb_alb_wl_so, urb_alb_wl_th, urb_emis_wl, &
-  teb_frac_gz, &
-  teb_tcool_target, teb_theat_target, teb_zresidential, &
-  teb_dt_res, teb_dt_off, teb_bem_inf, &
-  teb_bem_vent, teb_bem_cop, teb_cap_sys_rat, &
-  teb_m_sys_rat, teb_cap_sys_heat, ahf_traffic, &
-  ahf_industry, teb_frac_gr, &
-  teb_fr_panel, teb_rd_irrig_start_m, teb_rd_irrig_end_m, &
-  teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum, &
-  teb_utc_hour, &
-  urb_z0_rd, urb_z0_rf, urb_z0_snow, &
-  urb_z0_gdn, urb_z0_o_z0h_gdn, urb_alb_gdn, urb_emis_gdn, &
-  urb_z0_grf, urb_alb_grf, urb_emis_grf
 
 
 !============================================================
@@ -759,13 +738,61 @@ IF(.NOT.teb_lwrite_runoff) CALL fail(namelist_path_local,'teb_lwrite_runoff',lin
   'src_ctrl writes runoff fields in its merged CSV')
 IF(teb_lwrite_test_dump) CALL fail(namelist_path_local,'teb_lwrite_test_dump', &
   line_of(nml_options,'teb_lwrite_test_dump'),'src_ctrl does not support block dumps')
-DO item=1,SIZE(nml_parameters)
-  IF(is_profile(nml_parameters(item)%name)) CYCLE
-  nml_text=assignment_text('tebparams',nml_parameters(item))
-  READ(nml_text,NML=tebparams,IOSTAT=rc,IOMSG=nml_message)
-  IF(rc/=0) CALL fail_read(namelist_path_local,nml_parameters(item),nml_message)
-END DO
 ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
+  CALL get_parameter(a,path,'urb_h_bld',            urb_h_bld)
+  CALL get_parameter(a,path,'urb_fr_bld',           urb_fr_bld)
+  CALL get_parameter(a,path,'fr_garden',            fr_garden)
+  CALL get_parameter(a,path,'urb_h2w',              urb_h2w)
+  CALL get_parameter(a,path,'teb_road_dir',         teb_road_dir)
+  CALL get_parameter(a,path,'teb_ti_bld_init',      teb_ti_bld_init)
+  CALL get_parameter(a,path,'teb_qi_bld_init',      teb_qi_bld_init)
+
+  CALL get_parameter(a,path,'urb_alb_rf_so',        urb_alb_rf_so)
+  CALL get_parameter(a,path,'urb_alb_rf_th',        urb_alb_rf_th)
+  CALL get_parameter(a,path,'urb_emis_rf',          urb_emis_rf)
+  CALL get_parameter(a,path,'urb_alb_rd_so',        urb_alb_rd_so)
+  CALL get_parameter(a,path,'urb_alb_rd_th',        urb_alb_rd_th)
+  CALL get_parameter(a,path,'urb_emis_rd',          urb_emis_rd)
+  CALL get_parameter(a,path,'urb_alb_wl_so',        urb_alb_wl_so)
+  CALL get_parameter(a,path,'urb_alb_wl_th',        urb_alb_wl_th)
+  CALL get_parameter(a,path,'urb_emis_wl',          urb_emis_wl)
+
+  CALL get_parameter(a,path,'teb_frac_gz',          teb_frac_gz)
+  CALL get_parameter(a,path,'teb_tcool_target',     teb_tcool_target)
+  CALL get_parameter(a,path,'teb_theat_target',     teb_theat_target)
+  CALL get_parameter(a,path,'teb_zresidential',     teb_zresidential)
+  CALL get_parameter(a,path,'teb_dt_res',           teb_dt_res)
+  CALL get_parameter(a,path,'teb_dt_off',           teb_dt_off)
+  CALL get_parameter(a,path,'teb_bem_inf',          teb_bem_inf)
+  CALL get_parameter(a,path,'teb_bem_vent',         teb_bem_vent)
+  CALL get_parameter(a,path,'teb_bem_cop',          teb_bem_cop)
+  CALL get_parameter(a,path,'teb_cap_sys_rat',      teb_cap_sys_rat)
+  CALL get_parameter(a,path,'teb_m_sys_rat',        teb_m_sys_rat)
+  CALL get_parameter(a,path,'teb_cap_sys_heat',     teb_cap_sys_heat)
+  CALL get_parameter(a,path,'ahf_traffic',          ahf_traffic)
+  CALL get_parameter(a,path,'ahf_industry',         ahf_industry)
+
+  CALL get_parameter(a,path,'urb_z0_gdn',           urb_z0_gdn)
+  CALL get_parameter(a,path,'urb_z0_o_z0h_gdn',     urb_z0_o_z0h_gdn)
+  CALL get_parameter(a,path,'urb_alb_gdn',          urb_alb_gdn)
+  CALL get_parameter(a,path,'urb_emis_gdn',         urb_emis_gdn)
+  CALL get_parameter(a,path,'teb_frac_gr',          teb_frac_gr)
+  CALL get_parameter(a,path,'urb_z0_grf',           urb_z0_grf)
+  CALL get_parameter(a,path,'urb_alb_grf',          urb_alb_grf)
+  CALL get_parameter(a,path,'urb_emis_grf',         urb_emis_grf)
+
+  CALL get_parameter(a,path,'teb_fr_panel',         teb_fr_panel)
+  CALL get_parameter(a,path,'teb_rd_irrig_start_m', teb_rd_irrig_start_m)
+  CALL get_parameter(a,path,'teb_rd_irrig_end_m',   teb_rd_irrig_end_m)
+  CALL get_parameter(a,path,'teb_rd_irrig_start_h', teb_rd_irrig_start_h)
+  CALL get_parameter(a,path,'teb_rd_irrig_end_h',   teb_rd_irrig_end_h)
+  CALL get_parameter(a,path,'teb_rd_irrig_sum',     teb_rd_irrig_sum)
+  CALL get_parameter(a,path,'teb_utc_hour',         teb_utc_hour)
+
+  CALL get_parameter(a,path,'urb_z0_rd',            urb_z0_rd)
+  CALL get_parameter(a,path,'urb_z0_rf',            urb_z0_rf)
+  CALL get_parameter(a,path,'urb_z0_snow',          urb_z0_snow)
+
   CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr,teb_fr_panel,teb_frac_gz, &
     teb_lgarden,teb_lgreenroof,teb_lsolar_panel,teb_itype_bem)
   CALL check_values(path,a,'teb_road_dir',teb_road_dir)

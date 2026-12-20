@@ -121,6 +121,13 @@ In both trees, each `teb_ctype_exch_*` key selects the `SURFACE_*` routines
 
 ### 1.2 tebparams
 
+Both offline drivers require this group. An empty `&tebparams /` keeps
+the defaults, subject to the selected schemes and layer counts. Omitting
+a key preserves its default or allows the model to derive it. For example,
+`teb_ti_bld_init` follows the resolved `teb_tcool_target` when omitted.
+Only the ten [profile keys](#21-input-rules) accept several values without
+indices. In `src_dev`, use `(:)` for a list of values by cell.
+
 #### 1.2.1 Basic Building Characteristics
 
 | Variable | Type | Units / values | Default | List | Description |
@@ -313,12 +320,15 @@ values remain subject to the parameter's physical limits.
 
 A bracket includes a range endpoint and a parenthesis excludes it. The
 drivers check each original input cell after expanding scalar values.
-Diagnostics identify the file, line, group and key. In `&tebopts`, an
-unknown key or an invalid value count points to the assignment. A value
-error points to the value itself, even when it starts on a later line.
-A malformed list element is reported on its own line with its cell, layer
-or direction where applicable.
-Line 0 denotes an input without an explicit assignment, such as a derived default.
+Diagnostics identify the file, line, group and key. In `&tebopts` and
+`&tebparams`, an unknown key or an invalid value count points to the
+assignment. A malformed literal points to its own line, even after a
+comment or line break. For lists and profiles, the message includes
+the cell, layer or direction where applicable.
+Line 0 denotes an input without an explicit assignment, such as a derived
+default. Drivers stop at the first error they detect. When a file has
+several errors, the order of checks can differ from the order of the
+assignments in the file.
 
 The building and garden fractions must leave room for a road in every
 cell (`urb_fr_bld + fr_garden < 1`). When disabling a surface or glazing,

@@ -162,16 +162,17 @@ W:/Work_TEB/TEB-Ru/my-build/bin/TEB_offline_dev.exe -param_nml parameters.nml -f
 
 The parameter file contains `&tebparams` (physical parameters and initial values)
 and an optional `&tebopts` group for `nvec`, timestep `dt`, shared scheme settings
-and output switches. Both trees use the same
-[scalar input rules](docs/TEB_MSU_variables_description.md#21-input-rules)
-for `&tebopts`. Quote scheme names and give each option a single value.
+and output switches. Both offline drivers use the same readers for
+[options and physical parameters](docs/TEB_MSU_variables_description.md#21-input-rules).
+Quote scheme names and give each option a single value.
 In `src_dev`, the CBS switch, H/W threshold and transition width belong in `&tebopts`.
 In `&tebparams`, an unindexed scalar applies to the entire block. Both
 trees accept full profiles without indices for `teb_fai` (eight directions)
 and `urb_d_*`, `urb_hcap_*` and `urb_hcon_*` (one value per layer).
 In `src_dev`, use `key(:)` for exactly `nvec` values in input-cell order
-and `key(i,:)` for the profile of cell `i`. All cells share one
-`&tebforcing` series.
+where the variable reference marks the key with ✓. A profile supplied
+as `key(i,:)` overrides the base for cell `i` regardless of file order.
+All cells share one `&tebforcing` series.
 
 **Migrating existing files.** Change old cell lists to `key(:)`, remove
 `(:)` from old common profiles and change `(:,i)` to `(i,:)`. Review

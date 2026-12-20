@@ -516,6 +516,24 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     cases["option_list"] = ("&tebopts teb_lshade=T,F /\n&tebparams /\n", forcing,
                             "teb_lshade: received 2 values, expected exactly 1")
 
+    # Scalar, single-column and per-cell assignments retain the token location.
+    for key, token, message in (
+        ("teb_utc_hour", "3.0", "expected an integer"),
+        ("urb_z0_gdn", "1D-", "input=1D-, cell=1"),
+        ("urb_h_bld", "NaN", "value=NaN, cell=1"),
+        ("urb_hcon_rf", ".1 .2\n ! layer three\n .3D-,.4,.5", "input=.3D-, layer=3"),
+    ):
+        text = f"&tebparams\n {key} = ! continued\n {token}\n/\n"
+        line = 3 + token.count("\n")
+        cases["parameter_line_" + key] = (text, forcing, (f"parameters.nml:{line}: &tebparams {key}:", message))
+    cases["parameter_cell_line"] = (
+        "&tebopts nvec=3 /\n&tebparams\n urb_h_bld(:)=12, ! cell one\n 1e+, 15.\n/\n", forcing,
+        {"ctrl": "only unindexed", "dev_bugs": ("parameters.nml:4: &tebparams urb_h_bld:", "input=1e+, cell=2")})
+    cases["parameter_scalar_list"] = ("&tebparams teb_utc_hour=1,2 /\n", forcing,
+                                      "teb_utc_hour: received 2 values, expected one scalar")
+    cases["parameter_bare_list"] = ("&tebparams urb_h_bld=12,15 /\n", forcing,
+                                    {"ctrl": "expected one scalar", "dev_bugs": "require urb_h_bld(:)"})
+
     # All accepted spellings below must reproduce the same physical inputs.
     equivalent_literals = []
     for index, (yes, no) in enumerate(((".True.", ".FALSE."), (".t.", ".F."),

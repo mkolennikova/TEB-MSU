@@ -587,6 +587,24 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             raise AssertionError('Omitted shading differs from explicit false')
         self.record('window_shading_default', nvec=3, nblocks=2)
 
+        # Check resolved inputs directly, including fields that may be inactive.
+        for nvec in (1, 5, 8):
+            heights = [12. + i for i in range(nvec)]
+            params = {'urb_h_bld(:)': ', ! next cell\n '.join(f'+{h}D0' for h in heights),
+                      'urb_z0_gdn': '.45D0', 'teb_utc_hour': '-03',
+                      'proxy_phu_gdn': '.65', 'proxy_phu_grf': '.8'}
+            dump = self.run(nvec=nvec, nblocks=2, nsteps=2, profile='COMBINED_EXT', parameters=params)
+            values = {'urb_h_bld': heights, 'urb_z0_gdn': [.45] * nvec, 'teb_utc_hour': [-3] * nvec,
+                      'proxy_phu_gdn': [.65] * nvec, 'proxy_phu_grf': [.8] * nvec}
+            with (dump.directory / 'parameters.csv').open(encoding='utf-8', newline='') as stream:
+                actual = {(int(row['block']), int(row['cell']), row['parameter']): float(row['value'])
+                          for row in csv.DictReader(stream, delimiter=';') if row['parameter'] in values}
+            expected = {(b, c, key): v for b in (1, 2) for key, seq in values.items()
+                        for c, v in enumerate(seq, 1)}
+            if actual != expected:
+                raise AssertionError(f'Parameter values differ from namelist input in {dump.directory}')
+        self.record('parameter_scalars_and_cell_lists', nvec=[1, 5, 8], nblocks=2)
+
         # Scalar expansion must agree with explicit lists and independent runs.
         for profile in ('DEF', 'BEM_WANG', 'COMBINED_EXT'):
             scalar = self.run(nvec=7, profile=profile)
@@ -1169,6 +1187,9 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'scalar_utc': ("&tebparams teb_utc_hour(:)=0 /", 'scalar only'),
             'scalar_garden': ("&tebparams proxy_phu_gdn(:)=.5 /", 'scalar only'),
             'scalar_greenroof': ("&tebparams proxy_phu_grf(:)=.5 /", 'scalar only'),
+            'humidity_list': ("&tebopts nvec=2 / &tebparams proxy_phu_gdn=.4,.5 /", 'expected one scalar'),
+            'short_height_list': ("&tebopts nvec=2 / &tebparams urb_h_bld(:)=15. /", 'expected exactly 2'),
+            'long_height_list': ("&tebopts nvec=2 / &tebparams urb_h_bld(:)=15.,16.,17. /", 'expected exactly 2'),
             'depth_per_cell': ("&tebopts nvec=3 / &tebparams urb_d_rf="+','.join(['.1']*15)+" /", 'urb_d_rf'),
             'depth_negative': ("&tebopts / &tebparams urb_d_wl=.001,.1,-.1,.1,.001 /", 'urb_d_wl'),
             'depth_zero': ("&tebopts / &tebparams urb_d_rd=.001,.1,0.,.1,.001 /", 'urb_d_rd'),

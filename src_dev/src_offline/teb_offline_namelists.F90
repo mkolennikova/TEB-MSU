@@ -30,19 +30,19 @@
 !!        Read numeric or named heat roughness and external ratio data.
 !!        Use the library's shared TEB/BEM options and bind external ratios
 !!        from the original offline input grid.
-!!        Read driver options through the shared scalar reader before
-!!        allocating column arrays.
+!!        Read driver options before allocating column arrays. Use the
+!!        shared parameter reader for cell lists and scalar expansion.
 !!        Check geometry using the resolved neutral town length rules.
 !!        Share the geometric FAI default with the control driver.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
 USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
-USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, assignment_text, &
+USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, &
                            line_of, supplied, fail, read_profile_values, check_values, check_integer_range, check_geometry, &
-                           check_roughness, check_timestep, fail_read, get_option, &
+                           check_roughness, check_timestep, get_option, get_parameter, &
                            check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
-                           check_town_lengths, check_cell_count, check_parameter_values, is_profile
+                           check_town_lengths, is_profile
 USE MODD_CSTS, ONLY: XPI
 USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_SNOW_PAR, ONLY: XZ0SN
@@ -101,9 +101,8 @@ TYPE(TEB_OPTIONS_t), INTENT(OUT) :: topts
 TYPE(BEM_OPTIONS_t), INTENT(OUT) :: bopts
 CHARACTER(LEN=16), INTENT(OUT) :: z0h_specs(5),town_specs(2)
 TYPE(NML_ASSIGNMENT), ALLOCATABLE :: a(:),o(:)
-CHARACTER(LEN=:), ALLOCATABLE :: text,body
-CHARACTER(LEN=1024) :: message
-INTEGER :: nvec,rc,j,k
+CHARACTER(LEN=:), ALLOCATABLE :: text
+INTEGER :: nvec,j,k
 INTEGER :: teb_nroof_layer, teb_nroad_layer, teb_nwall_layer
 LOGICAL :: found
 REAL :: z0(1), zd(1)
@@ -154,25 +153,7 @@ REAL, ALLOCATABLE :: teb_rd_irrig_end_h(:)
 REAL, ALLOCATABLE :: teb_rd_irrig_sum(:)
 INTEGER :: teb_utc_hour
 REAL, ALLOCATABLE :: urb_z0_rd(:), urb_z0_rf(:), urb_z0_snow(:)
-NAMELIST /tebparams/ &
-  urb_h_bld, urb_fr_bld, &
-  fr_garden, urb_h2w, teb_road_dir, &
-  teb_ti_bld_init, teb_qi_bld_init, urb_alb_rf_so, &
-  urb_alb_rf_th, urb_emis_rf, urb_alb_rd_so, urb_alb_rd_th, urb_emis_rd, &
-  urb_alb_wl_so, urb_alb_wl_th, urb_emis_wl, &
-  teb_frac_gz, &
-  teb_tcool_target, teb_theat_target, teb_zresidential, &
-  teb_dt_res, teb_dt_off, teb_bem_inf, &
-  teb_bem_vent, teb_bem_cop, teb_cap_sys_rat, &
-  teb_m_sys_rat, teb_cap_sys_heat, ahf_traffic, &
-  ahf_industry, urb_z0_gdn, &
-  urb_z0_o_z0h_gdn, urb_alb_gdn, urb_emis_gdn, &
-  teb_frac_gr, urb_z0_grf, urb_z0_o_z0h_grf, &
-  urb_alb_grf, urb_emis_grf, proxy_phu_gdn, &
-  proxy_phu_grf, teb_fr_panel, teb_rd_irrig_start_m, &
-  teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, &
-  teb_rd_irrig_sum, teb_utc_hour, &
-  urb_z0_rd, urb_z0_rf, urb_z0_snow
+
 CALL read_text(path,text)
 CALL scan_group(text,'tebopts',o,found,path,.FALSE.)
 CALL TEB_OPTIONS_FROM_ITEMS(path,o,topts,bopts,z0h_specs,town_specs)
@@ -276,116 +257,64 @@ urb_z0_rf=0.15
 urb_z0_snow=XZ0SN
 CALL read_vegetation_ratio(path,o,a,'gdn',topts%TZ0H_GARDEN,urb_z0_o_z0h_gdn)
 CALL read_vegetation_ratio(path,o,a,'grf',topts%TZ0H_GREENROOF,urb_z0_o_z0h_grf)
-DO j=1,SIZE(a)
-  IF(is_profile(a(j)%name)) CYCLE
-  CALL check_cell_count(a(j),path,nvec)
-  CALL check_parameter_values(a(j),path)
-  body=assignment_text('tebparams',a(j))
-  READ(body,NML=tebparams,IOSTAT=rc,IOMSG=message)
-  IF(rc/=0) CALL fail_read(path,a(j),message)
-END DO
-DO j=1,SIZE(a)
-  IF(is_profile(a(j)%name)) CYCLE
-  IF(a(j)%count/=1) CYCLE
-  SELECT CASE(a(j)%name)
-  CASE('urb_h_bld')
-    urb_h_bld=urb_h_bld(1)
-  CASE('urb_fr_bld')
-    urb_fr_bld=urb_fr_bld(1)
-  CASE('fr_garden')
-    fr_garden=fr_garden(1)
-  CASE('urb_h2w')
-    urb_h2w=urb_h2w(1)
-  CASE('teb_road_dir')
-    teb_road_dir=teb_road_dir(1)
-  CASE('teb_ti_bld_init')
-    teb_ti_bld_init=teb_ti_bld_init(1)
-  CASE('teb_qi_bld_init')
-    teb_qi_bld_init=teb_qi_bld_init(1)
-  CASE('urb_alb_rf_so')
-    urb_alb_rf_so=urb_alb_rf_so(1)
-  CASE('urb_alb_rf_th')
-    urb_alb_rf_th=urb_alb_rf_th(1)
-  CASE('urb_alb_rd_so')
-    urb_alb_rd_so=urb_alb_rd_so(1)
-  CASE('urb_alb_rd_th')
-    urb_alb_rd_th=urb_alb_rd_th(1)
-  CASE('urb_alb_wl_so')
-    urb_alb_wl_so=urb_alb_wl_so(1)
-  CASE('urb_alb_wl_th')
-    urb_alb_wl_th=urb_alb_wl_th(1)
-  CASE('teb_frac_gz')
-    teb_frac_gz=teb_frac_gz(1)
-  CASE('teb_tcool_target')
-    teb_tcool_target=teb_tcool_target(1)
-  CASE('teb_theat_target')
-    teb_theat_target=teb_theat_target(1)
-  CASE('teb_zresidential')
-    teb_zresidential=teb_zresidential(1)
-  CASE('teb_dt_res')
-    teb_dt_res=teb_dt_res(1)
-  CASE('teb_dt_off')
-    teb_dt_off=teb_dt_off(1)
-  CASE('teb_bem_inf')
-    teb_bem_inf=teb_bem_inf(1)
-  CASE('teb_bem_vent')
-    teb_bem_vent=teb_bem_vent(1)
-  CASE('teb_bem_cop')
-    teb_bem_cop=teb_bem_cop(1)
-  CASE('teb_cap_sys_rat')
-    teb_cap_sys_rat=teb_cap_sys_rat(1)
-  CASE('teb_m_sys_rat')
-    teb_m_sys_rat=teb_m_sys_rat(1)
-  CASE('teb_cap_sys_heat')
-    teb_cap_sys_heat=teb_cap_sys_heat(1)
-  CASE('ahf_traffic')
-    ahf_traffic=ahf_traffic(1)
-  CASE('ahf_industry')
-    ahf_industry=ahf_industry(1)
-  CASE('urb_z0_gdn')
-    urb_z0_gdn=urb_z0_gdn(1)
-  CASE('urb_z0_o_z0h_gdn')
-    urb_z0_o_z0h_gdn=urb_z0_o_z0h_gdn(1)
-  CASE('urb_alb_gdn')
-    urb_alb_gdn=urb_alb_gdn(1)
-  CASE('urb_emis_gdn')
-    urb_emis_gdn=urb_emis_gdn(1)
-  CASE('teb_frac_gr')
-    teb_frac_gr=teb_frac_gr(1)
-  CASE('urb_z0_grf')
-    urb_z0_grf=urb_z0_grf(1)
-  CASE('urb_z0_o_z0h_grf')
-    urb_z0_o_z0h_grf=urb_z0_o_z0h_grf(1)
-  CASE('urb_alb_grf')
-    urb_alb_grf=urb_alb_grf(1)
-  CASE('urb_emis_grf')
-    urb_emis_grf=urb_emis_grf(1)
-  CASE('teb_fr_panel')
-    teb_fr_panel=teb_fr_panel(1)
-  CASE('teb_rd_irrig_start_m')
-    teb_rd_irrig_start_m=teb_rd_irrig_start_m(1)
-  CASE('teb_rd_irrig_end_m')
-    teb_rd_irrig_end_m=teb_rd_irrig_end_m(1)
-  CASE('teb_rd_irrig_start_h')
-    teb_rd_irrig_start_h=teb_rd_irrig_start_h(1)
-  CASE('teb_rd_irrig_end_h')
-    teb_rd_irrig_end_h=teb_rd_irrig_end_h(1)
-  CASE('teb_rd_irrig_sum')
-    teb_rd_irrig_sum=teb_rd_irrig_sum(1)
-  CASE('urb_emis_rf')
-    urb_emis_rf=urb_emis_rf(1)
-  CASE('urb_emis_rd')
-    urb_emis_rd=urb_emis_rd(1)
-  CASE('urb_emis_wl')
-    urb_emis_wl=urb_emis_wl(1)
-  CASE('urb_z0_rd')
-    urb_z0_rd=urb_z0_rd(1)
-  CASE('urb_z0_rf')
-    urb_z0_rf=urb_z0_rf(1)
-  CASE('urb_z0_snow')
-    urb_z0_snow=urb_z0_snow(1)
-  END SELECT
-END DO
+
+CALL get_parameter(a,path,'urb_h_bld',            urb_h_bld)
+CALL get_parameter(a,path,'urb_fr_bld',           urb_fr_bld)
+CALL get_parameter(a,path,'fr_garden',            fr_garden)
+CALL get_parameter(a,path,'urb_h2w',              urb_h2w)
+CALL get_parameter(a,path,'teb_road_dir',         teb_road_dir)
+CALL get_parameter(a,path,'teb_ti_bld_init',      teb_ti_bld_init)
+CALL get_parameter(a,path,'teb_qi_bld_init',      teb_qi_bld_init)
+
+CALL get_parameter(a,path,'urb_alb_rf_so',        urb_alb_rf_so)
+CALL get_parameter(a,path,'urb_alb_rf_th',        urb_alb_rf_th)
+CALL get_parameter(a,path,'urb_emis_rf',          urb_emis_rf)
+CALL get_parameter(a,path,'urb_alb_rd_so',        urb_alb_rd_so)
+CALL get_parameter(a,path,'urb_alb_rd_th',        urb_alb_rd_th)
+CALL get_parameter(a,path,'urb_emis_rd',          urb_emis_rd)
+CALL get_parameter(a,path,'urb_alb_wl_so',        urb_alb_wl_so)
+CALL get_parameter(a,path,'urb_alb_wl_th',        urb_alb_wl_th)
+CALL get_parameter(a,path,'urb_emis_wl',          urb_emis_wl)
+
+CALL get_parameter(a,path,'teb_frac_gz',          teb_frac_gz)
+CALL get_parameter(a,path,'teb_tcool_target',     teb_tcool_target)
+CALL get_parameter(a,path,'teb_theat_target',     teb_theat_target)
+CALL get_parameter(a,path,'teb_zresidential',     teb_zresidential)
+CALL get_parameter(a,path,'teb_dt_res',           teb_dt_res)
+CALL get_parameter(a,path,'teb_dt_off',           teb_dt_off)
+CALL get_parameter(a,path,'teb_bem_inf',          teb_bem_inf)
+CALL get_parameter(a,path,'teb_bem_vent',         teb_bem_vent)
+CALL get_parameter(a,path,'teb_bem_cop',          teb_bem_cop)
+CALL get_parameter(a,path,'teb_cap_sys_rat',      teb_cap_sys_rat)
+CALL get_parameter(a,path,'teb_m_sys_rat',        teb_m_sys_rat)
+CALL get_parameter(a,path,'teb_cap_sys_heat',     teb_cap_sys_heat)
+CALL get_parameter(a,path,'ahf_traffic',          ahf_traffic)
+CALL get_parameter(a,path,'ahf_industry',         ahf_industry)
+
+CALL get_parameter(a,path,'urb_z0_gdn',           urb_z0_gdn)
+CALL get_parameter(a,path,'urb_z0_o_z0h_gdn',     urb_z0_o_z0h_gdn)
+CALL get_parameter(a,path,'urb_alb_gdn',          urb_alb_gdn)
+CALL get_parameter(a,path,'urb_emis_gdn',         urb_emis_gdn)
+CALL get_parameter(a,path,'teb_frac_gr',          teb_frac_gr)
+CALL get_parameter(a,path,'urb_z0_grf',           urb_z0_grf)
+CALL get_parameter(a,path,'urb_z0_o_z0h_grf',     urb_z0_o_z0h_grf)
+CALL get_parameter(a,path,'urb_alb_grf',          urb_alb_grf)
+CALL get_parameter(a,path,'urb_emis_grf',         urb_emis_grf)
+CALL get_parameter(a,path,'proxy_phu_gdn',        proxy_phu_gdn)
+CALL get_parameter(a,path,'proxy_phu_grf',        proxy_phu_grf)
+
+CALL get_parameter(a,path,'teb_fr_panel',         teb_fr_panel)
+CALL get_parameter(a,path,'teb_rd_irrig_start_m', teb_rd_irrig_start_m)
+CALL get_parameter(a,path,'teb_rd_irrig_end_m',   teb_rd_irrig_end_m)
+CALL get_parameter(a,path,'teb_rd_irrig_start_h', teb_rd_irrig_start_h)
+CALL get_parameter(a,path,'teb_rd_irrig_end_h',   teb_rd_irrig_end_h)
+CALL get_parameter(a,path,'teb_rd_irrig_sum',     teb_rd_irrig_sum)
+CALL get_parameter(a,path,'teb_utc_hour',         teb_utc_hour)
+
+CALL get_parameter(a,path,'urb_z0_rd',            urb_z0_rd)
+CALL get_parameter(a,path,'urb_z0_rf',            urb_z0_rf)
+CALL get_parameter(a,path,'urb_z0_snow',          urb_z0_snow)
+
 CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr,teb_fr_panel,teb_frac_gz, &
   topts%LGARDEN,topts%LGREENROOF,topts%LSOLAR_PANEL,topts%CBEM)
 CALL check_values(path,a,'teb_road_dir',teb_road_dir)
