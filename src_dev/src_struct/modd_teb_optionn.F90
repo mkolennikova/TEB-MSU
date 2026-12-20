@@ -75,7 +75,7 @@ END TYPE TEB_Z0H_RULE_t
 
 TYPE TEB_OPTIONS_t
 !* CONTRACT (checked by python_tests/container_fields_inventory.py):
-!*   param    - options initialized or set by TEB_HOST, read-only in physics
+!*   param    - host-owned options, read-only in physics
 !*   reserved - SURFEX interface kept for future features, unused in TEB-MSU
 !*              (CBLD_ATYPE, CTREE, LHYDRO)
 ! TEB scheme option
@@ -123,7 +123,7 @@ TYPE TEB_OPTIONS_t
   LOGICAL                        :: LHYDRO        ! T: urban subsoil and hydrology processes
   LOGICAL                        :: LSOLAR_PANEL  ! T: solar panels on roofs
   LOGICAL                        :: LROAD_IRRIG   ! T: prescribed road watering
-  LOGICAL                        :: LSNOW_CHECK   ! T: filter trace snow on bare surfaces
+  LOGICAL                        :: LSNOW_CHECK = .FALSE. ! T: filter trace snow on bare surfaces
 ! type of the garden model (namelist teb_type_garden):
 !   'PROXY_OLD' : fixed Bowen-ratio proxy (the historical scheme)
 !   'PROXY_NEW' : diagnostic closed surface energy balance (default)
@@ -283,19 +283,6 @@ PURE LOGICAL FUNCTION TEB_EXCH_VALID(HEXCH)
 CHARACTER(LEN=*), INTENT(IN) :: HEXCH
 TEB_EXCH_VALID = HEXCH == CTEB_EXCH_DEFAULT .OR. HEXCH == 'DELAGE'
 END FUNCTION TEB_EXCH_VALID
-
-FUNCTION TEB_EXCH_METHOD(HEXCH, HKEY) RESULT(CMETHOD)
-CHARACTER(LEN=*), INTENT(IN), OPTIONAL :: HEXCH
-CHARACTER(LEN=*), INTENT(IN) :: HKEY
-CHARACTER(LEN=6) :: CMETHOD
-
-CMETHOD = CTEB_EXCH_DEFAULT
-IF (PRESENT(HEXCH)) THEN
-  IF (.NOT. TEB_EXCH_VALID(HEXCH)) &
-    ERROR STOP 'Invalid '//HKEY//': expected MASC95 or DELAGE'
-  CMETHOD = HEXCH
-END IF
-END FUNCTION TEB_EXCH_METHOD
 
 PURE SUBROUTINE TEB_PARSE_TOWN_DYNCORR(HSPEC, HMODE, OVALID)
 CHARACTER(LEN=*), INTENT(IN), OPTIONAL :: HSPEC

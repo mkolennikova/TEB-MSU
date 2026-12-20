@@ -54,10 +54,10 @@ OWNERS = {'run_teb_offline.F90', 'call_driver.F90', 'teb_host.F90',
           'bem_morpho_struct.F90', 'bem_morpho.F90',
           'window_data_struct.F90', 'window_data.F90'}
 
-#: containers still owned by the physics (their arguments are not moved yet):
-#: TPN and TIR are filled by TEB_FILL_PARAMS of the container layer, so they
-#: need no extra owner; the entry stays for a future container of its own
-OWNER_BY_TYPE = {}
+#: The option reader builds the caller-owned options before the first step.
+OWNER_BY_TYPE = {
+    typ: {'teb_options_io.F90'} for typ in ('TEB_OPTIONS_t', 'BEM_OPTIONS_t')
+}
 
 #: type -> (module file, code prefix); the prefix is the name of the variable
 #: of the container in the code (module TEB_HOST: TOPTS, TPARAMS, ...)
@@ -212,7 +212,8 @@ def scan(field: str, prefix: str, src: dict, own_module: str) -> tuple:
     for name, text in src.items():
         if name == own_module or name in BOOKKEEPING:
             continue
-        text = re.sub(r'![^\n]*', '', text)      # comments are not assignments
+        # A diagnostic label can contain "TOPTS%FIELD =" before the read.
+        text = re.sub(r"""'[^'\n]*(?:''[^'\n]*)*'|"[^"\n]*(?:""[^"\n]*)*"|![^\n]*""", ' ', text)
         found = use.findall(text)
         if found:
             refs += len(found)
@@ -310,7 +311,8 @@ def main() -> int:
             ' and its per-column routine `call_driver`, which derives the geometry, the'
             ' morphology and the window optics) or by the container layer (`teb_host`,'
             ' `TEB_FILL_PARAMS`/`TEB_FILL_DERIVED`); an assignment elsewhere is a leftover'
-            ' of the copy block of the physics. `work` fields are recomputed every step by'
+            ' of the copy block of the physics. The library reader builds `TOPTS` and `BOPTS`'
+            ' before the first step. `work` fields are recomputed every step by'
             ' definition and are not checked.', '']
     if violations:
         out += ['| type | field | category | assigned by |', '| --- | --- | --- | --- |']

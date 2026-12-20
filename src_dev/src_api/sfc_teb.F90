@@ -32,6 +32,8 @@
 !!        Require per-column road, roof and snow momentum roughness.
 !!        Parse heat roughness rules and validate host vegetation ratios.
 !!        Load shared physics options before the column loop.
+!!        Accept the host's read-only TEB and BEM options and expose library
+!!        namelist readers.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -45,9 +47,13 @@ MODULE sfc_teb
 !* Host arrays are loaded into a one-column workspace for each physics call.
 USE MODI_CALL_DRIVER, ONLY : CALL_DRIVER
 USE MODI_INI_CSTS,   ONLY : INI_CSTS
-USE MODD_DIAG_MISC_TEB_n, ONLY : DIAG_MISC_TEB_t
-USE TEB_HOST, ONLY : TEB_FILL_OPTIONS, TEB_FILL_PARAMS, TEB_FILL_DERIVED, TEB_FILL_FORCING, &
-                    TEB_FILL_EXT, TEB_HOST_ENSURE, TOPTS, TPARAMS, BOPTS, &
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_EXCH_VALID, TEB_Z0H_RULE_t, TEB_Z0_RATIO_VALID, TEB_VEG_RATIO_VALID
+USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
+USE MODD_TEB_PARAMS_n, ONLY : TEB_MATERIAL_PROFILES_t
+USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options
+USE TEB_HOST, ONLY : TEB_FILL_PARAMS, TEB_FILL_DERIVED, TEB_FILL_FORCING, &
+                    TEB_FILL_EXT, TEB_HOST_ENSURE, TPARAMS, &
                     BPARAMS, TSTATE, BSTATE, TPN, TIR, DMT, FORC, EXT, &
                     TEB_BIND_STATE, TEB_UNBIND_STATE, TEB_INIT_STATE, &
                     TEB_HOST_FINAL, TEB_CHECK_LAYER_DEPTHS, TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL
@@ -58,6 +64,7 @@ PRIVATE
 INTEGER, PARAMETER :: teb_real_kind = KIND(0.0)
 
 PUBLIC :: teb_interface, teb_finalize, teb_real_kind, teb_undef
+PUBLIC :: TEB_OPTIONS_t, BEM_OPTIONS_t, teb_read_options, teb_parse_options
 
 !------------------------------------------------------------------------------
 ! Parameters and variables which are global in this module
@@ -76,103 +83,50 @@ END SUBROUTINE teb_finalize
 !! Computation of the first part of the soil parameterization scheme
 !------------------------------------------------------------------------------
 
-SUBROUTINE teb_interface (ntstep, nvec, iblock, dt, teb_year, teb_month, teb_day, teb_hour, teb_min, &
-                          teb_sec, teb_hour_seconds, sa_uc, lon_teb, lat_teb, &
-                          hlev_teb, ivstart, ivend, u, v, t, qv, ps, rho, prr_con, &
-                          prs_con, prr_gsp, prs_gsp, prg_gsp, lwd_s, swdir_s, &
-                          swdifd_s, teb_nroof_layer, teb_nroad_layer, teb_nwall_layer, &
-                          teb_nfloor_layer, urb_fr_bld, fr_garden, urb_h2w, urb_h_bld, &
-                          urb_hcap_rd, urb_hcap_rf, urb_hcap_wl, urb_hcon_rd, &
-                          urb_hcon_rf, urb_hcon_wl, urb_alb_rd_so, urb_alb_rf_so, &
-                          urb_alb_wl_so, urb_alb_rd_th, urb_alb_rf_th, urb_alb_wl_th, &
-                          urb_z0_rd, urb_z0_rf, urb_z0_snow, &
-                          ahf_traffic, ahf_industry, teb_ti_bld, teb_troof, &
-                          teb_troad, teb_twalla, teb_twallb, &
-                          teb_tfloor, teb_tmass, teb_qi_bld, teb_tcanyon, teb_qcanyon, &
-                          teb_ws_roof, teb_ws_road, teb_wsnow_roof, teb_wsnow_road, &
-                          teb_tsnow_roof, teb_tsnow_road, teb_rsnow_roof, &
-                          teb_rsnow_road, teb_tssnow_roof, teb_tssnow_road, &
-                          teb_asnow_roof, teb_asnow_road, teb_esnow_roof, &
-                          teb_esnow_road, teb_twin1, teb_twin2, teb_albwin, &
-                          teb_itype_bem, teb_lbem_ac, teb_itype_natvent, &
-                          teb_itype_bem_cool, teb_itype_bem_heat, teb_frac_gz, &
-                          teb_tcool_target, teb_theat_target, teb_bem_vent, &
-                          teb_bem_inf, teb_bem_cop, teb_cap_sys_rat, teb_m_sys_rat, &
-                          teb_shad_day, teb_natvent_night, teb_lgreenroof, &
-                          teb_frac_gr, teb_z0_gr, teb_alb_gr, teb_emis_gr, teb_ts_gr, &
-                          teb_qs_gr, teb_shfl_gr, teb_lhfl_gr, teb_qvfl_gr, &
-                          teb_runoff_gr, teb_lgarden, teb_z0_gd, teb_alb_gd, &
-                          teb_emis_gd, teb_ts_gd, teb_qs_gd, teb_shfl_gd, teb_lhfl_gd, &
-                          teb_qvfl_gd, teb_tch_gd, teb_tcm_gd, teb_runoff_gd, &
-                          teb_ctype_wind, teb_fai, teb_type_garden, &
-                          teb_type_greenroof, teb_lgreenroof_ext, teb_hroad_dir, &
-                          teb_wall_opt, teb_road_dir, teb_zresidential, teb_dt_res, &
-                          teb_dt_off, teb_cap_sys_heat, teb_lsolar_panel, &
-                          teb_fr_panel, teb_lroad_irrig, teb_rd_irrig_start_m, &
-                          teb_rd_irrig_end_m, teb_rd_irrig_start_h, &
-                          teb_rd_irrig_end_h, teb_rd_irrig_sum, teb_utc_hour, &
-                          teb_lshade, urb_z0_town, urb_zd_town, &
-                          teb_ctype_z0_o_z0h_rd, teb_ctype_z0_o_z0h_rf, teb_ctype_z0_o_z0h_town, &
-                          teb_ctype_z0_o_z0h_gdn, teb_ctype_z0_o_z0h_grf, &
-                          teb_lcbs_scheme, teb_tau_hw_thresh, &
-                          teb_tau_hw_width, teb_wind_canyon, teb_u_can_ped, teb_u_can_10m, teb_sobs, teb_thbs, teb_runoff_road, teb_runoff_roof, kteb_log_block, &
-                          kteb_log_point, teb_ustar_town, teb_cd_greenroof_atm, &
-                          teb_troad_before, teb_ucanyon, teb_vcanyon, &
-                          teb_tsroof, teb_tswalla, teb_tswallb, &
-                          teb_shfl, teb_lhfl, teb_qvfl, &
-                          teb_tstown_s, teb_qstown_s, teb_wstown, &
-                          teb_runoff_town, teb_tssnow_town, teb_wsnow_town, &
-                          teb_rsnow_town, teb_frsnow, teb_hsnow_town, &
-                          teb_tch_town, teb_shfl_snow, teb_lhfl_snow, &
-                          teb_snow_melt, teb_alb_so, teb_emis_town, &
-                          teb_hwaste, teb_hvac_cool, teb_hvac_heat, &
-                          teb_dqs_town, teb_gflux, teb_shfl_rf, &
-                          teb_shfl_rd, teb_shfl_wl, teb_ac_rf, &
-                          teb_ac_rd, teb_ac_wl, teb_ac_top, &
-                          teb_tch_rf, teb_tch_rd, teb_tch_wl, &
-                          teb_tch_top, teb_wind_top, teb_cd_garden_atm, &
-                          teb_ch_garden_atm, ahf_traffic_now, teb_snow_check, &
-                          teb_ctype_exch_road, teb_ctype_exch_roof, teb_ctype_exch_canyon, &
-                          urb_d_rf, urb_d_rd, urb_d_wl, &
-                          teb_ctype_z0_town_dyncorr, teb_inv_l_town_prev, teb_ctype_zd_town_dyncorr, &
-                          material_profiles, teb_z0_o_z0h_gd, teb_z0_o_z0h_gr)
-USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
-USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_EXCH_METHOD, TEB_PARSE_TOWN_DYNCORR, &
-                             TEB_Z0H_RULE_t, TEB_PARSE_Z0H, TEB_VEG_RATIO_VALID
-USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, TEB_MATERIAL_PROFILES_t
-USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
-USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
-
-!-------------------------------------------------------------------------------
-! Declarations
-!-------------------------------------------------------------------------------
+!> Advance one block using the caller's resolved options.
+SUBROUTINE teb_interface (topts, bopts, ntstep, nvec, iblock, dt, teb_year, teb_month, teb_day, teb_hour, &
+                          teb_min, teb_sec, teb_hour_seconds, sa_uc, lon_teb, lat_teb, hlev_teb, ivstart, ivend, &
+                          u, v, t, qv, ps, rho, prr_con, prs_con, prr_gsp, prs_gsp, prg_gsp, lwd_s, swdir_s, &
+                          swdifd_s, teb_nroof_layer, teb_nroad_layer, teb_nwall_layer, teb_nfloor_layer, &
+                          urb_fr_bld, fr_garden, urb_h2w, urb_h_bld, urb_hcap_rd, urb_hcap_rf, urb_hcap_wl, &
+                          urb_hcon_rd, urb_hcon_rf, urb_hcon_wl, urb_alb_rd_so, urb_alb_rf_so, urb_alb_wl_so, &
+                          urb_alb_rd_th, urb_alb_rf_th, urb_alb_wl_th, urb_z0_rd, urb_z0_rf, urb_z0_snow, &
+                          ahf_traffic, ahf_industry, teb_ti_bld, teb_troof, teb_troad, teb_twalla, teb_twallb, &
+                          teb_tfloor, teb_tmass, teb_qi_bld, teb_tcanyon, teb_qcanyon, teb_ws_roof, teb_ws_road, &
+                          teb_wsnow_roof, teb_wsnow_road, teb_tsnow_roof, teb_tsnow_road, teb_rsnow_roof, &
+                          teb_rsnow_road, teb_tssnow_roof, teb_tssnow_road, teb_asnow_roof, teb_asnow_road, &
+                          teb_esnow_roof, teb_esnow_road, teb_twin1, teb_twin2, teb_albwin, teb_frac_gz, &
+                          teb_tcool_target, teb_theat_target, teb_bem_vent, teb_bem_inf, teb_bem_cop, &
+                          teb_cap_sys_rat, teb_m_sys_rat, teb_shad_day, teb_natvent_night, teb_frac_gr, &
+                          teb_z0_gr, teb_alb_gr, teb_emis_gr, teb_ts_gr, teb_qs_gr, teb_shfl_gr, teb_lhfl_gr, &
+                          teb_qvfl_gr, teb_runoff_gr, teb_z0_gd, teb_alb_gd, teb_emis_gd, teb_ts_gd, teb_qs_gd, &
+                          teb_shfl_gd, teb_lhfl_gd, teb_qvfl_gd, teb_tch_gd, teb_tcm_gd, teb_runoff_gd, teb_fai, &
+                          teb_road_dir, teb_zresidential, teb_dt_res, teb_dt_off, teb_cap_sys_heat, teb_fr_panel, &
+                          teb_rd_irrig_start_m, teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, &
+                          teb_rd_irrig_sum, teb_utc_hour, teb_wind_canyon, teb_u_can_ped, teb_u_can_10m, &
+                          teb_sobs, teb_thbs, teb_runoff_road, teb_runoff_roof, kteb_log_block, kteb_log_point, &
+                          teb_ustar_town, teb_cd_greenroof_atm, teb_troad_before, teb_ucanyon, teb_vcanyon, &
+                          teb_tsroof, teb_tswalla, teb_tswallb, teb_shfl, teb_lhfl, teb_qvfl, teb_tstown_s, &
+                          teb_qstown_s, teb_wstown, teb_runoff_town, teb_tssnow_town, teb_wsnow_town, &
+                          teb_rsnow_town, teb_frsnow, teb_hsnow_town, teb_tch_town, teb_shfl_snow, teb_lhfl_snow, &
+                          teb_snow_melt, teb_alb_so, teb_emis_town, teb_hwaste, teb_hvac_cool, teb_hvac_heat, &
+                          teb_dqs_town, teb_gflux, teb_shfl_rf, teb_shfl_rd, teb_shfl_wl, teb_ac_rf, teb_ac_rd, &
+                          teb_ac_wl, teb_ac_top, teb_tch_rf, teb_tch_rd, teb_tch_wl, teb_tch_top, teb_wind_top, &
+                          teb_cd_garden_atm, teb_ch_garden_atm, ahf_traffic_now, urb_d_rf, urb_d_rd, urb_d_wl, &
+                          teb_inv_l_town_prev, material_profiles, teb_z0_o_z0h_gd, teb_z0_o_z0h_gr)
+TYPE(TEB_OPTIONS_t), INTENT(IN) :: TOPTS
+TYPE(BEM_OPTIONS_t), INTENT(IN) :: BOPTS
 INTEGER, INTENT(IN) :: ntstep
 INTEGER, INTENT(IN) :: nvec     ! array dimensions
-INTEGER, INTENT(IN) :: ivstart  !IN optional start index                   ! ivstart
-INTEGER, INTENT(IN) :: ivend    !IN optional end   index                   ! ivend
+INTEGER, INTENT(IN) :: ivstart  ! first index of the active window
+INTEGER, INTENT(IN) :: ivend    ! last index of the active window
 INTEGER, INTENT(IN) :: iblock   !IN number of block
-INTEGER :: i
-LOGICAL :: LWRITE_LOG
-! VALUE permits the module flag itself to be passed without input aliasing.
-LOGICAL, OPTIONAL, INTENT(IN), VALUE :: teb_snow_check
-CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_road
-CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_roof
-CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_exch_canyon
 ! Each surface accepts shared depths in metres or a cell-dependent array
 ! in material_profiles. With neither input, use the five-layer defaults.
 REAL, OPTIONAL, INTENT(IN) :: urb_d_rf(:), urb_d_rd(:), urb_d_wl(:)
 TYPE(TEB_MATERIAL_PROFILES_t), OPTIONAL, INTENT(IN) :: material_profiles
-CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_z0_town_dyncorr
-CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: teb_ctype_zd_town_dyncorr
-CHARACTER(LEN=6) :: HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON
-TYPE(TEB_Z0H_RULE_t) :: YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF
-LOGICAL :: LZ0H_VALID, LSNOW_CHECK
-REAL, DIMENSION(1) :: ZZ0_O_Z0H_GD, ZZ0_O_Z0H_GR
-CHARACTER(LEN=7) :: CZ0_TOWN_DYNCORR, CZD_TOWN_DYNCORR
-LOGICAL :: LTOWN_DYNCORR_VALID, LTOWN_DYNCORR
-REAL :: ZINV_L_TOWN_PREV(1)
 REAL, INTENT(IN) :: dt          !IN integration timestep
-	
+
 INTEGER, INTENT(IN) :: &
   teb_year           , &                                                                                   ! current year
   teb_month          , &                                                                                   ! current month
@@ -180,15 +134,13 @@ INTEGER, INTENT(IN) :: &
   teb_hour           , &                                                                                   ! current hour
   teb_min            , &                                                                                   ! current minutes
   teb_sec
-									 
+
 REAL,DIMENSION(1), INTENT(IN) :: teb_hour_seconds
 REAL ,DIMENSION(nvec), INTENT(IN) :: lon_teb
 REAL ,DIMENSION(nvec), INTENT(IN) :: lat_teb
 REAL ,DIMENSION(nvec), INTENT(IN) :: hlev_teb
 REAL ,DIMENSION(nvec), INTENT(IN) :: sa_uc  !IN total impervious surface-area index
-									 
-									 
-										 
+
 REAL ,DIMENSION(nvec), INTENT(IN) :: u         !IN zonal wind speed
 REAL ,DIMENSION(nvec), INTENT(IN) :: v         !IN meridional wind speed
 REAL ,DIMENSION(nvec), INTENT(IN) :: t         !IN temperature                            (  K  )
@@ -197,40 +149,27 @@ REAL ,DIMENSION(nvec), INTENT(IN) :: ps        !IN surface pressure             
 REAL ,DIMENSION(nvec), INTENT(IN) :: rho       !IN air density                            ( kg/m3  )
 REAL ,DIMENSION(nvec), INTENT(IN) :: prr_con   !IN precipitation rate of rain, convective       (kg/m2*s)
 REAL ,DIMENSION(nvec), INTENT(IN) :: prs_con   !IN precipitation rate of snow, convective       (kg/m2*s)
-REAL ,DIMENSION(nvec) :: conv_frac             !IN convective area fraction
 REAL ,DIMENSION(nvec), INTENT(IN) :: prr_gsp   !IN precipitation rate of rain, grid-scale       (kg/m2*s)
 REAL ,DIMENSION(nvec), INTENT(IN) :: prs_gsp   !IN precipitation rate of snow, grid-scale       (kg/m2*s)
 REAL ,DIMENSION(nvec), INTENT(IN) :: prg_gsp   !IN precipitation rate of graupel, grid-scale    (kg/m2*s)
-REAL ,DIMENSION(nvec) :: prh_gsp               !IN precipitation rate of hail, grid-scale       (kg/m2*s)
 REAL ,DIMENSION(nvec), INTENT(IN) :: lwd_s     !IN downward comp. of long  wave rad. flux
 REAL ,DIMENSION(nvec), INTENT(IN) :: swdir_s   !IN direct comp. of solar radiative flux at surface
 REAL ,DIMENSION(nvec), INTENT(IN) :: swdifd_s  !IN diffuse downward comp. of short wave rad. flux
-	
+
 REAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_ti_bld  !INOUT indoor air temperature (K)
-	
+
 INTEGER, INTENT(IN) :: teb_nwall_layer   ! Number of material layers
 INTEGER, INTENT(IN) :: teb_nroof_layer   ! Number of material layers
 INTEGER, INTENT(IN) :: teb_nroad_layer   ! Number of material layers
-INTEGER, INTENT(IN) :: teb_nfloor_layer  !IN optional end   index                   ! ivend
-	
+INTEGER, INTENT(IN) :: teb_nfloor_layer  ! Number of floor layers
+
 REAL ,DIMENSION(nvec), INTENT(IN) :: urb_fr_bld  !IN Building area fraction with respect to urban tile    (  -  )
 REAL ,DIMENSION(nvec), INTENT(IN) :: fr_garden   !IN Garden area fraction with respect to urban tile    (  -  )
 REAL ,DIMENSION(nvec), INTENT(IN) :: urb_h2w     !IN Street canyon H/W ratio   ( m/m )
 REAL ,DIMENSION(nvec), INTENT(IN) :: urb_h_bld   !IN Building height  (  m  )
-CHARACTER(LEN=16), INTENT(IN) :: urb_z0_town  !IN z0 of the urban surface (0.5 | 0.5m | 0.1H | H/3 | <name>)
-CHARACTER(LEN=16), INTENT(IN) :: urb_zd_town  !IN displacement height    (same forms as urb_z0_town)
 ! One rule per surface for the whole block. External ratios may vary by step and column.
-CHARACTER(LEN=*), INTENT(IN) :: teb_ctype_z0_o_z0h_rd, teb_ctype_z0_o_z0h_rf, teb_ctype_z0_o_z0h_town
-CHARACTER(LEN=*), INTENT(IN) :: teb_ctype_z0_o_z0h_gdn, teb_ctype_z0_o_z0h_grf
 REAL, OPTIONAL, INTENT(IN) :: teb_z0_o_z0h_gd(:), teb_z0_o_z0h_gr(:)
-CHARACTER(LEN=4), INTENT(IN) :: teb_hroad_dir      !IN road direction option :
-                                                   ! 'UNIF' : uniform roads                       
-                                                   ! 'ORIE' : specified road orientation          
-CHARACTER(LEN=4), INTENT(IN) :: teb_wall_opt       !IN Wall option
-                                                   ! 'UNIF' : uniform walls                       
-                                                   ! 'TWO ' : 2 opposite  walls
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_road_dir  !IN road direction (° from North, clockwise)
-    
 
 REAL ,DIMENSION(nvec), INTENT(IN) :: urb_hcap_rd    !IN Volumetric heat capacity of road material (Jm-3K-1)
 REAL ,DIMENSION(nvec), INTENT(IN) :: urb_hcap_rf    !IN Volumetric heat capacity of roof material (Jm-3K-1)
@@ -250,20 +189,13 @@ REAL, DIMENSION(nvec), INTENT(IN) :: urb_z0_snow   ! road and roof snow momentum
 REAL ,DIMENSION(nvec), INTENT(IN) :: ahf_traffic    !IN Anthropogenic heat flux by traffic (annual mean)
 REAL ,DIMENSION(nvec), INTENT(IN) :: ahf_industry   !IN Anthropogenic heat flux by industry (annual mean)
 INTEGER, INTENT(IN) :: teb_utc_hour                 !IN Time zone for traffic daily cycle calculation
-	
-CHARACTER(LEN=3), INTENT(IN) :: teb_itype_bem
-LOGICAL, INTENT(IN) :: teb_lbem_ac
-CHARACTER(LEN=4), INTENT(IN) :: teb_itype_natvent
-CHARACTER(LEN=6), INTENT(IN) :: teb_itype_bem_cool
-CHARACTER(LEN=6), INTENT(IN) :: teb_itype_bem_heat
+
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_frac_gz
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_zresidential  !IN Fraction of residential use in buildings(-)
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_dt_res        !IN target temperature change when unoccupied (K) (residential buildings)
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_dt_off        !IN target temperature change when unoccupied (K) (office buildings)
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_cap_sys_heat  !IN Capacity of the heating system [W m-2(bld)]
-	
-LOGICAL, INTENT(IN) :: teb_lgreenroof
-LOGICAL, INTENT(IN) :: teb_lgreenroof_ext
+
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_frac_gr
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_z0_gr
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_alb_gr
@@ -275,9 +207,6 @@ REAL ,DIMENSION(nvec), INTENT(IN) :: teb_lhfl_gr
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_qvfl_gr
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_runoff_gr
 
-LOGICAL, INTENT(IN) :: teb_lgarden
-CHARACTER(LEN=9), INTENT(IN) :: teb_type_garden
-CHARACTER(LEN=9), INTENT(IN) :: teb_type_greenroof
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_z0_gd
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_alb_gd
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_emis_gd
@@ -289,16 +218,11 @@ REAL ,DIMENSION(nvec), INTENT(IN) :: teb_qvfl_gd
 REAL ,DIMENSION(nvec), INTENT(OUT) :: teb_tch_gd
 REAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_tcm_gd
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_runoff_gd
-	
-LOGICAL, INTENT(IN) :: teb_lshade
-	
-CHARACTER(LEN=*), INTENT(IN) :: teb_ctype_wind
+
 REAL ,DIMENSION(nvec, 1:8), INTENT(IN) :: teb_fai
-	
-LOGICAL, INTENT(IN) :: teb_lsolar_panel
+
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_fr_panel
 
-LOGICAL, INTENT(IN) :: teb_lroad_irrig
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_start_m
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_end_m
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_start_h
@@ -314,7 +238,7 @@ REAL ,DIMENSION(nvec, 1:teb_nfloor_layer), INTENT(INOUT) :: teb_tmass
 REAL,DIMENSION(nvec), INTENT(INOUT) :: teb_qi_bld
 REAL,DIMENSION(nvec), INTENT(INOUT) :: teb_tcanyon
 REAL,DIMENSION(nvec), INTENT(INOUT) :: teb_qcanyon
-	
+
 REAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_ws_roof  ! roof water content (kg/m2)
 REAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_ws_road  ! road water content (kg/m2)
 REAL ,DIMENSION(nvec, 1), INTENT(INOUT) :: teb_wsnow_roof
@@ -336,17 +260,13 @@ REAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_cap_sys_rat
 REAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_m_sys_rat
 LOGICAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_shad_day
 LOGICAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_natvent_night
-	
-	
+
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_tcool_target
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_theat_target
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_bem_vent
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_bem_inf
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_bem_cop
-	
-LOGICAL,              INTENT(IN)  :: teb_lcbs_scheme    ! flag to use the CBS scheme for the road
-REAL,                 INTENT(IN)  :: teb_tau_hw_thresh  ! H/W giving tau = 0.5 (CBS scheme)
-REAL,                 INTENT(IN)  :: teb_tau_hw_width   ! width of the tanh relaxation (CBS scheme)
+
 REAL, DIMENSION(nvec), INTENT(OUT) :: teb_wind_canyon  ! canyon wind (m/s)
 REAL, DIMENSION(nvec), INTENT(OUT) :: teb_u_can_ped    ! wind speed at pedestrian height (1.1 m) (m/s)
 REAL, DIMENSION(nvec), INTENT(OUT) :: teb_u_can_10m    ! wind speed at 10 m height (m/s)
@@ -412,18 +332,16 @@ REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: ahf_traffic_now                 
 !* in the coupled model both lists are empty by default (no filter).
 INTEGER, DIMENSION(:), INTENT(IN) :: KTEB_LOG_BLOCK  ! blocks to write
 INTEGER, DIMENSION(:), INTENT(IN) :: KTEB_LOG_POINT  ! points to write
+INTEGER :: i
+LOGICAL :: LWRITE_LOG, LTOWN_DYNCORR
+REAL :: ZZ0_O_Z0H_GD(1), ZZ0_O_Z0H_GR(1), ZINV_L_TOWN_PREV(1)
 REAL :: depth_rf(teb_nroof_layer), depth_rd(teb_nroad_layer), depth_wl(teb_nwall_layer)
 
-
-!------------------------------------------------------------------------------
-! Begin Subroutine teb_interface
-!------------------------------------------------------------------------------
-    
 IF (nvec < 1) ERROR STOP 'TEB_INTERFACE: nvec must be positive'
 IF (ivstart < 1 .OR. ivstart > nvec+1 .OR. ivend < 0 .OR. ivend > nvec .OR. &
     ivend < ivstart-1) ERROR STOP 'TEB_INTERFACE: invalid window bounds'
 IF (teb_nfloor_layer /= 5) ERROR STOP 'TEB_INTERFACE: floor requires five layers'
-IF (teb_ctype_wind /= 'DEF' .AND. teb_ctype_wind /= 'WANG') &
+IF (TOPTS%CTYPE_WIND /= 'DEF' .AND. TOPTS%CTYPE_WIND /= 'WANG') &
   ERROR STOP 'TEB_INTERFACE: teb_ctype_wind must be DEF or WANG'
 IF (PRESENT(material_profiles)) THEN
   CALL PREPARE_DEPTHS('urb_d_rf',depth_rf,urb_d_rf,TEB_DEFAULT_D_RF,nvec,material_profiles%d_rf)
@@ -434,41 +352,29 @@ ELSE
   CALL PREPARE_DEPTHS('urb_d_rd',depth_rd,urb_d_rd,TEB_DEFAULT_D_RD,nvec)
   CALL PREPARE_DEPTHS('urb_d_wl',depth_wl,urb_d_wl,TEB_DEFAULT_D_WL,nvec)
 END IF
-HEXCH_ROAD = TEB_EXCH_METHOD(teb_ctype_exch_road, 'teb_ctype_exch_road')
-HEXCH_ROOF = TEB_EXCH_METHOD(teb_ctype_exch_roof, 'teb_ctype_exch_roof')
-HEXCH_CANYON = TEB_EXCH_METHOD(teb_ctype_exch_canyon, 'teb_ctype_exch_canyon')
-CALL TEB_PARSE_Z0H(teb_ctype_z0_o_z0h_rd, YZ0H_ROAD, LZ0H_VALID)
-IF (.NOT. LZ0H_VALID) &
+IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_ROAD)) &
+  ERROR STOP 'Invalid teb_ctype_exch_road: expected MASC95 or DELAGE'
+IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_ROOF)) &
+  ERROR STOP 'Invalid teb_ctype_exch_roof: expected MASC95 or DELAGE'
+IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_CANYON)) &
+  ERROR STOP 'Invalid teb_ctype_exch_canyon: expected MASC95 or DELAGE'
+IF (.NOT. VALID_DRY_Z0H(TOPTS%TZ0H_ROAD)) &
   ERROR STOP 'TEB_INTERFACE: teb_ctype_z0_o_z0h_rd expects a finite ratio >= 1, KANDA07 or BRUT82'
-CALL TEB_PARSE_Z0H(teb_ctype_z0_o_z0h_rf, YZ0H_ROOF, LZ0H_VALID)
-IF (.NOT. LZ0H_VALID) &
+IF (.NOT. VALID_DRY_Z0H(TOPTS%TZ0H_ROOF)) &
   ERROR STOP 'TEB_INTERFACE: teb_ctype_z0_o_z0h_rf expects a finite ratio >= 1, KANDA07 or BRUT82'
-CALL TEB_PARSE_Z0H(teb_ctype_z0_o_z0h_town, YZ0H_TOWN, LZ0H_VALID)
-IF (.NOT. LZ0H_VALID) &
+IF (.NOT. VALID_DRY_Z0H(TOPTS%TZ0H_TOWN)) &
   ERROR STOP 'TEB_INTERFACE: teb_ctype_z0_o_z0h_town expects a finite ratio >= 1, KANDA07 or BRUT82'
-CALL TEB_PARSE_Z0H(teb_ctype_z0_o_z0h_gdn, YZ0H_GARDEN, LZ0H_VALID, teb_type_garden, teb_lgarden)
-IF (.NOT. LZ0H_VALID) &
-  ERROR STOP 'TEB_INTERFACE: teb_ctype_z0_o_z0h_gdn expects a ratio in [1,XUNDEF) or EXTERNAL for enabled EXT/EXT_NEU'
-IF (YZ0H_GARDEN%CFORM == 'EXTERNAL') THEN
-  IF (.NOT. PRESENT(teb_z0_o_z0h_gd)) ERROR STOP 'TEB_INTERFACE: EXTERNAL requires teb_z0_o_z0h_gd'
-  IF (SIZE(teb_z0_o_z0h_gd) /= nvec) ERROR STOP 'TEB_INTERFACE: teb_z0_o_z0h_gd must have nvec elements'
-END IF
+CALL CHECK_VEG_Z0H(TOPTS%TZ0H_GARDEN,TOPTS%CTYPE_GARDEN,TOPTS%LGARDEN, &
+                   'teb_ctype_z0_o_z0h_gdn','teb_z0_o_z0h_gd',teb_z0_o_z0h_gd,nvec)
+CALL CHECK_VEG_Z0H(TOPTS%TZ0H_GREENROOF,TOPTS%CTYPE_GREENROOF,TOPTS%LGREENROOF, &
+                   'teb_ctype_z0_o_z0h_grf','teb_z0_o_z0h_gr',teb_z0_o_z0h_gr,nvec)
 ZZ0_O_Z0H_GD = teb_undef
-CALL TEB_PARSE_Z0H(teb_ctype_z0_o_z0h_grf, YZ0H_GREENROOF, LZ0H_VALID, teb_type_greenroof, teb_lgreenroof)
-IF (.NOT. LZ0H_VALID) &
-  ERROR STOP 'TEB_INTERFACE: teb_ctype_z0_o_z0h_grf expects a ratio in [1,XUNDEF) or EXTERNAL for enabled EXT/EXT_NEU'
-IF (YZ0H_GREENROOF%CFORM == 'EXTERNAL') THEN
-  IF (.NOT. PRESENT(teb_z0_o_z0h_gr)) ERROR STOP 'TEB_INTERFACE: EXTERNAL requires teb_z0_o_z0h_gr'
-  IF (SIZE(teb_z0_o_z0h_gr) /= nvec) ERROR STOP 'TEB_INTERFACE: teb_z0_o_z0h_gr must have nvec elements'
-END IF
 ZZ0_O_Z0H_GR = teb_undef
-CALL TEB_PARSE_TOWN_DYNCORR(teb_ctype_z0_town_dyncorr, CZ0_TOWN_DYNCORR, LTOWN_DYNCORR_VALID)
-IF (.NOT. LTOWN_DYNCORR_VALID) &
+IF (TOPTS%CTYPE_Z0_TOWN_DYNCORR /= 'OFF' .AND. TOPTS%CTYPE_Z0_TOWN_DYNCORR /= 'ZIL2008') &
   ERROR STOP 'TEB_INTERFACE: teb_ctype_z0_town_dyncorr must be OFF or ZIL2008'
-CALL TEB_PARSE_TOWN_DYNCORR(teb_ctype_zd_town_dyncorr, CZD_TOWN_DYNCORR, LTOWN_DYNCORR_VALID)
-IF (.NOT. LTOWN_DYNCORR_VALID) &
+IF (TOPTS%CTYPE_ZD_TOWN_DYNCORR /= 'OFF' .AND. TOPTS%CTYPE_ZD_TOWN_DYNCORR /= 'ZIL2008') &
   ERROR STOP 'TEB_INTERFACE: teb_ctype_zd_town_dyncorr must be OFF or ZIL2008'
-LTOWN_DYNCORR = CZ0_TOWN_DYNCORR == 'ZIL2008' .OR. CZD_TOWN_DYNCORR == 'ZIL2008'
+LTOWN_DYNCORR = TOPTS%CTYPE_Z0_TOWN_DYNCORR == 'ZIL2008' .OR. TOPTS%CTYPE_ZD_TOWN_DYNCORR == 'ZIL2008'
 IF (LTOWN_DYNCORR) THEN
   IF (.NOT. PRESENT(teb_inv_l_town_prev)) &
     ERROR STOP 'TEB_INTERFACE: ZIL2008 requires teb_inv_l_town_prev'
@@ -482,16 +388,6 @@ IF (ivend < ivstart) RETURN
 IF (.NOT. ANY(sa_uc(ivstart:ivend) > 0.)) RETURN
 CALL INI_CSTS
 CALL TEB_HOST_ENSURE(1, teb_nroof_layer, teb_nroad_layer, teb_nwall_layer, teb_nfloor_layer)
-LSNOW_CHECK = .FALSE.
-IF (PRESENT(teb_snow_check)) LSNOW_CHECK = teb_snow_check
-CALL TEB_FILL_OPTIONS (teb_itype_bem, teb_itype_bem_cool, teb_itype_bem_heat, teb_lbem_ac, &
-                        teb_itype_natvent, teb_lshade, teb_lgarden, teb_type_garden, &
-                        teb_lgreenroof, teb_type_greenroof, teb_lgreenroof_ext, &
-                        teb_hroad_dir, teb_wall_opt, teb_ctype_wind, teb_lsolar_panel, &
-                        teb_lroad_irrig, LSNOW_CHECK, teb_lcbs_scheme, teb_tau_hw_thresh, &
-                        teb_tau_hw_width, HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, &
-                        YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF, &
-                        urb_z0_town, urb_zd_town, CZ0_TOWN_DYNCORR, CZD_TOWN_DYNCORR)
 DO i = ivstart, ivend
   IF (.NOT. (sa_uc(i) > 0.)) CYCLE
   IF (TOPTS%TZ0H_GARDEN%CFORM == 'EXTERNAL') THEN
@@ -535,7 +431,7 @@ DO i = ivstart, ivend
     IF (ALLOCATED(material_profiles%d_rd)) CALL COPY_MATERIAL_PROFILE(depth_rd,material_profiles%d_rd,nvec,i,'urb_d_rd')
     IF (ALLOCATED(material_profiles%d_wl)) CALL COPY_MATERIAL_PROFILE(depth_wl,material_profiles%d_wl,nvec,i,'urb_d_wl')
   END IF
-  CALL TEB_FILL_DERIVED (1, 1, urb_hcap_rd(i:i), urb_hcap_rf(i:i), &
+  CALL TEB_FILL_DERIVED (1, 1, TOPTS, urb_hcap_rd(i:i), urb_hcap_rf(i:i), &
                          urb_hcap_wl(i:i), urb_hcon_rd(i:i), urb_hcon_rf(i:i), urb_hcon_wl(i:i), ahf_traffic(i:i), &
                          teb_fai(i:i,:), depth_rf, depth_rd, depth_wl)
   IF (PRESENT(material_profiles)) THEN
@@ -702,7 +598,41 @@ DO i = ivstart, ivend
                        KHOST_CELL=i)
   END IF
 END DO
+
 END SUBROUTINE teb_interface
+
+LOGICAL FUNCTION VALID_DRY_Z0H(rule) RESULT(valid)
+TYPE(TEB_Z0H_RULE_t), INTENT(IN) :: rule
+
+valid=.TRUE.
+SELECT CASE (rule%CFORM)
+CASE ('RATIO')
+  valid=TEB_Z0_RATIO_VALID(rule%XRATIO)
+CASE ('KANDA07','BRUT82')
+CASE DEFAULT
+  valid=.FALSE.
+END SELECT
+END FUNCTION VALID_DRY_Z0H
+
+SUBROUTINE CHECK_VEG_Z0H(rule, model, enabled, option_key, ratio_key, ratios, nvec)
+TYPE(TEB_Z0H_RULE_t), INTENT(IN) :: rule
+CHARACTER(LEN=*), INTENT(IN) :: model, option_key, ratio_key
+LOGICAL, INTENT(IN) :: enabled
+REAL, OPTIONAL, INTENT(IN) :: ratios(:)
+INTEGER, INTENT(IN) :: nvec
+
+SELECT CASE (rule%CFORM)
+CASE ('RATIO')
+  IF (TEB_VEG_RATIO_VALID(rule%XRATIO)) RETURN
+CASE ('EXTERNAL')
+  IF (enabled .AND. (model == 'EXT' .OR. model == 'EXT_NEU')) THEN
+    IF (.NOT. PRESENT(ratios)) ERROR STOP 'TEB_INTERFACE: EXTERNAL requires '//ratio_key
+    IF (SIZE(ratios) /= nvec) ERROR STOP 'TEB_INTERFACE: '//ratio_key//' must have nvec elements'
+    RETURN
+  END IF
+END SELECT
+ERROR STOP 'TEB_INTERFACE: '//option_key//' expects a ratio in [1,XUNDEF) or EXTERNAL for enabled EXT/EXT_NEU'
+END SUBROUTINE CHECK_VEG_Z0H
 
 SUBROUTINE PREPARE_DEPTHS(key,depth,shared,defaults,nvec,profiles)
 CHARACTER(LEN=*), INTENT(IN) :: key

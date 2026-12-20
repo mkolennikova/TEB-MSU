@@ -68,25 +68,57 @@ In `src_dev`, external hosts may leave any `D_*` component unallocated. For that
 
 The offline driver fills each array from a [scalar or cell list](TEB_MSU_variables_description.md#122-urban-aerodynamics) in input-cell order. The lengths follow their cells when columns are permuted. `TEB_FILL_PARAMS` copies the active column into `TPARAMS` together with albedo and emissivity on every call.
 
-**Thermal roughness inputs.** Each call to `teb_interface` requires five scalar `CHARACTER(LEN=*), INTENT(IN)` arguments. Place them after `urb_zd_town` in the order below or use keywords. The numerical form of a [namelist selector](TEB_MSU_variables_description.md#23-urban-aerodynamics) is passed as text at the Fortran boundary.
-
-| Required selector | Value for the offline default | Optional host data for `'EXTERNAL'` |
-| --- | --- | --- |
-| `teb_ctype_z0_o_z0h_rd` | `'200'` | — |
-| `teb_ctype_z0_o_z0h_rf` | `'200'` | — |
-| `teb_ctype_z0_o_z0h_town` | `'200'` | — |
-| `teb_ctype_z0_o_z0h_gdn` | `'4'` | `teb_z0_o_z0h_gd(:)` |
-| `teb_ctype_z0_o_z0h_grf` | `'4'` | `teb_z0_o_z0h_gr(:)` |
-
-The two former scalar arguments `urb_z0_o_z0h_gdn` and `urb_z0_o_z0h_grf` have been removed from the API. Recompile callers and pass each constant ratio through its selector. For [external vegetation](TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes), a host can instead select `'EXTERNAL'` independently for each enabled `EXT` or `EXT_NEU` surface. This requires the corresponding `REAL, OPTIONAL, INTENT(IN)` array of length `nvec` on every call. Its entries are dimensionless `z0/z0h` ratios and may vary between cells and substeps. Each active urban value must be finite and satisfy `1 <= R < teb_undef`. TEB computes the length in metres from the current `teb_z0_gd` or `teb_z0_gr` and this ratio. For a fixed rule the array may be omitted and any supplied values are ignored.
-
-Containers are module variables of `TEB_HOST` in `src_api/teb_host.F90`:
+**Shared configuration.** In `src_dev`, the caller owns one `TOPTS` and
+`BOPTS` for a set of blocks. Initialize them once at startup through the
+public `sfc_teb` module.
 
 ```fortran
-TYPE(TEB_OPTIONS_t),  SAVE :: TOPTS     ! options of TEB
+USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t, teb_read_options, teb_interface
+TYPE(TEB_OPTIONS_t) :: topts
+TYPE(BEM_OPTIONS_t) :: bopts
+
+CALL teb_read_options('parameters.nml', topts, bopts)
+! Pass topts and bopts as the first two arguments of each teb_interface call.
+```
+
+`teb_parse_options(text, topts, bopts)` reads the same group from a character
+string. Its optional `source` argument labels input diagnostics. Both routines
+use the usual TEB namelist checks and defaults, including for a file or text
+without `&tebopts`. An invalid setting terminates with the namelist error and
+line number. The library reads the common physics options. The offline host
+reads `dt`, `nvec`, the three layer counts, and `teb_lwrite_*` controls from
+the same group and loads column inputs from `&tebparams`.
+
+`teb_interface` takes both option containers with `INTENT(IN)`. Coupled
+callers using scalar option arguments must adopt this signature and recompile.
+
+**Thermal roughness inputs.** The library resolves the five
+[namelist selectors](TEB_MSU_variables_description.md#23-urban-aerodynamics)
+into the rules in `TOPTS` before the first step.
+
+| Namelist key | `TOPTS` field | Offline default ratio | Optional host data for `'EXTERNAL'` |
+| --- | --- | --- | --- |
+| `teb_ctype_z0_o_z0h_rd` | `TZ0H_ROAD` | 200 | — |
+| `teb_ctype_z0_o_z0h_rf` | `TZ0H_ROOF` | 200 | — |
+| `teb_ctype_z0_o_z0h_town` | `TZ0H_TOWN` | 200 | — |
+| `teb_ctype_z0_o_z0h_gdn` | `TZ0H_GARDEN` | 4 | `teb_z0_o_z0h_gd(:)` |
+| `teb_ctype_z0_o_z0h_grf` | `TZ0H_GREENROOF` | 4 | `teb_z0_o_z0h_gr(:)` |
+
+A host can select `'EXTERNAL'` independently for each enabled `EXT` or
+`EXT_NEU` vegetation surface. This requires the corresponding
+`REAL, OPTIONAL, INTENT(IN)` array of length `nvec` on every call.
+Its entries are dimensionless `z0/z0h` ratios and may vary between cells and
+substeps. Each active urban value must be finite and satisfy
+`1 <= R < teb_undef`. TEB computes the length in metres from the current
+`teb_z0_gd` or `teb_z0_gr` and this ratio. For a fixed rule, the ratio
+comes from `TOPTS`.
+
+Work containers are thread-local module variables of `TEB_HOST` in
+`src_api/teb_host.F90`.
+
+```fortran
 TYPE(TEB_PARAMS_t),   SAVE :: TPARAMS   ! parameters of TEB
 TYPE(TEB_t),          SAVE :: TSTATE    ! state of TEB
-TYPE(BEM_OPTIONS_t),  SAVE :: BOPTS     ! options of BEM
 TYPE(BEM_PARAMS_t),   SAVE :: BPARAMS   ! parameters of BEM
 TYPE(BEM_t),          SAVE :: BSTATE    ! state of BEM
 TYPE(TEB_PANEL_t),    SAVE :: TPN       ! solar panels
@@ -100,10 +132,9 @@ Layer procedures:
 
 | Procedure | Action |
 | --- | --- |
-| `TEB_HOST_ENSURE(KNVEC, KROOF, KROAD, KWALL, KFLOOR)` | Initialize options and allocate the per-thread workspace on demand. Recreate it when layer counts change. |
-| `TEB_FILL_OPTIONS(…)` | Load `TOPTS` and `BOPTS` from the API arguments once per call with active columns. |
+| `TEB_HOST_ENSURE(KNVEC, KROOF, KROAD, KWALL, KFLOOR)` | Allocate the per-thread workspace on demand. Recreate it when layer counts change. |
 | `TEB_FILL_PARAMS(KSTART, KEND, …)` | Load `TPARAMS`, `BPARAMS`, `TPN` and `TIR` for `KSTART:KEND`. |
-| `TEB_FILL_DERIVED(KSTART, KEND, …)` | Derive static geometry, sky-view factors, BEM morphology and window optics |
+| `TEB_FILL_DERIVED(KSTART, KEND, TOPTS, …)` | Apply the town rules to the column geometry and derive sky-view factors, BEM morphology and window optics |
 | `TEB_FILL_FORCING(KSTART, KEND, …)` | Load the UTC timestamp and atmospheric inputs and compute derived quantities in `FORC`. |
 | `TEB_FILL_EXT(KSTART, KEND, PDT, …)` | Load garden and greenroof state, fluxes and external ratios into `EXT`. Convert runoff to a rate (`/PDT`). |
 | `TEB_BIND_STATE(KSTART, KEND, …)` | Copy host state into the `TSTATE`/`BSTATE` window |
@@ -111,13 +142,13 @@ Layer procedures:
 | `TEB_UNBIND_STATE(KSTART, KEND, …)` | Copy updated state back to the host |
 | `TEB_HOST_FINAL` | Release the workspace at run end. |
 
-**Allocation.** `TEB_HOST_ENSURE` initializes `TOPTS` and `BOPTS` with `TEB_OPTIONS_INIT` and `BEM_OPTIONS_INIT`. It calls `ALLOC_TEB_STRUCT` for `TSTATE`, `BSTATE`, `TPN` and `TIR`. Dedicated procedures allocate `TPARAMS`, `BPARAMS`, `DMT`, `FORC` and `EXT`. The layer counts from the public API determine the workspace array shapes. The floor requires five layers.
+**Allocation.** `TEB_HOST_ENSURE` calls `ALLOC_TEB_STRUCT` for `TSTATE`, `BSTATE`, `TPN` and `TIR`. Dedicated procedures allocate `TPARAMS`, `BPARAMS`, `DMT`, `FORC` and `EXT`. The layer counts from the public API determine the workspace array shapes. The floor requires five layers.
 
-**Population.** `teb_interface` validates the selectors, checks the active-column mask and prepares the workspace. It calls `TEB_FILL_OPTIONS` before the column loop. `TEB_FILL_PARAMS` and `TEB_FILL_DERIVED` populate physical parameters for each active column. `CALL_DRIVER` and all physics routines receive the options with `INTENT(IN)`.
+**Population.** `teb_interface` validates the resolved exchange and roughness rules, checks the active-column mask and prepares the workspace. `TEB_FILL_PARAMS` and `TEB_FILL_DERIVED` populate physical parameters for each active column. `CALL_DRIVER` and all physics routines receive the options with `INTENT(IN)`.
 
 **State.** `TEB_BIND_STATE` and `TEB_UNBIND_STATE` copy values into and out of the one-column workspace. They transfer 30 host-state fields (20 in `TSTATE`, 10 in `BSTATE`, including snow components). The host owns the state of all columns, including the shading and ventilation history. `XALB_WIN` is exported as a derived diagnostic.
 
-**Interstep coefficients.** The mandatory `teb_interface` signature ends with two required `REAL, DIMENSION(nvec), INTENT(INOUT)` arrays:
+**Interstep coefficients.** The step API takes two required `REAL, DIMENSION(nvec), INTENT(INOUT)` arrays:
 
 | Argument | Work field | Initial value at `ntstep == 0` | Use in the next substep |
 | --- | --- | --- | --- |
@@ -126,23 +157,24 @@ Layer procedures:
 
 At `ntstep > 0`, both values are copied from host arrays to `DMT` before `CALL_DRIVER` and returned afterwards. Cold start sets the table values independently of input arrays. The offline driver retains them across all model substeps. On restart, the host restores both arrays with the rest of the state and passes a nonzero step number; restart format is outside this API. External roofs do not require a separate copy of all `DMT`.
 
-If either `teb_ctype_z0_town_dyncorr` or `teb_ctype_zd_town_dyncorr` is `'ZIL2008'`, the host supplies shared `teb_inv_l_town_prev`, length `nvec`, with attributes `REAL, OPTIONAL, INTENT(INOUT)`. It stores inverse Obukhov length in the paper's convention (`1/L = −F_b/u_*³`, m⁻¹) for each column. At `ntstep == 0`, calculation uses neutral `1/L=0`. At `ntstep > 0`, the API loads active-column history before `WIND_TOP` and returns the new value from `CALL_DRIVER` after physics. With both options `'OFF'`, the array can be omitted. The offline host includes it in checkpoints.
+If either `TOPTS%CTYPE_Z0_TOWN_DYNCORR` or `TOPTS%CTYPE_ZD_TOWN_DYNCORR` is `'ZIL2008'`, the host supplies shared `teb_inv_l_town_prev`, length `nvec`, with attributes `REAL, OPTIONAL, INTENT(INOUT)`. It stores inverse Obukhov length in the paper's convention (`1/L = −F_b/u_*³`, m⁻¹) for each column. At `ntstep == 0`, calculation uses neutral `1/L=0`. At `ntstep > 0`, the API loads active-column history before `WIND_TOP` and returns the new value from `CALL_DRIVER` after physics. With both options `'OFF'`, the array can be omitted. The offline host includes it in checkpoints.
 
-**Optional outputs.** After required arguments, the API has 44 `OPTIONAL, INTENT(OUT)` arrays: current `DMT` results and a road snapshot after loading/cold start, before physics (`teb_troad_before`). Omitting them does not change the model step. Export retains TEB units and area normalization; DEF HVAC powers are zero without reading undefined diagnostics. Module `sfc_teb` publicly exports `teb_interface`, `teb_finalize`, `teb_real_kind = KIND(0.0)` and `teb_undef` (exact `XUNDEF` value with the same REAL kind). Inputs, state and results have explicit INTENT attributes.
+**Optional outputs.** After required arguments, the API has 44 `OPTIONAL, INTENT(OUT)` arrays: current `DMT` results and a road snapshot after loading/cold start, before physics (`teb_troad_before`). Omitting them does not change the model step. Export retains TEB units and area normalization; DEF HVAC powers are zero without reading undefined diagnostics. The public module also exports `teb_real_kind = KIND(0.0)` and `teb_undef` (exact `XUNDEF` value with the same REAL kind). Inputs, state and results have explicit INTENT attributes.
 
-**Trace-snow filter.** The optional scalar API argument `teb_snow_check` applies to the current block and defaults to `.FALSE.` on each call. For an active block, `TEB_FILL_OPTIONS` copies the value into `TOPTS%LSNOW_CHECK`. The offline driver passes the `&tebopts` value explicitly and reports that value in its metadata.
+**Trace-snow filter.** The `teb_snow_check` namelist key sets
+`TOPTS%LSNOW_CHECK`, with a default of `.FALSE.`. The offline metadata reports
+the effective value for each column.
 
-Three optional strings, `teb_ctype_exch_road`, `teb_ctype_exch_roof` and `teb_ctype_exch_canyon`, select exchange algorithms for the entire block. Each omitted argument defaults to `'MASC95'` on that call. Offline passes `teb_ctype_exch_rd`, `teb_ctype_exch_rf` and `teb_ctype_exch_canyon` from `&tebopts`, respectively.
-
-Optional strings `teb_ctype_z0_town_dyncorr` and `teb_ctype_zd_town_dyncorr` independently select dynamic town roughness/displacement corrections for the block. Each defaults to `'OFF'`. Offline loads the identically named `&tebopts` keys.
-
-`teb_finalize()` closes logs, resets their settings and releases work containers through `TEB_HOST_FINAL`. It is safe before the first step and on repeated calls. Host-column state, constants and the snow flag are unchanged. To continue after release, the host passes saved state with nonzero `ntstep`; work memory is lazily allocated. Releasing memory does not imply cold start.
+`teb_finalize()` closes logs, resets their settings and releases work
+containers through `TEB_HOST_FINAL`. It is safe before the first step and on
+repeated calls. To continue, supply the saved host state, the option containers
+and the nonzero `ntstep`. The workspace is allocated on demand.
 
 **Columns.** The public API accepts a block with `nvec>=1` and window `ivstart:ivend`; only points with `sa_uc(i)>0` are processed. Physics containers have size 1. For each urban column, `teb_interface` loads parameters, forcing, external surfaces and state into work position 1, calls `CALL_DRIVER(icell=1)` and returns results to host position `i`. INOUT values outside the urban window mask are preserved; OUT values are defined only for processed points. An empty window is `ivend=ivstart-1` with `1<=ivstart<=nvec+1`; it does not call physics. Both offline executables use the shared driver with `nvec>=1`, set by `tebopts`.
 
-Before filling containers, the API checks window bounds, five floor layers and consistency of roof/road/wall layer counts with depth profiles. `TEB_HOST_ENSURE` receives work size 1 and validates sizes when reusing memory. COSMO calls the API on an `nproma` block.
+Before filling containers, the API checks window bounds, five floor layers and consistency of roof/road/wall layer counts with depth profiles. `TEB_HOST_ENSURE` receives work size 1 and validates sizes when reusing memory. The existing COSMO `nproma` call requires migration to the container signature.
 
-**Offline configuration and output.** Shared modules `src_offline/teb_offline_host.F90`, `teb_offline_namelists.F90`, `teb_offline_driver.F90`, `teb_offline_surfaces.F90` and `teb_offline_output.F90` serve both main programs. Physical parameters come from `tebparams`; `dt` and common options from `tebopts`. `teb_ctype_wind` accepts `DEF` or `WANG`, and its API counterpart passes the string into `TOPTS%CTYPE_WIND`. State and runoff accumulators belong to each host column. CSVs use logical column IDs; diagnostic permutations pass the logger a mapping from current positions to persistent IDs. Without it, ordinary API indexing is retained. Input/output format is in `TEB_MSU_variables_description.md`.
+**Offline configuration and output.** Shared modules `src_offline/teb_offline_host.F90`, `teb_offline_namelists.F90`, `teb_offline_driver.F90`, `teb_offline_surfaces.F90` and `teb_offline_output.F90` serve both main programs. The driver reads the model parameter file once at startup and reuses the two option containers for every block and substep. The external surface emulator and metadata read the same options. State and runoff accumulators belong to each host column. CSVs use logical column IDs; diagnostic permutations pass the logger a mapping from current positions to persistent IDs. Without it, ordinary API indexing is retained. Input/output format is in `TEB_MSU_variables_description.md`.
 
 **Cold start.** `TEB_INIT_STATE(KSTART, KEND)` fills window state on the first model step. It is called inside the `teb_interface` urban loop under `ntstep == 0`, before that column's `CALL_DRIVER`. Offline passes `(nstep-1)*INB_ATM + (JSURF_STEP-1)`; a coupled host supplies its own zero-based step number. On restart with `nstart > 0`, initialization is not called. `teb_interface` calls `INI_CSTS` before parameter/forcing preparation at every step, including a first call with urban points and nonzero step number. After that column's `CALL_DRIVER` at `ntstep == 0`, it synchronizes `DMT%XTSTOWN_S_NOW` with post-`TEB_GARDEN` `DMT%XTSTOWN_S`. Initial roof/wall profiles, internal-window temperature and `XT_FLOOR`/`XT_MASS` are anchored to `XTI_BLD` (initial `teb_ti_bld_init`, falling back to `XTCOOL_TARGET`); `XUNDEF` is resolved for `XTI_BLD`/`XQI_BLD` before state is filled. `src_ctrl` implements the same order in `CALL_DRIVER` under `IF (ntstep == 0)`.
 
@@ -156,12 +188,12 @@ The common API/physics chain is built as static library `libteb.a`. The offline 
 
 ```
 run_teb_offline
-  → teb_interface (src_api/sfc_teb.F90)
+  → library options reader     &tebopts → TOPTS/BOPTS at startup
+  → teb_interface (src_api/sfc_teb.F90)   read-only TOPTS/BOPTS
       → block/layer validation; ivstart:ivend mask, sa_uc>0
       → TEB_LOG_AT_CADENCE(ntstep)   one decision for all blocks of the step
       → INI_CSTS             physical constants
-      → TEB_HOST_ENSURE(1,…) initialize options and allocate workspace
-      → TEB_FILL_OPTIONS     TOPTS/BOPTS ← shared block inputs
+      → TEB_HOST_ENSURE(1,…) allocate workspace on demand
       → loop over urban columns i:
           → TEB_FILL_PARAMS      TPARAMS/BPARAMS/TPN/TIR ← inputs i
           → TEB_FILL_DERIVED     derived static data (morphology, window optics)
@@ -182,20 +214,20 @@ run_teb_offline
   → teb_finalize             close logs and TEB_HOST_FINAL (run end)
 ```
 
-Containers are **not local declarations** in `teb_interface`/`CALL_DRIVER`: they are `TEB_HOST` module variables passed through the chain as actual arguments (dummy arguments in `CALL_DRIVER` and `TEB_GARDEN` signatures).
+The step receives `TOPTS` and `BOPTS` from the caller. `TEB_HOST` provides the workspace containers passed to `CALL_DRIVER` and `TEB_GARDEN`.
 
 Paths by quantity kind:
 
 | Kind | Path | Writer | Reader |
 | --- | --- | --- | --- |
-| Options `TOPTS/BOPTS` | Block arguments → `TEB_FILL_OPTIONS` → `CALL_DRIVER` → `TEB_GARDEN` | `TEB_HOST` layer, once per active block call | Physics and logging |
+| Options `TOPTS/BOPTS` | `&tebopts` → library reader → `teb_interface` → `CALL_DRIVER` → `TEB_GARDEN` | Library reader, once at host initialization | Physics, logging and offline surface emulator |
 | Parameters `TPARAMS/BPARAMS/TPN/TIR` | Column arguments → `TEB_FILL_PARAMS`/`TEB_FILL_DERIVED` → `CALL_DRIVER` → `TEB_GARDEN` | `TEB_HOST` layer, each urban column | Physics |
 | State `TSTATE/BSTATE` | Host → `TEB_BIND_STATE` → `CALL_DRIVER` → `TEB_GARDEN` → `TEB_UNBIND_STATE` → host | Host and physics | Physics and `TEB_LOG_EMIT` |
 | Diagnostics `DMT` | `TEB_HOST_ENSURE` allocation → `CALL_DRIVER` → `TEB_GARDEN` | Physics: `TEB_GARDEN` and its subroutines | `TEB_LOG_EMIT` (CSV), `CALL_DRIVER` (aggregates) |
 | Forcing `FORC` | `ALLOC_TEB_FORCING` ⇒ `TEB_FILL_FORCING` each column/substep → `CALL_DRIVER` → `TEB_GARDEN` | `TEB_HOST` layer | Physics: `TEB_GARDEN` and its subroutines; `TEB_LOG_EMIT` (`P_CANYON`, `SOLAR_*` columns) |
 | External surfaces `EXT` | `ALLOC_TEB_EXT_SURF` ⇒ `TEB_FILL_EXT` each column/substep → `CALL_DRIVER` → `TEB_GARDEN` | `TEB_HOST` layer | Physics: `TEB_GARDEN` and its subroutines; `CALL_DRIVER` (albedo aggregates/z0 validation) |
 
-`TEB_GARDEN` receives all eleven containers: `TPARAMS`, `FORC` and `EXT` are `INTENT(IN)` (read-only); the other eight are `INTENT(INOUT)`.
+`TEB_GARDEN` receives all eleven containers. `TOPTS`, `BOPTS`, `TPARAMS`, `FORC` and `EXT` are `INTENT(IN)`. The other six are `INTENT(INOUT)`.
 
 
 ---
@@ -243,9 +275,14 @@ The block options include surface switches `LGARDEN` and `LGREENROOF`, model nam
 
 `CTYPE_Z0_TOWN` and `CTYPE_ZD_TOWN` store the configured town length rules. `TEB_FILL_DERIVED` applies each rule to the column geometry to obtain the neutral lengths in `TPARAMS`. The current forms and defaults are listed in the [namelist reference](TEB_MSU_variables_description.md#23-urban-aerodynamics). `LROAD_IRRIG` enables prescribed road watering. `LSNOW_CHECK` enables the trace-snow filter on bare surfaces.
 
-`teb_interface` parses all five selectors once per call before the column loop. `TEB_FILL_OPTIONS` copies the resulting `TEB_Z0H_RULE_t` values to `TZ0H_ROAD`, `TZ0H_ROOF`, `TZ0H_TOWN`, `TZ0H_GARDEN` and `TZ0H_GREENROOF`. Each rule has a `CFORM` tag. Only `RATIO` uses the numeric `XRATIO` payload. `KANDA07` and `BRUT82` use local flow conditions. `EXTERNAL` obtains a ratio from `EXT`. Thermal lengths are computed within the applicable exchange paths. The exchange algorithm is selected independently.
+The option reader parses the five selectors into `TEB_Z0H_RULE_t` values at startup. Each rule has a `CFORM` tag. Only `RATIO` uses the numeric `XRATIO` payload. `KANDA07` and `BRUT82` use local flow conditions. `EXTERNAL` obtains a ratio from `EXT`. Thermal lengths are computed within the applicable exchange paths. The exchange algorithm is selected independently.
 
-The parameter file checksum must match on restart, including the spelling of each ratio. The five options come from that file, and the vegetation ratios are restored by saved column ID for formats 4–8. The legacy scalar slots in the packet are ignored after reading. Format 5 and later preserve the per-cell `1/L` history. Format 4 requires both town stability options to be `'OFF'`.
+For an offline continuation, supply the checkpoint through `restart_file`
+in `&block_test`. The driver validates the parameter file checksum and builds
+the two option containers from that file. Checkpoint formats 4–8 retain their
+original layout. The reader consumes the saved scalar option slots and restores
+vegetation ratios from the namelist by saved column ID. Format 5 and later
+preserve per-cell `1/L`. Format 4 requires both town stability options to be `'OFF'`.
 
 ### 5.3 `TPARAMS` — TEB parameters (`TEB_PARAMS_t`, 42 param + 4 flux)
 
@@ -330,7 +367,7 @@ The building occupancy calendar uses `TTIME%TDATE` and local solar time `XTSUN`.
 
 | Procedure | File | Arguments |
 | --- | --- | --- |
-| `teb_interface` | `src_api/sfc_teb.F90` | **221** (164 required + 44 OPTIONAL OUT + 12 OPTIONAL IN + 1 OPTIONAL INOUT). The two ratio arrays are conditional on `EXTERNAL`. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
+| `teb_interface` | `src_api/sfc_teb.F90` | **191** (140 required + 44 OPTIONAL OUT + 6 OPTIONAL IN + 1 OPTIONAL INOUT). The two ratio arrays are conditional on `EXTERNAL`. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
 | `CALL_DRIVER` | `src_driver/call_driver.F90` | **24** = 10 transient + 2 host-export + 1 host-state + 11 containers |
 | `TEB_GARDEN` | `src_teb/teb_garden.F90` | **27** = 2 indices + 11 containers + 5 flags/strings + 4 coupling coefficients + 1 `KSW` + 2 (`PH_TRAFFIC`, `PTSTEP`) + 2 conductances (`PCH_GD`, `PCD_GD`) |
 

@@ -9,9 +9,11 @@
 !!        library resources through the public finalization procedure.
 !!      11/2026 -- OpenAI Codex
 !!        Size serial workspaces and diagnostic records from layer options.
+!!      12/2026 -- OpenAI Codex
+!!        Resolve and reuse one pair of option containers for the run.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_DRIVER
-USE sfc_teb, ONLY: teb_real_kind, teb_finalize, XUNDEF => teb_undef
+USE sfc_teb, ONLY: teb_real_kind, teb_finalize, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t
 USE TEB_OFFLINE_HOST
 USE TEB_NAMELIST_IO, ONLY: check_humidity
 USE TEB_OFFLINE_NAMELISTS, ONLY: READ_OFFLINE_PARAMETERS
@@ -104,9 +106,11 @@ REAL(teb_real_kind),ALLOCATABLE::table(:,:)
 INTEGER,ALLOCATABLE::ids(:,:),log_blocks(:),log_points(:)
 CHARACTER(LEN=:),ALLOCATABLE::prefix
 INTEGER::b,j,k,m,nselected,cadence,rc,unit,meta_unit,step,first_step,last_step
-LOGICAL::run_snow_check
+TYPE(TEB_OPTIONS_t)::topts
+TYPE(BEM_OPTIONS_t)::bopts
+CHARACTER(LEN=16)::z0h_specs(5)
 CALL INI_CSTS
-CALL READ_OFFLINE_PARAMETERS(TRIM(cfg%param_nml),base,cfg,run_snow_check)
+CALL READ_OFFLINE_PARAMETERS(TRIM(cfg%param_nml),base,cfg,topts,bopts,z0h_specs)
 IF(cfg%test_dump .AND. STORAGE_SIZE(base%t)/=64) ERROR STOP 'Block dump requires REAL64'
 CALL validate(cfg)
 cadence=1
@@ -139,14 +143,14 @@ END DO
 IF(cfg%layout=='SERIAL') CALL allocate_block(single,1, &
   base%teb_nroof_layer,base%teb_nroad_layer,base%teb_nwall_layer)
 first_step=0
-IF(LEN_TRIM(cfg%restart_file)>0) CALL load_checkpoint(cfg%restart_file,cfg,first_step,blocks,ids,base)
+IF(LEN_TRIM(cfg%restart_file)>0) CALL load_checkpoint(cfg%restart_file,cfg,first_step,blocks,ids,base,topts)
 last_step=cfg%nsteps-1
 IF(cfg%stop_after>0) THEN
   IF(cfg%stop_after<=first_step .OR. cfg%stop_after>=cfg%nsteps) ERROR STOP 'Invalid stop_after'
   IF(LEN_TRIM(cfg%checkpoint_file)==0) ERROR STOP 'stop_after requires checkpoint_file'
   last_step=cfg%stop_after-1
 END IF
-CALL WRITE_METADATA(prefix,cfg,blocks,ids,run_snow_check)
+CALL WRITE_METADATA(prefix,cfg,blocks,ids,topts,bopts,z0h_specs)
 CALL OPEN_OFFLINE_OUTPUT(prefix,cfg,blocks,ids,files)
 nselected=0
 IF(cfg%model_log) THEN
@@ -203,31 +207,32 @@ DO step=first_step,last_step
         CALL copy_column(blocks(b),j,saved,1)
       END DO
     END IF
-    IF(cfg%test_dump) CALL dump(unit,blocks(b),ids(:,b),0)
+    IF(cfg%test_dump) CALL dump(unit,blocks(b),ids(:,b),0,topts,bopts)
     IF(cfg%fresh_work) CALL TEB_HOST_FINAL
     CALL TEB_LOG_SET_POINT_IDS(b,ids(:,b))
     IF(cfg%layout=='BLOCK') THEN
-      CALL api_step(blocks(b),run_snow_check)
+      CALL api_step(blocks(b),topts,bopts)
     ELSE
       DO j=1,cfg%nvec
         IF(.NOT.active(blocks(b),j)) CYCLE
         CALL copy_column(single,1,blocks(b),j)
         single%ivstart=1
         single%ivend=1
-        CALL api_step(single,run_snow_check)
+        CALL api_step(single,topts,bopts)
         CALL copy_result(blocks(b),j,single,1)
       END DO
     END IF
     CALL sanitize_outputs(blocks(b),ids(:,b),cfg)
-    IF(cfg%test_dump) CALL dump(unit,blocks(b),ids(:,b),1)
-    CALL EXTERNAL_SURFACES(blocks(b))
-    CALL WRITE_OFFLINE_OUTPUT(blocks(b),ids(:,b),cadence,files)
+    IF(cfg%test_dump) CALL dump(unit,blocks(b),ids(:,b),1,topts,bopts)
+    CALL EXTERNAL_SURFACES(blocks(b),topts)
+    CALL WRITE_OFFLINE_OUTPUT(blocks(b),ids(:,b),cadence,files,topts)
   END DO
   IF(MOD(step+1,cadence)==0) WRITE(*,'(A,I0,A,I0)') 'Output interval ',(step+1)/cadence,' / ', &
     cfg%nsteps/cadence
 END DO
 IF(cfg%test_dump) CLOSE(unit)
-IF(LEN_TRIM(cfg%checkpoint_file)>0) CALL save_checkpoint(cfg%checkpoint_file,cfg,last_step+1,blocks,ids)
+IF(LEN_TRIM(cfg%checkpoint_file)>0) &
+  CALL save_checkpoint(cfg%checkpoint_file,cfg,last_step+1,blocks,ids,topts,bopts)
 CALL CLOSE_OFFLINE_OUTPUT(files)
 CALL teb_finalize
 OPEN(NEWUNIT=meta_unit,FILE=prefix//'completed.txt',STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)

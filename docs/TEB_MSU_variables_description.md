@@ -55,6 +55,11 @@ See the [input and migration rules](#21-input-rules).
 
 ### 1.1 tebopts
 
+In `src_dev`, the library resolves the shared physics options once at startup.
+The offline driver reads its timestep, dimensions and output controls from
+the same group. See the [public API](TEB_MSU_containers.md#3-container-layer-teb_host-module)
+for reading `&tebopts` in a coupled host.
+
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
 | `nvec` | Integer | >= 1 | `1` | — | Number of cells in the block. Only `1` is supported in `src_ctrl`. |

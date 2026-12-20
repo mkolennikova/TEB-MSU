@@ -52,7 +52,7 @@ IMPLICIT NONE
 
 TYPE BEM_OPTIONS_t
 !* CONTRACT (checked by python_tests/container_fields_inventory.py):
-!*   param - building options set by TEB_HOST, read-only in physics
+!*   param - host-owned building options, read-only in physics
   CHARACTER(LEN=6)              :: CCOOL_COIL    ! type of cooling coil
   CHARACTER(LEN=6)              :: CHEAT_COIL    ! type of heating coil
   CHARACTER(LEN=4)              :: CNATVENT     ! 'NONE', 'AUTO', 'MECH', 'MANU'

@@ -36,11 +36,13 @@
 !!        FAI, layer thickness, heat capacity and conductivity.
 !!        Accept scalar or per-cell road, roof and snow roughness lengths.
 !!        Read numeric or named heat roughness and external ratio data.
+!!        Use the library's shared TEB/BEM options and bind external ratios
+!!        from the original offline input grid.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
 USE TEB_HOST, ONLY: TEB_WALL_AREA_INDEX
-USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, assignment_text, require_count, &
+USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, assignment_text, &
                            line_of, supplied, fail, read_profile_values, check_values, check_integer_range, check_geometry, &
                            check_roughness, check_timestep, fail_read, &
                            check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
@@ -48,10 +50,9 @@ USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, a
 USE MODD_CSTS, ONLY: XPI
 USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_SNOW_PAR, ONLY: XZ0SN
-USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, TEB_TOWN_LENGTH_VALID, &
-                             CTEB_Z0H_DEFAULT, CTEB_Z0H_VEG_DEFAULT, &
-                             TEB_Z0H_RULE_t, TEB_PARSE_Z0H, &
-                             CTEB_TOWN_DYNCORR_DEFAULT, TEB_PARSE_TOWN_DYNCORR
+USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
+USE MODD_TEB_OPTION_n, ONLY: TEB_Z0H_RULE_t
+USE TEB_OPTIONS_IO, ONLY: TEB_OPTIONS_FROM_ITEMS, TEB_IS_OFFLINE_OPTION
 USE MODD_PROXI_SVAT_PAR, ONLY: XZ0_GD, XZ0_GR, proxy_phu_gdn, proxy_phu_grf
 USE MODE_THERMOS, ONLY: QSAT
 USE MODI_URB_AERO_PARAMS, ONLY: URB_AERO_PARAMS
@@ -60,39 +61,25 @@ IMPLICIT NONE
 PRIVATE
 PUBLIC :: READ_OFFLINE_PARAMETERS
 CONTAINS
-SUBROUTINE READ_OFFLINE_PARAMETERS(path,c,cfg,teb_snow_check)
+SUBROUTINE READ_OFFLINE_PARAMETERS(path,c,cfg,topts,bopts,z0h_specs)
 CHARACTER(LEN=*), INTENT(IN) :: path
 TYPE(TEB_BLOCK), INTENT(OUT) :: c
 TYPE(BLOCK_CONFIG), INTENT(INOUT) :: cfg
-LOGICAL, INTENT(OUT) :: teb_snow_check
+TYPE(TEB_OPTIONS_t), INTENT(OUT) :: topts
+TYPE(BEM_OPTIONS_t), INTENT(OUT) :: bopts
+CHARACTER(LEN=*), INTENT(OUT) :: z0h_specs(5)
 TYPE(NML_ASSIGNMENT), ALLOCATABLE :: a(:),o(:)
 CHARACTER(LEN=:), ALLOCATABLE :: text,body
 CHARACTER(LEN=1024) :: message
 INTEGER :: nvec,rc,j,k
 INTEGER :: teb_nroof_layer, teb_nroad_layer, teb_nwall_layer
 LOGICAL :: found,teb_lwrite_output,teb_lwrite_emu,teb_lwrite_runoff,teb_lwrite_test_dump
-LOGICAL :: valid_town_dyncorr
 REAL :: dt, z0(1), zd(1)
-CHARACTER(LEN=3) :: teb_ctype_bem
-CHARACTER(LEN=4) :: teb_ctype_natvent
-CHARACTER(LEN=6) :: teb_ctype_bem_cool
-CHARACTER(LEN=6) :: teb_ctype_bem_heat
-CHARACTER(LEN=4) :: teb_ctype_wind
-CHARACTER(LEN=6) :: teb_ctype_exch_rd, teb_ctype_exch_rf, teb_ctype_exch_canyon
-CHARACTER(LEN=9) :: teb_ctype_garden
-CHARACTER(LEN=9) :: teb_ctype_greenroof
-CHARACTER(LEN=16) :: teb_ctype_z0_town, teb_ctype_zd_town
-CHARACTER(LEN=16) :: teb_ctype_z0_town_dyncorr, teb_ctype_zd_town_dyncorr
-CHARACTER(LEN=LEN(CTEB_TOWN_DYNCORR_DEFAULT)) :: z0_town_dyncorr, zd_town_dyncorr
-CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_rd, teb_ctype_z0_o_z0h_rf, teb_ctype_z0_o_z0h_town
-CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_gdn, teb_ctype_z0_o_z0h_grf
 REAL, ALLOCATABLE :: urb_h_bld(:)
 REAL, ALLOCATABLE :: urb_fr_bld(:)
 REAL, ALLOCATABLE :: fr_garden(:)
 REAL, ALLOCATABLE :: urb_h2w(:)
 REAL, ALLOCATABLE :: teb_road_dir(:)
-CHARACTER(LEN=4) :: teb_hroad_dir
-CHARACTER(LEN=4) :: teb_wall_opt
 REAL, ALLOCATABLE :: teb_ti_bld_init(:)
 REAL, ALLOCATABLE :: teb_qi_bld_init(:)
 REAL, ALLOCATABLE :: urb_alb_rf_so(:)
@@ -104,7 +91,6 @@ REAL, ALLOCATABLE :: urb_emis_rd(:)
 REAL, ALLOCATABLE :: urb_alb_wl_so(:)
 REAL, ALLOCATABLE :: urb_alb_wl_th(:)
 REAL, ALLOCATABLE :: urb_emis_wl(:)
-LOGICAL :: teb_lbem_ac
 REAL, ALLOCATABLE :: teb_frac_gz(:)
 REAL, ALLOCATABLE :: teb_tcool_target(:)
 REAL, ALLOCATABLE :: teb_theat_target(:)
@@ -119,47 +105,26 @@ REAL, ALLOCATABLE :: teb_m_sys_rat(:)
 REAL, ALLOCATABLE :: teb_cap_sys_heat(:)
 REAL, ALLOCATABLE :: ahf_traffic(:)
 REAL, ALLOCATABLE :: ahf_industry(:)
-LOGICAL :: teb_lgarden
 REAL, ALLOCATABLE :: urb_z0_gdn(:)
 REAL, ALLOCATABLE :: urb_z0_o_z0h_gdn(:)
 REAL, ALLOCATABLE :: urb_alb_gdn(:)
 REAL, ALLOCATABLE :: urb_emis_gdn(:)
-LOGICAL :: teb_lgreenroof
 REAL, ALLOCATABLE :: teb_frac_gr(:)
 REAL, ALLOCATABLE :: urb_z0_grf(:)
 REAL, ALLOCATABLE :: urb_z0_o_z0h_grf(:)
 REAL, ALLOCATABLE :: urb_alb_grf(:)
 REAL, ALLOCATABLE :: urb_emis_grf(:)
-LOGICAL :: teb_lsolar_panel
 REAL, ALLOCATABLE :: teb_fr_panel(:)
-LOGICAL :: teb_lroad_irrig
 REAL, ALLOCATABLE :: teb_rd_irrig_start_m(:)
 REAL, ALLOCATABLE :: teb_rd_irrig_end_m(:)
 REAL, ALLOCATABLE :: teb_rd_irrig_start_h(:)
 REAL, ALLOCATABLE :: teb_rd_irrig_end_h(:)
 REAL, ALLOCATABLE :: teb_rd_irrig_sum(:)
 INTEGER :: teb_utc_hour
-LOGICAL :: teb_lshade
 REAL, ALLOCATABLE :: urb_z0_rd(:), urb_z0_rf(:), urb_z0_snow(:)
-LOGICAL :: teb_lcbs_scheme
-REAL :: teb_cbs_hw_thresh, teb_cbs_hw_width
 NAMELIST /tebopts/ &
-  dt, &
-  nvec, teb_nroof_layer, teb_nroad_layer, teb_nwall_layer, &
-  teb_lbem_ac, teb_lgarden, &
-  teb_lgreenroof, teb_lsolar_panel, teb_lroad_irrig, &
-  teb_lshade, teb_snow_check, &
-  teb_lcbs_scheme, teb_cbs_hw_thresh, teb_cbs_hw_width, &
-  teb_ctype_bem, teb_ctype_natvent, teb_ctype_bem_cool, &
-  teb_ctype_bem_heat, teb_ctype_wind, teb_ctype_garden, &
-  teb_ctype_greenroof, teb_hroad_dir, teb_wall_opt, &
-  teb_ctype_exch_rd, teb_ctype_exch_rf, teb_ctype_exch_canyon, &
-  teb_ctype_z0_town, teb_ctype_zd_town, &
-  teb_ctype_z0_town_dyncorr, teb_ctype_zd_town_dyncorr, &
-  teb_ctype_z0_o_z0h_rd, teb_ctype_z0_o_z0h_rf, teb_ctype_z0_o_z0h_town, &
-  teb_ctype_z0_o_z0h_gdn, teb_ctype_z0_o_z0h_grf, &
-  teb_lwrite_output, teb_lwrite_emu, teb_lwrite_runoff, &
-  teb_lwrite_test_dump
+  dt, nvec, teb_nroof_layer, teb_nroad_layer, teb_nwall_layer, &
+  teb_lwrite_output, teb_lwrite_emu, teb_lwrite_runoff, teb_lwrite_test_dump
 NAMELIST /tebparams/ &
   urb_h_bld, urb_fr_bld, &
   fr_garden, urb_h2w, teb_road_dir, &
@@ -184,12 +149,11 @@ teb_nroad_layer=5
 teb_nwall_layer=5
 CALL read_text(path,text)
 CALL scan_group(text,'tebopts',o,found,path,.FALSE.)
-CALL check_items(o,path,'tebopts',.FALSE.)
+CALL TEB_OPTIONS_FROM_ITEMS(path,o,topts,bopts,z0h_specs)
 nvec=1
 DO j=1,SIZE(o)
   SELECT CASE(o(j)%name)
   CASE('nvec','teb_nroof_layer','teb_nroad_layer','teb_nwall_layer')
-    CALL require_count(o(j),1,1,path)
     SELECT CASE(o(j)%name)
     CASE('nvec')
       READ(o(j)%value,*,IOSTAT=rc) nvec
@@ -263,8 +227,6 @@ urb_fr_bld=0.62
 fr_garden=0.2
 urb_h2w=1.38158
 teb_road_dir=0.0
-teb_hroad_dir='UNIF'
-teb_wall_opt='UNIF'
 teb_ti_bld_init=XUNDEF
 teb_qi_bld_init=XUNDEF
 urb_alb_rf_so=0.40
@@ -276,11 +238,6 @@ urb_emis_rd=XUNDEF
 urb_alb_wl_so=0.32
 urb_alb_wl_th=XUNDEF
 urb_emis_wl=XUNDEF
-teb_ctype_bem='BEM'
-teb_lbem_ac=.TRUE.
-teb_ctype_natvent='NONE'
-teb_ctype_bem_cool='IDEAL '
-teb_ctype_bem_heat='IDEAL '
 teb_frac_gz=0.1
 teb_tcool_target=297.16
 teb_theat_target=292.16
@@ -295,83 +252,38 @@ teb_m_sys_rat=0.0067
 teb_cap_sys_heat=90.
 ahf_traffic=0.0
 ahf_industry=0.0
-teb_ctype_wind='DEF'
-teb_lgarden=.TRUE.
-teb_ctype_garden='PROXY_NEW'
 urb_z0_gdn=XZ0_GD
 urb_alb_gdn=0.15
 urb_emis_gdn=0.98
-teb_lgreenroof=.FALSE.
-teb_ctype_greenroof='PROXY_NEW'
 teb_frac_gr=0.0
 urb_z0_grf=XZ0_GR
 urb_alb_grf=0.15
 urb_emis_grf=0.98
 proxy_phu_gdn=0.7
 proxy_phu_grf=0.7
-teb_lsolar_panel=.FALSE.
 teb_fr_panel=0.
-teb_lroad_irrig=.FALSE.
 teb_rd_irrig_start_m=6.
 teb_rd_irrig_end_m=8.
 teb_rd_irrig_start_h=6.
 teb_rd_irrig_end_h=9.
 teb_rd_irrig_sum=1.
 teb_utc_hour=3
-teb_lshade=.TRUE.
-teb_ctype_z0_town='0.1H'
-teb_ctype_zd_town='H/3'
-teb_ctype_z0_town_dyncorr=CTEB_TOWN_DYNCORR_DEFAULT
-teb_ctype_zd_town_dyncorr=CTEB_TOWN_DYNCORR_DEFAULT
 urb_z0_rd=0.05
 urb_z0_rf=0.15
 urb_z0_snow=XZ0SN
-teb_lcbs_scheme=.FALSE.
-teb_cbs_hw_thresh=0.5
-teb_cbs_hw_width=0.25
-teb_snow_check=.FALSE.
-teb_ctype_exch_rd=CTEB_EXCH_DEFAULT
-teb_ctype_exch_rf=CTEB_EXCH_DEFAULT
-teb_ctype_exch_canyon=CTEB_EXCH_DEFAULT
-teb_ctype_z0_o_z0h_rd=CTEB_Z0H_DEFAULT
-teb_ctype_z0_o_z0h_rf=CTEB_Z0H_DEFAULT
-teb_ctype_z0_o_z0h_town=CTEB_Z0H_DEFAULT
-teb_ctype_z0_o_z0h_gdn=CTEB_Z0H_VEG_DEFAULT
-teb_ctype_z0_o_z0h_grf=CTEB_Z0H_VEG_DEFAULT
 teb_lwrite_output=.TRUE.
 teb_lwrite_emu=.TRUE.
 teb_lwrite_runoff=.TRUE.
 teb_lwrite_test_dump=.FALSE.
 DO j=1,SIZE(o)
-  ! Quote a bare numeric token before the CHARACTER namelist read. Keep
-  ! its original precision and use the same parser as for a quoted ratio.
-  IF(INDEX(o(j)%name,'teb_ctype_z0_o_z0h_')==1) THEN
-    IF(VERIFY(o(j)%value,'0123456789+-.eEdD')==0) o(j)%value="'"//o(j)%value//"'"
-  END IF
+  IF (.NOT. TEB_IS_OFFLINE_OPTION(o(j)%name)) CYCLE
   body=assignment_text('tebopts',o(j))
   READ(body,NML=tebopts,IOSTAT=rc,IOMSG=message)
-  IF(rc/=0) CALL fail_read(path,o(j),message)
+  IF (rc/=0) CALL fail_read(path,o(j),message)
 END DO
 CALL check_timestep(path,o,dt)
-CALL check_values(path,o,'teb_cbs_hw_thresh',[teb_cbs_hw_thresh],axis='')
-CALL check_values(path,o,'teb_cbs_hw_width',[teb_cbs_hw_width],axis='')
-IF(.NOT.TEB_TOWN_LENGTH_VALID(teb_ctype_z0_town)) &
-  CALL fail(path,'teb_ctype_z0_town',line_of(o,'teb_ctype_z0_town'), &
-    'expected a length, fraction of H, H/n or a Macdonald scheme, got '//TRIM(teb_ctype_z0_town))
-IF(.NOT.TEB_TOWN_LENGTH_VALID(teb_ctype_zd_town)) &
-  CALL fail(path,'teb_ctype_zd_town',line_of(o,'teb_ctype_zd_town'), &
-    'expected a length, fraction of H, H/n or a Macdonald scheme, got '//TRIM(teb_ctype_zd_town))
-CALL read_z0h_rule(path,o,'teb_ctype_z0_o_z0h_rd',teb_ctype_z0_o_z0h_rd)
-CALL read_z0h_rule(path,o,'teb_ctype_z0_o_z0h_rf',teb_ctype_z0_o_z0h_rf)
-CALL read_z0h_rule(path,o,'teb_ctype_z0_o_z0h_town',teb_ctype_z0_o_z0h_town)
-CALL read_vegetation_rule(path,o,a,'gdn',teb_ctype_z0_o_z0h_gdn,teb_ctype_garden,teb_lgarden,urb_z0_o_z0h_gdn)
-CALL read_vegetation_rule(path,o,a,'grf',teb_ctype_z0_o_z0h_grf,teb_ctype_greenroof,teb_lgreenroof,urb_z0_o_z0h_grf)
-CALL TEB_PARSE_TOWN_DYNCORR(teb_ctype_z0_town_dyncorr,z0_town_dyncorr,valid_town_dyncorr)
-IF (.NOT. valid_town_dyncorr) &
-  CALL fail(path,'teb_ctype_z0_town_dyncorr',line_of(o,'teb_ctype_z0_town_dyncorr'),'expected OFF or ZIL2008')
-CALL TEB_PARSE_TOWN_DYNCORR(teb_ctype_zd_town_dyncorr,zd_town_dyncorr,valid_town_dyncorr)
-IF (.NOT. valid_town_dyncorr) &
-  CALL fail(path,'teb_ctype_zd_town_dyncorr',line_of(o,'teb_ctype_zd_town_dyncorr'),'expected OFF or ZIL2008')
+CALL read_vegetation_ratio(path,o,a,'gdn',topts%TZ0H_GARDEN,urb_z0_o_z0h_gdn)
+CALL read_vegetation_ratio(path,o,a,'grf',topts%TZ0H_GREENROOF,urb_z0_o_z0h_grf)
 DO j=1,SIZE(a)
   IF(is_profile(a(j)%name)) CYCLE
   CALL check_cell_count(a(j),path,nvec)
@@ -482,7 +394,7 @@ DO j=1,SIZE(a)
   END SELECT
 END DO
 CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr,teb_fr_panel,teb_frac_gz, &
-  teb_lgarden,teb_lgreenroof,teb_lsolar_panel,teb_ctype_bem)
+  topts%LGARDEN,topts%LGREENROOF,topts%LSOLAR_PANEL,topts%CBEM)
 CALL check_values(path,a,'teb_road_dir',teb_road_dir)
 CALL check_roughness(path,a,urb_z0_rd,urb_z0_rf,urb_z0_snow)
 CALL check_values(path,a,'ahf_traffic',ahf_traffic)
@@ -490,9 +402,9 @@ CALL check_values(path,a,'ahf_industry',ahf_industry)
 CALL check_values(path,a,'teb_theat_target',teb_theat_target)
 CALL check_values(path,a,'teb_dt_res',teb_dt_res)
 CALL check_values(path,a,'teb_dt_off',teb_dt_off)
-CALL check_building(path,a,teb_ctype_bem,teb_lbem_ac,teb_ctype_bem_cool,teb_ctype_bem_heat, &
+CALL check_building(path,a,topts%CBEM,bopts%LBEM_AC,bopts%CCOOL_COIL,bopts%CHEAT_COIL, &
   teb_zresidential,teb_bem_inf,teb_bem_vent,teb_bem_cop,teb_cap_sys_rat,teb_m_sys_rat,teb_cap_sys_heat)
-CALL check_irrigation(path,a,teb_lroad_irrig,teb_rd_irrig_start_m,teb_rd_irrig_end_m, &
+CALL check_irrigation(path,a,topts%LROAD_IRRIG,teb_rd_irrig_start_m,teb_rd_irrig_end_m, &
   teb_rd_irrig_start_h,teb_rd_irrig_end_h,teb_rd_irrig_sum)
 CALL check_surface(path,a,'rf',urb_alb_rf_so,urb_emis_rf,urb_alb_rf_th,0.03)
 CALL check_surface(path,a,'rd',urb_alb_rd_so,urb_emis_rd,urb_alb_rd_th,0.04)
@@ -534,8 +446,6 @@ c%urb_fr_bld=urb_fr_bld
 c%fr_garden=fr_garden
 c%urb_h2w=urb_h2w
 c%teb_road_dir=teb_road_dir
-c%teb_hroad_dir=teb_hroad_dir
-c%teb_wall_opt=teb_wall_opt
 c%teb_ti_bld=teb_ti_bld_init
 c%teb_qi_bld=teb_qi_bld_init
 c%urb_alb_rf_so=urb_alb_rf_so
@@ -570,11 +480,6 @@ CALL check_layer_depths(path,a,'urb_d_wl',c%materials%d_wl)
 ! Explicit inputs were checked before broadcasting. Geometric defaults are
 ! isotropic and have no assignment line, even when another cell has one.
 CALL check_values(path,a(:0),'teb_fai',c%teb_fai(:,1),'expected finite positive FAI from geometry',0.,open_lo=.TRUE.)
-c%teb_itype_bem=teb_ctype_bem
-c%teb_lbem_ac=teb_lbem_ac
-c%teb_itype_natvent=teb_ctype_natvent
-c%teb_itype_bem_cool=teb_ctype_bem_cool
-c%teb_itype_bem_heat=teb_ctype_bem_heat
 c%teb_frac_gz=teb_frac_gz
 c%teb_tcool_target=teb_tcool_target
 c%teb_theat_target=teb_theat_target
@@ -589,51 +494,27 @@ c%teb_m_sys_rat=teb_m_sys_rat
 c%teb_cap_sys_heat=teb_cap_sys_heat
 c%ahf_traffic=ahf_traffic
 c%ahf_industry=ahf_industry
-c%teb_ctype_wind=teb_ctype_wind
-c%teb_ctype_exch_road=teb_ctype_exch_rd
-c%teb_ctype_exch_roof=teb_ctype_exch_rf
-c%teb_ctype_exch_canyon=teb_ctype_exch_canyon
-c%teb_ctype_z0_town_dyncorr=z0_town_dyncorr
-c%teb_ctype_zd_town_dyncorr=zd_town_dyncorr
-c%teb_lgarden=teb_lgarden
-c%teb_type_garden=teb_ctype_garden
 c%teb_z0_gd=urb_z0_gdn
 c%urb_z0_o_z0h_gdn=urb_z0_o_z0h_gdn
 c%teb_alb_gd=urb_alb_gdn
 c%teb_emis_gd=urb_emis_gdn
-c%teb_lgreenroof=teb_lgreenroof
-c%teb_type_greenroof=teb_ctype_greenroof
 c%teb_frac_gr=teb_frac_gr
 c%teb_z0_gr=urb_z0_grf
 c%urb_z0_o_z0h_grf=urb_z0_o_z0h_grf
 c%teb_alb_gr=urb_alb_grf
 c%teb_emis_gr=urb_emis_grf
-c%teb_lsolar_panel=teb_lsolar_panel
 c%teb_fr_panel=teb_fr_panel
-c%teb_lroad_irrig=teb_lroad_irrig
 c%teb_rd_irrig_start_m=teb_rd_irrig_start_m
 c%teb_rd_irrig_end_m=teb_rd_irrig_end_m
 c%teb_rd_irrig_start_h=teb_rd_irrig_start_h
 c%teb_rd_irrig_end_h=teb_rd_irrig_end_h
 c%teb_rd_irrig_sum=teb_rd_irrig_sum
 c%teb_utc_hour=teb_utc_hour
-c%teb_lshade=teb_lshade
-c%urb_z0_town=teb_ctype_z0_town
-c%teb_ctype_z0_o_z0h_rd=teb_ctype_z0_o_z0h_rd
-c%teb_ctype_z0_o_z0h_rf=teb_ctype_z0_o_z0h_rf
-c%teb_ctype_z0_o_z0h_town=teb_ctype_z0_o_z0h_town
-c%teb_ctype_z0_o_z0h_gdn=teb_ctype_z0_o_z0h_gdn
-c%teb_ctype_z0_o_z0h_grf=teb_ctype_z0_o_z0h_grf
-c%urb_zd_town=teb_ctype_zd_town
-c%teb_lcbs_scheme=teb_lcbs_scheme
-c%teb_tau_hw_thresh=teb_cbs_hw_thresh
-c%teb_tau_hw_width=teb_cbs_hw_width
 ! Resolve each column as in TEB_FILL_DERIVED, including the default FAI.
 DO k=1,nvec
-  CALL URB_AERO_PARAMS(teb_ctype_z0_town,teb_ctype_zd_town,urb_h_bld(k:k),urb_fr_bld(k:k),c%teb_fai(k:k,:),z0,zd)
+  CALL URB_AERO_PARAMS(topts%CTYPE_Z0_TOWN,topts%CTYPE_ZD_TOWN,urb_h_bld(k:k),urb_fr_bld(k:k),c%teb_fai(k:k,:),z0,zd)
   CALL check_town_lengths(path,o,k,urb_h_bld(k),z0(1),zd(1))
 END DO
-c%teb_lgreenroof_ext=teb_ctype_greenroof=='EXT' .OR. teb_ctype_greenroof=='EXT_NEU'
 c%teb_tch_gd=XUNDEF
 c%teb_tcm_gd=XUNDEF
 c%teb_ustar_town=0.2
@@ -645,11 +526,11 @@ c%teb_ts_gd=275.
 c%teb_ts_gr=275.
 c%teb_qs_gd=0.00380
 c%teb_qs_gr=0.00380
-IF(teb_ctype_garden=='EXT' .OR. teb_ctype_garden=='EXT_NEU') THEN
+IF(topts%CTYPE_GARDEN=='EXT' .OR. topts%CTYPE_GARDEN=='EXT_NEU') THEN
   c%teb_ts_gd=c%t
   c%teb_qs_gd=proxy_phu_gdn*QSAT(c%teb_ts_gd,c%ps)
 END IF
-IF(c%teb_lgreenroof_ext) THEN
+IF(topts%LGREENROOF_EXT) THEN
   c%teb_ts_gr=c%t
   c%teb_qs_gr=proxy_phu_grf*QSAT(c%teb_ts_gr,c%ps)
 END IF
@@ -736,30 +617,15 @@ ELSE
 END IF
 END SUBROUTINE set_profile
 
-SUBROUTINE read_z0h_rule(path,o,key,spec)
-CHARACTER(LEN=*),INTENT(IN)::path,key,spec
-TYPE(NML_ASSIGNMENT),INTENT(IN)::o(:)
-TYPE(TEB_Z0H_RULE_t)::rule
-LOGICAL::valid
-
-CALL TEB_PARSE_Z0H(spec,rule,valid)
-IF (.NOT.valid) CALL fail(path,key,line_of(o,key),'expected a finite ratio >= 1, KANDA07 or BRUT82, got '//TRIM(spec))
-END SUBROUTINE read_z0h_rule
-
-SUBROUTINE read_vegetation_rule(path,o,a,suffix,spec,model,enabled,ratios)
-CHARACTER(LEN=*),INTENT(IN)::path,suffix,spec,model
-TYPE(NML_ASSIGNMENT),INTENT(IN)::o(:),a(:)
-LOGICAL,INTENT(IN)::enabled
-REAL,INTENT(OUT)::ratios(:)
-TYPE(TEB_Z0H_RULE_t)::rule
-CHARACTER(LEN=:),ALLOCATABLE::key,data_key
-LOGICAL::valid
+SUBROUTINE read_vegetation_ratio(path,o,a,suffix,rule,ratios)
+CHARACTER(LEN=*), INTENT(IN) :: path,suffix
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:),a(:)
+TYPE(TEB_Z0H_RULE_t), INTENT(IN) :: rule
+REAL, INTENT(OUT) :: ratios(:)
+CHARACTER(LEN=:), ALLOCATABLE :: key,data_key
 
 key='teb_ctype_z0_o_z0h_'//suffix
 data_key='urb_z0_o_z0h_'//suffix
-CALL TEB_PARSE_Z0H(spec,rule,valid,model,enabled)
-IF (.NOT.valid) CALL fail(path,key,line_of(o,key), &
-  'expected a finite ratio >= 1 below XUNDEF or EXTERNAL for an enabled EXT or EXT_NEU surface, got '//TRIM(spec))
 ! Both the offline emulator and the host call must use the same ratios.
 IF(rule%CFORM=='EXTERNAL') THEN
   IF(.NOT.supplied(a,data_key)) CALL fail(path,key,line_of(o,key),'EXTERNAL requires &tebparams '//data_key)
@@ -769,6 +635,6 @@ ELSE
     'use &tebopts '//key//' for a constant ratio. Per-cell data require '//key//"='EXTERNAL' with EXT or EXT_NEU")
   ratios=rule%XRATIO
 END IF
-END SUBROUTINE read_vegetation_rule
+END SUBROUTINE read_vegetation_ratio
 
 END MODULE TEB_OFFLINE_NAMELISTS

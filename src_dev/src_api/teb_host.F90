@@ -9,9 +9,9 @@
 !!
 !!    PURPOSE
 !!    -------
-!!    TEB_INTERFACE loads TOPTS and BOPTS once per active block call. It
-!!    fills the column parameters, forcing and state in the workspace before
-!!    calling the physics. Array fills apply to the window KSTART:KEND.
+!!    TEB_INTERFACE fills the column parameters, forcing and state in the
+!!    workspace before calling the physics. Array fills apply to the window
+!!    KSTART:KEND.
 !!
 !!    AUTHOR
 !!    ------
@@ -46,14 +46,14 @@
 !!        Initialize the options when allocating the workspace and store
 !!        the UTC timestamp with the forcing.
 !!        Populate both option containers once per active block call.
+!!        Use caller-owned TEB options for deriving column geometry.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
 !
 !
-USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_OPTIONS_INIT, TEB_Z0H_RULE_t
+USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t
 USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS
-USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t, BEM_OPTIONS_INIT
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS
 USE MODD_TEB_n,           ONLY : TEB_t
 USE MODD_BEM_n,           ONLY : BEM_t
@@ -77,15 +77,13 @@ USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 IMPLICIT NONE
 !
 !
-!*       0.   MODULE DATA: the containers of the TEB configuration, state
+!*       0.   MODULE DATA: the containers of the TEB parameters, state
 !             and diagnostics. They are declared here, allocated lazily by
 !             TEB_HOST_ENSURE on the first call of TEB_INTERFACE (one set per
 !             thread), filled per call and passed down the call chain.
 !
-TYPE(TEB_OPTIONS_t),  SAVE :: TOPTS    ! options of TEB
 TYPE(TEB_PARAMS_t),   SAVE :: TPARAMS  ! parameters of TEB
 TYPE(TEB_t),          SAVE :: TSTATE   ! state of TEB
-TYPE(BEM_OPTIONS_t),  SAVE :: BOPTS    ! options of BEM
 TYPE(BEM_PARAMS_t),   SAVE :: BPARAMS  ! parameters of BEM
 TYPE(BEM_t),          SAVE :: BSTATE   ! state of BEM
 TYPE(TEB_PANEL_t),    SAVE :: TPN      ! solar panels
@@ -94,7 +92,7 @@ TYPE(DIAG_MISC_TEB_t),SAVE :: DMT      ! diagnostics
 TYPE(TEB_FORCING_t),  SAVE :: FORC     ! atmospheric forcing of the sub-step
 TYPE(TEB_EXT_SURF_t), SAVE :: EXT      ! external garden / greenroof surface (host -> TEB)
 LOGICAL,              SAVE :: LTEB_HOST_ALLOC = .FALSE.
-!$OMP THREADPRIVATE(TOPTS,TPARAMS,TSTATE,BOPTS,BPARAMS,BSTATE,FORC,EXT,TPN,TIR,DMT,LTEB_HOST_ALLOC)
+!$OMP THREADPRIVATE(TPARAMS,TSTATE,BPARAMS,BSTATE,FORC,EXT,TPN,TIR,DMT,LTEB_HOST_ALLOC)
 
 ! One depth profile is shared by every column in a host call.
 REAL, PARAMETER :: TEB_DEFAULT_D_RF(5) = [0.001, 0.098, 0.132, 0.098, 0.001]
@@ -131,61 +129,8 @@ END SUBROUTINE TEB_CHECK_LAYER_DEPTHS
 
 !
 !------------------------------------------------------------------------------
-!*      1.   FILL THE OPTION AND PARAMETER CONTAINERS
+!*      1.   FILL THE PARAMETER CONTAINERS
 !------------------------------------------------------------------------------
-SUBROUTINE TEB_FILL_OPTIONS (teb_itype_bem, teb_itype_bem_cool, teb_itype_bem_heat, teb_lbem_ac, &
-                             teb_itype_natvent, teb_lshade, teb_lgarden, teb_type_garden, &
-                             teb_lgreenroof, teb_type_greenroof, teb_lgreenroof_ext, &
-                             teb_hroad_dir, teb_wall_opt, teb_ctype_wind, teb_lsolar_panel, &
-                             teb_lroad_irrig, teb_snow_check, teb_lcbs_scheme, teb_tau_hw_thresh, &
-                             teb_tau_hw_width, HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON, &
-                             YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF, &
-                             urb_z0_town, urb_zd_town, HZ0_TOWN_DYNCORR, HZD_TOWN_DYNCORR)
-! The host supplies one set of options for the entire block.
-CHARACTER(LEN=*), INTENT(IN) :: teb_itype_bem, teb_itype_bem_cool, teb_itype_bem_heat, teb_itype_natvent
-CHARACTER(LEN=*), INTENT(IN) :: teb_type_garden, teb_type_greenroof, teb_hroad_dir, teb_wall_opt, teb_ctype_wind
-CHARACTER(LEN=6), INTENT(IN) :: HEXCH_ROAD, HEXCH_ROOF, HEXCH_CANYON
-CHARACTER(LEN=16), INTENT(IN) :: urb_z0_town, urb_zd_town
-CHARACTER(LEN=7), INTENT(IN) :: HZ0_TOWN_DYNCORR, HZD_TOWN_DYNCORR
-LOGICAL, INTENT(IN) :: teb_lbem_ac, teb_lshade, teb_lgarden, teb_lgreenroof, teb_lgreenroof_ext
-LOGICAL, INTENT(IN) :: teb_lsolar_panel, teb_lroad_irrig, teb_snow_check, teb_lcbs_scheme
-REAL, INTENT(IN) :: teb_tau_hw_thresh, teb_tau_hw_width
-TYPE(TEB_Z0H_RULE_t), INTENT(IN) :: YZ0H_ROAD, YZ0H_ROOF, YZ0H_TOWN, YZ0H_GARDEN, YZ0H_GREENROOF
-!
-TOPTS%CBEM                  = teb_itype_bem
-TOPTS%LGARDEN               = teb_lgarden
-TOPTS%CTYPE_GARDEN          = teb_type_garden
-TOPTS%LGREENROOF            = teb_lgreenroof
-TOPTS%CTYPE_GREENROOF       = teb_type_greenroof
-TOPTS%LGREENROOF_EXT        = teb_lgreenroof_ext
-TOPTS%CROAD_DIR             = teb_hroad_dir
-TOPTS%CWALL_OPT             = teb_wall_opt
-TOPTS%CTYPE_WIND            = teb_ctype_wind
-TOPTS%LSOLAR_PANEL          = teb_lsolar_panel
-TOPTS%LROAD_IRRIG           = teb_lroad_irrig
-TOPTS%LSNOW_CHECK           = teb_snow_check
-TOPTS%LCBS_SCHEME           = teb_lcbs_scheme
-TOPTS%XTAU_HW_THRESH        = teb_tau_hw_thresh
-TOPTS%XTAU_HW_WIDTH         = teb_tau_hw_width
-TOPTS%CEXCH_ROAD            = HEXCH_ROAD
-TOPTS%CEXCH_ROOF            = HEXCH_ROOF
-TOPTS%CEXCH_CANYON          = HEXCH_CANYON
-TOPTS%TZ0H_ROAD             = YZ0H_ROAD
-TOPTS%TZ0H_ROOF             = YZ0H_ROOF
-TOPTS%TZ0H_TOWN             = YZ0H_TOWN
-TOPTS%TZ0H_GARDEN           = YZ0H_GARDEN
-TOPTS%TZ0H_GREENROOF        = YZ0H_GREENROOF
-TOPTS%CTYPE_Z0_TOWN         = urb_z0_town
-TOPTS%CTYPE_ZD_TOWN         = urb_zd_town
-TOPTS%CTYPE_Z0_TOWN_DYNCORR = HZ0_TOWN_DYNCORR
-TOPTS%CTYPE_ZD_TOWN_DYNCORR = HZD_TOWN_DYNCORR
-!
-BOPTS%CCOOL_COIL = teb_itype_bem_cool
-BOPTS%CHEAT_COIL = teb_itype_bem_heat
-BOPTS%LBEM_AC    = teb_lbem_ac
-BOPTS%CNATVENT   = teb_itype_natvent
-BOPTS%LSHADE     = teb_lshade
-END SUBROUTINE TEB_FILL_OPTIONS
 !
 SUBROUTINE TEB_FILL_PARAMS (KSTART, KEND, &
                             teb_tcool_target, teb_theat_target, teb_frac_gz, teb_bem_inf, &
@@ -273,7 +218,7 @@ END FUNCTION TEB_WALL_AREA_INDEX
 !------------------------------------------------------------------------------
 !*      1b.  DERIVED STATIC PARAMETERS OF THE URBAN SURFACE
 !------------------------------------------------------------------------------
-SUBROUTINE TEB_FILL_DERIVED (KSTART, KEND, &
+SUBROUTINE TEB_FILL_DERIVED (KSTART, KEND, TOPTS, &
                              urb_hcap_rd, urb_hcap_rf, urb_hcap_wl, &
                              urb_hcon_rd, urb_hcon_rf, urb_hcon_wl, &
                              ahf_traffic, fai, urb_d_rf, urb_d_rd, urb_d_wl)
@@ -284,6 +229,7 @@ SUBROUTINE TEB_FILL_DERIVED (KSTART, KEND, &
 !* containers TPARAMS and BPARAMS for the window KSTART:KEND.
 !
 INTEGER, INTENT(IN) :: KSTART, KEND
+TYPE(TEB_OPTIONS_t), INTENT(IN) :: TOPTS
 REAL, DIMENSION(:), INTENT(IN) :: urb_hcap_rd, urb_hcap_rf, urb_hcap_wl
 REAL, DIMENSION(:), INTENT(IN) :: urb_hcon_rd, urb_hcon_rf, urb_hcon_wl
 REAL, DIMENSION(:), INTENT(IN) :: ahf_traffic
@@ -611,8 +557,6 @@ IF (LTEB_HOST_ALLOC) THEN
     CALL TEB_HOST_FINAL
 END IF
 IF (.NOT. LTEB_HOST_ALLOC) THEN
-  CALL TEB_OPTIONS_INIT(TOPTS)
-  CALL BEM_OPTIONS_INIT(BOPTS)
   CALL ALLOC_TEB_STRUCT(KROOF, KROAD, KWALL, KFLOOR, TSTATE, BSTATE, TPN, TIR)
   CALL ALLOC_TEB_PARAMS(TPARAMS, KROOF, KROAD, KWALL)
   CALL ALLOC_BEM_PARAMS(BPARAMS, KFLOOR)

@@ -9,14 +9,22 @@
 #        Declare explicit module/include dependencies for the split
 #        common-library and offline builds.
 #        Order the shared offline modules before both thin main programs.
+#      12/2026 -- OpenAI Codex
+#        Order the shared parser and typed options API in the library.
 #-------------------------------------------------------------------------------
+$(OBJDIR)/teb_namelist_io.o: ../src_common/teb_namelist_io.F90
+
+$(OBJDIR)/teb_options_io.o: src_api/teb_options_io.F90 \
+    $(OBJDIR)/teb_namelist_io.o \
+    $(OBJDIR)/modd_teb_optionn.o \
+    $(OBJDIR)/modd_bem_optionn.o
+
 $(OBJDIR)/sfc_teb.o: src_api/sfc_teb.F90 \
+    $(OBJDIR)/teb_options_io.o \
     $(OBJDIR)/teb_host.o \
     $(OBJDIR)/teb_log.o \
     $(OBJDIR)/call_driver.o \
     $(OBJDIR)/modd_bem_optionn.o \
-    $(OBJDIR)/modd_bem_paramsn.o \
-    $(OBJDIR)/modd_diag_misc_tebn.o \
     $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_surf_par.o \
@@ -26,7 +34,6 @@ $(OBJDIR)/teb_host.o: src_api/teb_host.F90 \
     $(OBJDIR)/urb_aero_params.o \
     $(OBJDIR)/circumsolar_rad.o \
     $(OBJDIR)/sunpos.o \
-    $(OBJDIR)/modd_bem_optionn.o \
     $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/modd_bemn.o \
     $(OBJDIR)/modd_diag_misc_tebn.o \
@@ -833,6 +840,7 @@ $(OBJDIR)/vslog.o: src_teb/impnone.cdk
 TEB_MODULES_sfc_teb := sfc_teb
 TEB_MODULES_teb_host := teb_host
 TEB_MODULES_teb_log := teb_log
+TEB_MODULES_teb_options_io := teb_options_io
 TEB_MODULES_urb_aero_params := modi_urb_aero_params
 TEB_MODULES_ahf_traffic_now := ahf_traffic_now
 TEB_MODULES_call_driver := modi_call_driver
@@ -1020,6 +1028,8 @@ COMMON_MODULES := \
     sfc_teb \
     teb_host \
     teb_log \
+    teb_namelist_io \
+    teb_options_io \
     wind_profile_wang \
     yomhook
 
@@ -1033,9 +1043,8 @@ OFFLINE_MODULES := \
     modi_read_surf_atm
 
 # Shared offline modules are consumers of the archive, never archive members.
-$(OFFLINE_OBJDIR)/teb_namelist_io.o: ../src_common/teb_namelist_io.F90
 $(OFFLINE_OBJDIR)/teb_offline_host.o: src_offline/teb_offline_host.F90 \
-    $(OFFLINE_OBJDIR)/teb_namelist_io.o \
+    $(OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/sfc_teb.o $(OBJDIR)/teb_host.o $(OBJDIR)/teb_log.o \
     $(OBJDIR)/modd_teb_optionn.o \
@@ -1046,8 +1055,10 @@ $(OFFLINE_OBJDIR)/teb_offline_host.o: src_offline/teb_offline_host.F90 \
     $(OFFLINE_OBJDIR)/ol_read_atm.o $(OFFLINE_OBJDIR)/ol_time_interp_atm.o \
     $(OFFLINE_OBJDIR)/add_forecast_to_date_surf.o
 $(OFFLINE_OBJDIR)/teb_offline_namelists.o: src_offline/teb_offline_namelists.F90 \
+    $(OBJDIR)/sfc_teb.o \
+    $(OBJDIR)/teb_options_io.o \
     $(OBJDIR)/urb_aero_params.o \
-    $(OFFLINE_OBJDIR)/teb_namelist_io.o \
+    $(OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/modd_snow_par.o \
     $(OBJDIR)/modd_surf_par.o \
@@ -1055,11 +1066,14 @@ $(OFFLINE_OBJDIR)/teb_offline_namelists.o: src_offline/teb_offline_namelists.F90
     $(OBJDIR)/teb_host.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
 $(OFFLINE_OBJDIR)/teb_offline_surfaces.o: src_offline/teb_offline_surfaces.F90 \
+    $(OBJDIR)/sfc_teb.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
 $(OFFLINE_OBJDIR)/teb_offline_output.o: src_offline/teb_offline_output.F90 \
+    $(OBJDIR)/sfc_teb.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
 $(OFFLINE_OBJDIR)/teb_offline_driver.o: src_offline/teb_offline_driver.F90 \
-    $(OFFLINE_OBJDIR)/teb_namelist_io.o \
+    $(OBJDIR)/sfc_teb.o \
+    $(OBJDIR)/teb_namelist_io.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o \
     $(OFFLINE_OBJDIR)/teb_offline_namelists.o \
     $(OFFLINE_OBJDIR)/teb_offline_surfaces.o \

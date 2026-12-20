@@ -9,11 +9,15 @@
 #        Declare separate common-library and offline source ownership, excluding
 #        experimental snapshots from the production archive.
 #        Share offline modules between the ordinary and block entry points.
+#      12/2026 -- OpenAI Codex
+#        Make the option reader and shared scanner library members.
 #-------------------------------------------------------------------------------
 COMMON_SRC := \
+    ../src_common/teb_namelist_io.F90 \
     src_api/sfc_teb.F90 \
     src_api/teb_host.F90 \
     src_api/teb_log.F90 \
+    src_api/teb_options_io.F90 \
     src_api/urb_aero_params.F90 \
     src_driver/abor1_sfx.F90 \
     src_driver/ahf_traffic_now.F90 \
@@ -152,7 +156,6 @@ COMMON_SRC := \
     src_teb/window_shading_availability.F90
 
 OFFLINE_SRC := \
-    ../src_common/teb_namelist_io.F90 \
     src_offline/add_forecast_to_date_surf.F90 \
     src_offline/modd_forc_atm.F90 \
     src_offline/ol_alloc_atm.F90 \

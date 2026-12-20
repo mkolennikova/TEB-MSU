@@ -28,15 +28,15 @@
 !!        Use the shared reader and cadence checks for atmospheric forcing.
 !!        Pass and checkpoint cell-specific road, roof and snow roughness.
 !!        Pass heat roughness options and vegetation ratios explicitly.
+!!        Use run-owned option containers throughout the offline host.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
-USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef
+USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t
 USE TEB_HOST, ONLY: TEB_HOST_FINAL, &
                    TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL
 USE MODD_TEB_PARAMS_n, ONLY: TEB_MATERIAL_PROFILES_t
 USE TEB_LOG, ONLY: TEB_LOG_INIT, TEB_LOG_FINAL
-USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, CTEB_TOWN_DYNCORR_DEFAULT, &
-                             CTEB_Z0H_DEFAULT, CTEB_Z0H_VEG_DEFAULT
+USE MODD_TEB_OPTION_n, ONLY: CTEB_TOWN_DYNCORR_DEFAULT
 USE MODD_CSTS, ONLY: XRD,XRV,XG,XSTEFAN
 USE MODI_INI_CSTS, ONLY: INI_CSTS
 USE MODE_THERMOS, ONLY: QSAT
@@ -179,11 +179,6 @@ TYPE TEB_BLOCK
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_twin1
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_twin2
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_albwin
-  CHARACTER(LEN=3) :: teb_itype_bem
-  LOGICAL :: teb_lbem_ac
-  CHARACTER(LEN=4) :: teb_itype_natvent
-  CHARACTER(LEN=6) :: teb_itype_bem_cool
-  CHARACTER(LEN=6) :: teb_itype_bem_heat
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_frac_gz
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_tcool_target
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_theat_target
@@ -194,7 +189,6 @@ TYPE TEB_BLOCK
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_m_sys_rat
   LOGICAL ,ALLOCATABLE, DIMENSION(:) :: teb_shad_day
   LOGICAL ,ALLOCATABLE, DIMENSION(:) :: teb_natvent_night
-  LOGICAL :: teb_lgreenroof
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_frac_gr
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_z0_gr
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_alb_gr
@@ -205,7 +199,6 @@ TYPE TEB_BLOCK
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_lhfl_gr
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_qvfl_gr
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_runoff_gr
-  LOGICAL :: teb_lgarden
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_z0_gd
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_alb_gd
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_emis_gd
@@ -217,47 +210,22 @@ TYPE TEB_BLOCK
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_tch_gd
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_tcm_gd
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_runoff_gd
-  CHARACTER(LEN=4) :: teb_ctype_wind
-  ! Run options are reread from the parameter namelist on restart.
-  CHARACTER(LEN=6) :: teb_ctype_exch_road=CTEB_EXCH_DEFAULT
-  CHARACTER(LEN=6) :: teb_ctype_exch_roof=CTEB_EXCH_DEFAULT
-  CHARACTER(LEN=6) :: teb_ctype_exch_canyon=CTEB_EXCH_DEFAULT
-  CHARACTER(LEN=LEN(CTEB_TOWN_DYNCORR_DEFAULT)) :: teb_ctype_z0_town_dyncorr=CTEB_TOWN_DYNCORR_DEFAULT
-  CHARACTER(LEN=LEN(CTEB_TOWN_DYNCORR_DEFAULT)) :: teb_ctype_zd_town_dyncorr=CTEB_TOWN_DYNCORR_DEFAULT
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:,:) :: teb_fai
-  CHARACTER(LEN=9) :: teb_type_garden
-  CHARACTER(LEN=9) :: teb_type_greenroof
-  LOGICAL :: teb_lgreenroof_ext
-  CHARACTER(LEN=4) :: teb_hroad_dir
-  CHARACTER(LEN=4) :: teb_wall_opt
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_road_dir
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_zresidential
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_dt_res
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_dt_off
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_cap_sys_heat
-  LOGICAL :: teb_lsolar_panel
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_fr_panel
-  LOGICAL :: teb_lroad_irrig
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_rd_irrig_start_m
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_rd_irrig_end_m
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_rd_irrig_start_h
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_rd_irrig_end_h
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_rd_irrig_sum
   INTEGER :: teb_utc_hour
-  LOGICAL :: teb_lshade
-  CHARACTER(LEN=16) :: urb_z0_town
-  CHARACTER(LEN=16) :: urb_zd_town
-  CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_rd = CTEB_Z0H_DEFAULT
-  CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_rf = CTEB_Z0H_DEFAULT
-  CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_town = CTEB_Z0H_DEFAULT
-  CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_gdn = CTEB_Z0H_VEG_DEFAULT
-  CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_grf = CTEB_Z0H_VEG_DEFAULT
   ! Resolved ratios for the emulator, dump and EXTERNAL host inputs.
   REAL(teb_real_kind), ALLOCATABLE :: urb_z0_o_z0h_gdn(:)
   REAL(teb_real_kind), ALLOCATABLE :: urb_z0_o_z0h_grf(:)
-  LOGICAL :: teb_lcbs_scheme
-  REAL(teb_real_kind) :: teb_tau_hw_thresh
-  REAL(teb_real_kind) :: teb_tau_hw_width
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_wind_canyon
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_u_can_ped
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_u_can_10m
@@ -797,11 +765,6 @@ c%teb_esnow_road=0.
 c%teb_twin1=0.
 c%teb_twin2=0.
 c%teb_albwin=XUNDEF
-c%teb_itype_bem=' '
-c%teb_lbem_ac=.FALSE.
-c%teb_itype_natvent=' '
-c%teb_itype_bem_cool=' '
-c%teb_itype_bem_heat=' '
 c%teb_frac_gz=0.
 c%teb_tcool_target=0.
 c%teb_theat_target=0.
@@ -812,7 +775,6 @@ c%teb_cap_sys_rat=0.
 c%teb_m_sys_rat=0.
 c%teb_shad_day=.FALSE.
 c%teb_natvent_night=.FALSE.
-c%teb_lgreenroof=.FALSE.
 c%teb_frac_gr=0.
 c%teb_z0_gr=0.
 c%teb_alb_gr=0.
@@ -823,7 +785,6 @@ c%teb_shfl_gr=0.
 c%teb_lhfl_gr=0.
 c%teb_qvfl_gr=0.
 c%teb_runoff_gr=0.
-c%teb_lgarden=.FALSE.
 c%teb_z0_gd=0.
 c%teb_alb_gd=0.
 c%teb_emis_gd=0.
@@ -835,35 +796,21 @@ c%teb_qvfl_gd=0.
 c%teb_tch_gd=XUNDEF
 c%teb_tcm_gd=0.
 c%teb_runoff_gd=0.
-c%teb_ctype_wind='DEF'
 c%teb_fai=0.
-c%teb_type_garden=' '
-c%teb_type_greenroof=' '
-c%teb_lgreenroof_ext=.FALSE.
-c%teb_hroad_dir=' '
-c%teb_wall_opt=' '
 c%teb_road_dir=0.
 c%teb_zresidential=0.
 c%teb_dt_res=0.
 c%teb_dt_off=0.
 c%teb_cap_sys_heat=0.
-c%teb_lsolar_panel=.FALSE.
 c%teb_fr_panel=0.
-c%teb_lroad_irrig=.FALSE.
 c%teb_rd_irrig_start_m=0.
 c%teb_rd_irrig_end_m=0.
 c%teb_rd_irrig_start_h=0.
 c%teb_rd_irrig_end_h=0.
 c%teb_rd_irrig_sum=0.
 c%teb_utc_hour=0
-c%teb_lshade=.FALSE.
-c%urb_z0_town=' '
-c%urb_zd_town=' '
 c%urb_z0_o_z0h_gdn=0.
 c%urb_z0_o_z0h_grf=0.
-c%teb_lcbs_scheme=.FALSE.
-c%teb_tau_hw_thresh=0.
-c%teb_tau_hw_width=0.
 c%teb_wind_canyon=XUNDEF
 c%teb_u_can_ped=XUNDEF
 c%teb_u_can_10m=XUNDEF
@@ -1122,11 +1069,6 @@ d%teb_esnow_road(k:k)=s%teb_esnow_road(j:j)
 d%teb_twin1(k:k)=s%teb_twin1(j:j)
 d%teb_twin2(k:k)=s%teb_twin2(j:j)
 d%teb_albwin(k:k)=s%teb_albwin(j:j)
-d%teb_itype_bem=s%teb_itype_bem
-d%teb_lbem_ac=s%teb_lbem_ac
-d%teb_itype_natvent=s%teb_itype_natvent
-d%teb_itype_bem_cool=s%teb_itype_bem_cool
-d%teb_itype_bem_heat=s%teb_itype_bem_heat
 d%teb_frac_gz(k:k)=s%teb_frac_gz(j:j)
 d%teb_tcool_target(k:k)=s%teb_tcool_target(j:j)
 d%teb_theat_target(k:k)=s%teb_theat_target(j:j)
@@ -1137,7 +1079,6 @@ d%teb_cap_sys_rat(k:k)=s%teb_cap_sys_rat(j:j)
 d%teb_m_sys_rat(k:k)=s%teb_m_sys_rat(j:j)
 d%teb_shad_day(k:k)=s%teb_shad_day(j:j)
 d%teb_natvent_night(k:k)=s%teb_natvent_night(j:j)
-d%teb_lgreenroof=s%teb_lgreenroof
 d%teb_frac_gr(k:k)=s%teb_frac_gr(j:j)
 d%teb_z0_gr(k:k)=s%teb_z0_gr(j:j)
 d%teb_alb_gr(k:k)=s%teb_alb_gr(j:j)
@@ -1148,7 +1089,6 @@ d%teb_shfl_gr(k:k)=s%teb_shfl_gr(j:j)
 d%teb_lhfl_gr(k:k)=s%teb_lhfl_gr(j:j)
 d%teb_qvfl_gr(k:k)=s%teb_qvfl_gr(j:j)
 d%teb_runoff_gr(k:k)=s%teb_runoff_gr(j:j)
-d%teb_lgarden=s%teb_lgarden
 d%teb_z0_gd(k:k)=s%teb_z0_gd(j:j)
 d%teb_alb_gd(k:k)=s%teb_alb_gd(j:j)
 d%teb_emis_gd(k:k)=s%teb_emis_gd(j:j)
@@ -1160,45 +1100,21 @@ d%teb_qvfl_gd(k:k)=s%teb_qvfl_gd(j:j)
 d%teb_tch_gd(k:k)=s%teb_tch_gd(j:j)
 d%teb_tcm_gd(k:k)=s%teb_tcm_gd(j:j)
 d%teb_runoff_gd(k:k)=s%teb_runoff_gd(j:j)
-d%teb_ctype_wind=s%teb_ctype_wind
-d%teb_ctype_exch_road=s%teb_ctype_exch_road
-d%teb_ctype_exch_roof=s%teb_ctype_exch_roof
-d%teb_ctype_exch_canyon=s%teb_ctype_exch_canyon
-d%teb_ctype_z0_town_dyncorr=s%teb_ctype_z0_town_dyncorr
-d%teb_ctype_zd_town_dyncorr=s%teb_ctype_zd_town_dyncorr
 d%teb_fai(k:k,:)=s%teb_fai(j:j,:)
-d%teb_type_garden=s%teb_type_garden
-d%teb_type_greenroof=s%teb_type_greenroof
-d%teb_lgreenroof_ext=s%teb_lgreenroof_ext
-d%teb_hroad_dir=s%teb_hroad_dir
-d%teb_wall_opt=s%teb_wall_opt
 d%teb_road_dir(k:k)=s%teb_road_dir(j:j)
 d%teb_zresidential(k:k)=s%teb_zresidential(j:j)
 d%teb_dt_res(k:k)=s%teb_dt_res(j:j)
 d%teb_dt_off(k:k)=s%teb_dt_off(j:j)
 d%teb_cap_sys_heat(k:k)=s%teb_cap_sys_heat(j:j)
-d%teb_lsolar_panel=s%teb_lsolar_panel
 d%teb_fr_panel(k:k)=s%teb_fr_panel(j:j)
-d%teb_lroad_irrig=s%teb_lroad_irrig
 d%teb_rd_irrig_start_m(k:k)=s%teb_rd_irrig_start_m(j:j)
 d%teb_rd_irrig_end_m(k:k)=s%teb_rd_irrig_end_m(j:j)
 d%teb_rd_irrig_start_h(k:k)=s%teb_rd_irrig_start_h(j:j)
 d%teb_rd_irrig_end_h(k:k)=s%teb_rd_irrig_end_h(j:j)
 d%teb_rd_irrig_sum(k:k)=s%teb_rd_irrig_sum(j:j)
 d%teb_utc_hour=s%teb_utc_hour
-d%teb_lshade=s%teb_lshade
-d%urb_z0_town=s%urb_z0_town
-d%urb_zd_town=s%urb_zd_town
-d%teb_ctype_z0_o_z0h_rd=s%teb_ctype_z0_o_z0h_rd
-d%teb_ctype_z0_o_z0h_rf=s%teb_ctype_z0_o_z0h_rf
-d%teb_ctype_z0_o_z0h_town=s%teb_ctype_z0_o_z0h_town
-d%teb_ctype_z0_o_z0h_gdn=s%teb_ctype_z0_o_z0h_gdn
-d%teb_ctype_z0_o_z0h_grf=s%teb_ctype_z0_o_z0h_grf
 d%urb_z0_o_z0h_gdn(k)=s%urb_z0_o_z0h_gdn(j)
 d%urb_z0_o_z0h_grf(k)=s%urb_z0_o_z0h_grf(j)
-d%teb_lcbs_scheme=s%teb_lcbs_scheme
-d%teb_tau_hw_thresh=s%teb_tau_hw_thresh
-d%teb_tau_hw_width=s%teb_tau_hw_width
 d%teb_wind_canyon(k:k)=s%teb_wind_canyon(j:j)
 d%teb_u_can_ped(k:k)=s%teb_u_can_ped(j:j)
 d%teb_u_can_10m(k:k)=s%teb_u_can_10m(j:j)
@@ -1402,10 +1318,11 @@ d%teb_cd_garden_atm(k:k)=s%teb_cd_garden_atm(j:j)
 d%teb_ch_garden_atm(k:k)=s%teb_ch_garden_atm(j:j)
 d%ahf_traffic_now(k:k)=s%ahf_traffic_now(j:j)
 END SUBROUTINE
-SUBROUTINE api_step(c,snow_check)
+SUBROUTINE api_step(c,topts,bopts)
 TYPE(TEB_BLOCK),INTENT(INOUT)::c
-LOGICAL,INTENT(IN)::snow_check
-CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_year=c%teb_year, &
+TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
+TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
+CALL teb_interface(topts=topts, bopts=bopts, ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_year=c%teb_year, &
                    teb_month=c%teb_month, teb_day=c%teb_day, teb_hour=c%teb_hour, teb_min=c%teb_min, &
                    teb_sec=c%teb_sec, &
                    teb_hour_seconds=c%teb_hour_seconds, sa_uc=c%sa_uc, lon_teb=c%lon_teb, lat_teb=c%lat_teb, &
@@ -1441,47 +1358,35 @@ CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_y
                    teb_tssnow_road=c%teb_tssnow_road, teb_asnow_roof=c%teb_asnow_roof, &
                    teb_asnow_road=c%teb_asnow_road, &
                    teb_esnow_roof=c%teb_esnow_roof, teb_esnow_road=c%teb_esnow_road, teb_twin1=c%teb_twin1, &
-                   teb_twin2=c%teb_twin2, teb_albwin=c%teb_albwin, teb_itype_bem=c%teb_itype_bem, &
-                   teb_lbem_ac=c%teb_lbem_ac, &
-                   teb_itype_natvent=c%teb_itype_natvent, teb_itype_bem_cool=c%teb_itype_bem_cool, &
-                   teb_itype_bem_heat=c%teb_itype_bem_heat, teb_frac_gz=c%teb_frac_gz, &
+                   teb_twin2=c%teb_twin2, teb_albwin=c%teb_albwin, &
+                   teb_frac_gz=c%teb_frac_gz, &
                    teb_tcool_target=c%teb_tcool_target, &
                    teb_theat_target=c%teb_theat_target, teb_bem_vent=c%teb_bem_vent, &
                    teb_bem_inf=c%teb_bem_inf, &
                    teb_bem_cop=c%teb_bem_cop, teb_cap_sys_rat=c%teb_cap_sys_rat, &
                    teb_m_sys_rat=c%teb_m_sys_rat, &
                    teb_shad_day=c%teb_shad_day, teb_natvent_night=c%teb_natvent_night, &
-                   teb_lgreenroof=c%teb_lgreenroof, &
                    teb_frac_gr=c%teb_frac_gr, teb_z0_gr=c%teb_z0_gr, teb_alb_gr=c%teb_alb_gr, &
                    teb_emis_gr=c%teb_emis_gr, &
                    teb_ts_gr=c%teb_ts_gr, teb_qs_gr=c%teb_qs_gr, teb_shfl_gr=c%teb_shfl_gr, &
                    teb_lhfl_gr=c%teb_lhfl_gr, &
-                   teb_qvfl_gr=c%teb_qvfl_gr, teb_runoff_gr=c%teb_runoff_gr, teb_lgarden=c%teb_lgarden, &
+                   teb_qvfl_gr=c%teb_qvfl_gr, teb_runoff_gr=c%teb_runoff_gr, &
                    teb_z0_gd=c%teb_z0_gd, teb_alb_gd=c%teb_alb_gd, teb_emis_gd=c%teb_emis_gd, &
                    teb_ts_gd=c%teb_ts_gd, &
                    teb_qs_gd=c%teb_qs_gd, teb_shfl_gd=c%teb_shfl_gd, teb_lhfl_gd=c%teb_lhfl_gd, &
                    teb_qvfl_gd=c%teb_qvfl_gd, &
                    teb_tch_gd=c%teb_tch_gd, teb_tcm_gd=c%teb_tcm_gd, teb_runoff_gd=c%teb_runoff_gd, &
-                   teb_ctype_wind=c%teb_ctype_wind, teb_fai=c%teb_fai, &
-                   teb_type_garden=c%teb_type_garden, &
-                   teb_type_greenroof=c%teb_type_greenroof, teb_lgreenroof_ext=c%teb_lgreenroof_ext, &
-                   teb_hroad_dir=c%teb_hroad_dir, teb_wall_opt=c%teb_wall_opt, teb_road_dir=c%teb_road_dir, &
+                   teb_fai=c%teb_fai, &
+                   teb_road_dir=c%teb_road_dir, &
                    teb_zresidential=c%teb_zresidential, teb_dt_res=c%teb_dt_res, teb_dt_off=c%teb_dt_off, &
-                   teb_cap_sys_heat=c%teb_cap_sys_heat, teb_lsolar_panel=c%teb_lsolar_panel, &
+                   teb_cap_sys_heat=c%teb_cap_sys_heat, &
                    teb_fr_panel=c%teb_fr_panel, &
-                   teb_lroad_irrig=c%teb_lroad_irrig, teb_rd_irrig_start_m=c%teb_rd_irrig_start_m, &
+                   teb_rd_irrig_start_m=c%teb_rd_irrig_start_m, &
                    teb_rd_irrig_end_m=c%teb_rd_irrig_end_m, teb_rd_irrig_start_h=c%teb_rd_irrig_start_h, &
                    teb_rd_irrig_end_h=c%teb_rd_irrig_end_h, teb_rd_irrig_sum=c%teb_rd_irrig_sum, &
-                   teb_utc_hour=c%teb_utc_hour, teb_lshade=c%teb_lshade, urb_z0_town=c%urb_z0_town, &
-                   urb_zd_town=c%urb_zd_town, &
-                   teb_ctype_z0_o_z0h_rd=c%teb_ctype_z0_o_z0h_rd, &
-                   teb_ctype_z0_o_z0h_rf=c%teb_ctype_z0_o_z0h_rf, &
-                   teb_ctype_z0_o_z0h_town=c%teb_ctype_z0_o_z0h_town, &
-                   teb_ctype_z0_o_z0h_gdn=c%teb_ctype_z0_o_z0h_gdn, &
-                   teb_ctype_z0_o_z0h_grf=c%teb_ctype_z0_o_z0h_grf, &
+                   teb_utc_hour=c%teb_utc_hour, &
                    teb_z0_o_z0h_gd=c%urb_z0_o_z0h_gdn, teb_z0_o_z0h_gr=c%urb_z0_o_z0h_grf, &
-                   teb_lcbs_scheme=c%teb_lcbs_scheme, teb_tau_hw_thresh=c%teb_tau_hw_thresh, &
-                   teb_tau_hw_width=c%teb_tau_hw_width, teb_wind_canyon=c%teb_wind_canyon, &
+                   teb_wind_canyon=c%teb_wind_canyon, &
                    teb_u_can_ped=c%teb_u_can_ped, &
                    teb_u_can_10m=c%teb_u_can_10m, teb_sobs=c%teb_sobs, teb_thbs=c%teb_thbs, &
                    teb_runoff_road=c%teb_runoff_road, teb_runoff_roof=c%teb_runoff_roof, &
@@ -1509,11 +1414,8 @@ CALL teb_interface(ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_y
                    teb_tch_top=c%teb_tch_top, teb_wind_top=c%teb_wind_top, &
                    teb_cd_garden_atm=c%teb_cd_garden_atm, &
                    teb_ch_garden_atm=c%teb_ch_garden_atm, ahf_traffic_now=c%ahf_traffic_now, &
-                   teb_snow_check=snow_check, &
-                   teb_ctype_exch_road=c%teb_ctype_exch_road, teb_ctype_exch_roof=c%teb_ctype_exch_roof, &
-                   teb_ctype_exch_canyon=c%teb_ctype_exch_canyon, &
-                   teb_ctype_z0_town_dyncorr=c%teb_ctype_z0_town_dyncorr, teb_inv_l_town_prev=c%teb_inv_l_town_prev, &
-                   teb_ctype_zd_town_dyncorr=c%teb_ctype_zd_town_dyncorr, material_profiles=c%materials)
+                   teb_inv_l_town_prev=c%teb_inv_l_town_prev, &
+                   material_profiles=c%materials)
 END SUBROUTINE
 PURE INTEGER FUNCTION field_count(c) RESULT(n)
 TYPE(TEB_BLOCK),INTENT(IN)::c
@@ -1521,8 +1423,10 @@ TYPE(TEB_BLOCK),INTENT(IN)::c
 n=203+2*c%teb_nroof_layer+3*c%teb_nroad_layer+3*c%teb_nwall_layer
 END FUNCTION field_count
 
-SUBROUTINE pack(c,j,values)
+SUBROUTINE pack(c,j,values,topts,bopts)
 TYPE(TEB_BLOCK),INTENT(IN)::c
+TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
+TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 INTEGER,INTENT(IN)::j
 REAL(teb_real_kind),INTENT(OUT)::values(:)
 INTEGER::k,l
@@ -1627,7 +1531,7 @@ CALL add_value(c%teb_esnow_road(j))
 CALL add_value(c%teb_twin1(j))
 CALL add_value(c%teb_twin2(j))
 CALL add_value(c%teb_albwin(j))
-CALL add_value(MERGE(1.,0.,c%teb_lbem_ac))
+CALL add_value(MERGE(1.,0.,bopts%LBEM_AC))
 CALL add_value(c%teb_frac_gz(j))
 CALL add_value(c%teb_tcool_target(j))
 CALL add_value(c%teb_theat_target(j))
@@ -1638,7 +1542,7 @@ CALL add_value(c%teb_cap_sys_rat(j))
 CALL add_value(c%teb_m_sys_rat(j))
 CALL add_value(MERGE(1.,0.,c%teb_shad_day(j)))
 CALL add_value(MERGE(1.,0.,c%teb_natvent_night(j)))
-CALL add_value(MERGE(1.,0.,c%teb_lgreenroof))
+CALL add_value(MERGE(1.,0.,topts%LGREENROOF))
 CALL add_value(c%teb_frac_gr(j))
 CALL add_value(c%teb_z0_gr(j))
 CALL add_value(c%teb_alb_gr(j))
@@ -1649,7 +1553,7 @@ CALL add_value(c%teb_shfl_gr(j))
 CALL add_value(c%teb_lhfl_gr(j))
 CALL add_value(c%teb_qvfl_gr(j))
 CALL add_value(c%teb_runoff_gr(j))
-CALL add_value(MERGE(1.,0.,c%teb_lgarden))
+CALL add_value(MERGE(1.,0.,topts%LGARDEN))
 CALL add_value(c%teb_z0_gd(j))
 CALL add_value(c%teb_alb_gd(j))
 CALL add_value(c%teb_emis_gd(j))
@@ -1669,27 +1573,27 @@ CALL add_value(c%teb_fai(j,5))
 CALL add_value(c%teb_fai(j,6))
 CALL add_value(c%teb_fai(j,7))
 CALL add_value(c%teb_fai(j,8))
-CALL add_value(MERGE(1.,0.,c%teb_lgreenroof_ext))
+CALL add_value(MERGE(1.,0.,topts%LGREENROOF_EXT))
 CALL add_value(c%teb_road_dir(j))
 CALL add_value(c%teb_zresidential(j))
 CALL add_value(c%teb_dt_res(j))
 CALL add_value(c%teb_dt_off(j))
 CALL add_value(c%teb_cap_sys_heat(j))
-CALL add_value(MERGE(1.,0.,c%teb_lsolar_panel))
+CALL add_value(MERGE(1.,0.,topts%LSOLAR_PANEL))
 CALL add_value(c%teb_fr_panel(j))
-CALL add_value(MERGE(1.,0.,c%teb_lroad_irrig))
+CALL add_value(MERGE(1.,0.,topts%LROAD_IRRIG))
 CALL add_value(c%teb_rd_irrig_start_m(j))
 CALL add_value(c%teb_rd_irrig_end_m(j))
 CALL add_value(c%teb_rd_irrig_start_h(j))
 CALL add_value(c%teb_rd_irrig_end_h(j))
 CALL add_value(c%teb_rd_irrig_sum(j))
 CALL add_value(REAL(c%teb_utc_hour,teb_real_kind))
-CALL add_value(MERGE(1.,0.,c%teb_lshade))
+CALL add_value(MERGE(1.,0.,bopts%LSHADE))
 CALL add_value(c%urb_z0_o_z0h_gdn(j))
 CALL add_value(c%urb_z0_o_z0h_grf(j))
-CALL add_value(MERGE(1.,0.,c%teb_lcbs_scheme))
-CALL add_value(c%teb_tau_hw_thresh)
-CALL add_value(c%teb_tau_hw_width)
+CALL add_value(MERGE(1.,0.,topts%LCBS_SCHEME))
+CALL add_value(topts%XTAU_HW_THRESH)
+CALL add_value(topts%XTAU_HW_WIDTH)
 CALL add_value(c%teb_wind_canyon(j))
 CALL add_value(c%teb_u_can_ped(j))
 CALL add_value(c%teb_u_can_10m(j))
@@ -2062,9 +1966,11 @@ DO j=1,c%nvec
   c%ahf_traffic_now(j)=XUNDEF
 END DO
 END SUBROUTINE
-SUBROUTINE write_packet(unit,c)
+SUBROUTINE write_packet(unit,c,topts,bopts)
 INTEGER,INTENT(IN)::unit
 TYPE(TEB_BLOCK),INTENT(IN)::c
+TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
+TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 WRITE(unit) c%ntstep
 WRITE(unit) c%nvec
 WRITE(unit) c%iblock
@@ -2149,11 +2055,11 @@ WRITE(unit) c%teb_esnow_road
 WRITE(unit) c%teb_twin1
 WRITE(unit) c%teb_twin2
 WRITE(unit) c%teb_albwin
-WRITE(unit) c%teb_itype_bem
-WRITE(unit) c%teb_lbem_ac
-WRITE(unit) c%teb_itype_natvent
-WRITE(unit) c%teb_itype_bem_cool
-WRITE(unit) c%teb_itype_bem_heat
+WRITE(unit) topts%CBEM
+WRITE(unit) bopts%LBEM_AC
+WRITE(unit) bopts%CNATVENT
+WRITE(unit) bopts%CCOOL_COIL
+WRITE(unit) bopts%CHEAT_COIL
 WRITE(unit) c%teb_frac_gz
 WRITE(unit) c%teb_tcool_target
 WRITE(unit) c%teb_theat_target
@@ -2164,7 +2070,7 @@ WRITE(unit) c%teb_cap_sys_rat
 WRITE(unit) c%teb_m_sys_rat
 WRITE(unit) c%teb_shad_day
 WRITE(unit) c%teb_natvent_night
-WRITE(unit) c%teb_lgreenroof
+WRITE(unit) topts%LGREENROOF
 WRITE(unit) c%teb_frac_gr
 WRITE(unit) c%teb_z0_gr
 WRITE(unit) c%teb_alb_gr
@@ -2175,7 +2081,7 @@ WRITE(unit) c%teb_shfl_gr
 WRITE(unit) c%teb_lhfl_gr
 WRITE(unit) c%teb_qvfl_gr
 WRITE(unit) c%teb_runoff_gr
-WRITE(unit) c%teb_lgarden
+WRITE(unit) topts%LGARDEN
 WRITE(unit) c%teb_z0_gd
 WRITE(unit) c%teb_alb_gd
 WRITE(unit) c%teb_emis_gd
@@ -2187,36 +2093,36 @@ WRITE(unit) c%teb_qvfl_gd
 WRITE(unit) c%teb_tch_gd
 WRITE(unit) c%teb_tcm_gd
 WRITE(unit) c%teb_runoff_gd
-WRITE(unit) c%teb_ctype_wind
+WRITE(unit) topts%CTYPE_WIND
 WRITE(unit) c%teb_fai
-WRITE(unit) c%teb_type_garden
-WRITE(unit) c%teb_type_greenroof
-WRITE(unit) c%teb_lgreenroof_ext
-WRITE(unit) c%teb_hroad_dir
-WRITE(unit) c%teb_wall_opt
+WRITE(unit) topts%CTYPE_GARDEN
+WRITE(unit) topts%CTYPE_GREENROOF
+WRITE(unit) topts%LGREENROOF_EXT
+WRITE(unit) topts%CROAD_DIR
+WRITE(unit) topts%CWALL_OPT
 WRITE(unit) c%teb_road_dir
 WRITE(unit) c%teb_zresidential
 WRITE(unit) c%teb_dt_res
 WRITE(unit) c%teb_dt_off
 WRITE(unit) c%teb_cap_sys_heat
-WRITE(unit) c%teb_lsolar_panel
+WRITE(unit) topts%LSOLAR_PANEL
 WRITE(unit) c%teb_fr_panel
-WRITE(unit) c%teb_lroad_irrig
+WRITE(unit) topts%LROAD_IRRIG
 WRITE(unit) c%teb_rd_irrig_start_m
 WRITE(unit) c%teb_rd_irrig_end_m
 WRITE(unit) c%teb_rd_irrig_start_h
 WRITE(unit) c%teb_rd_irrig_end_h
 WRITE(unit) c%teb_rd_irrig_sum
 WRITE(unit) c%teb_utc_hour
-WRITE(unit) c%teb_lshade
-WRITE(unit) c%urb_z0_town
-WRITE(unit) c%urb_zd_town
+WRITE(unit) bopts%LSHADE
+WRITE(unit) topts%CTYPE_Z0_TOWN
+WRITE(unit) topts%CTYPE_ZD_TOWN
 ! Retain the scalar slots in checkpoint v2. The lists come from the namelist.
 WRITE(unit) c%urb_z0_o_z0h_gdn(1)
 WRITE(unit) c%urb_z0_o_z0h_grf(1)
-WRITE(unit) c%teb_lcbs_scheme
-WRITE(unit) c%teb_tau_hw_thresh
-WRITE(unit) c%teb_tau_hw_width
+WRITE(unit) topts%LCBS_SCHEME
+WRITE(unit) topts%XTAU_HW_THRESH
+WRITE(unit) topts%XTAU_HW_WIDTH
 WRITE(unit) c%teb_wind_canyon
 WRITE(unit) c%teb_u_can_ped
 WRITE(unit) c%teb_u_can_10m
@@ -2333,6 +2239,10 @@ SUBROUTINE read_packet(unit,c,version)
 INTEGER,INTENT(IN)::unit
 TYPE(TEB_BLOCK),INTENT(INOUT)::c
 INTEGER(INT32),INTENT(IN)::version
+! Consume the historical option slots. The namelist checked by load_checkpoint
+! is the source of the run's TEB/BEM options.
+TYPE(TEB_OPTIONS_t)::saved_topts
+TYPE(BEM_OPTIONS_t)::saved_bopts
 INTEGER::rc
 LOGICAL::has_material_profiles
 has_material_profiles=version>=6
@@ -2500,15 +2410,15 @@ READ(unit,IOSTAT=rc) c%teb_twin2
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_albwin
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_itype_bem
+READ(unit,IOSTAT=rc) saved_topts%CBEM
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_lbem_ac
+READ(unit,IOSTAT=rc) saved_bopts%LBEM_AC
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_itype_natvent
+READ(unit,IOSTAT=rc) saved_bopts%CNATVENT
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_itype_bem_cool
+READ(unit,IOSTAT=rc) saved_bopts%CCOOL_COIL
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_itype_bem_heat
+READ(unit,IOSTAT=rc) saved_bopts%CHEAT_COIL
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_frac_gz
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2530,7 +2440,7 @@ READ(unit,IOSTAT=rc) c%teb_shad_day
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_natvent_night
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_lgreenroof
+READ(unit,IOSTAT=rc) saved_topts%LGREENROOF
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_frac_gr
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2552,7 +2462,7 @@ READ(unit,IOSTAT=rc) c%teb_qvfl_gr
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_runoff_gr
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_lgarden
+READ(unit,IOSTAT=rc) saved_topts%LGARDEN
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_z0_gd
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2576,19 +2486,19 @@ READ(unit,IOSTAT=rc) c%teb_tcm_gd
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_runoff_gd
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_ctype_wind
+READ(unit,IOSTAT=rc) saved_topts%CTYPE_WIND
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_fai
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_type_garden
+READ(unit,IOSTAT=rc) saved_topts%CTYPE_GARDEN
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_type_greenroof
+READ(unit,IOSTAT=rc) saved_topts%CTYPE_GREENROOF
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_lgreenroof_ext
+READ(unit,IOSTAT=rc) saved_topts%LGREENROOF_EXT
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_hroad_dir
+READ(unit,IOSTAT=rc) saved_topts%CROAD_DIR
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_wall_opt
+READ(unit,IOSTAT=rc) saved_topts%CWALL_OPT
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_road_dir
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2600,11 +2510,11 @@ READ(unit,IOSTAT=rc) c%teb_dt_off
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_cap_sys_heat
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_lsolar_panel
+READ(unit,IOSTAT=rc) saved_topts%LSOLAR_PANEL
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_fr_panel
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_lroad_irrig
+READ(unit,IOSTAT=rc) saved_topts%LROAD_IRRIG
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_rd_irrig_start_m
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2618,21 +2528,21 @@ READ(unit,IOSTAT=rc) c%teb_rd_irrig_sum
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_utc_hour
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_lshade
+READ(unit,IOSTAT=rc) saved_bopts%LSHADE
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%urb_z0_town
+READ(unit,IOSTAT=rc) saved_topts%CTYPE_Z0_TOWN
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%urb_zd_town
+READ(unit,IOSTAT=rc) saved_topts%CTYPE_ZD_TOWN
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%urb_z0_o_z0h_gdn(1)
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%urb_z0_o_z0h_grf(1)
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_lcbs_scheme
+READ(unit,IOSTAT=rc) saved_topts%LCBS_SCHEME
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_tau_hw_thresh
+READ(unit,IOSTAT=rc) saved_topts%XTAU_HW_THRESH
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_tau_hw_width
+READ(unit,IOSTAT=rc) saved_topts%XTAU_HW_WIDTH
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_wind_canyon
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -3201,16 +3111,18 @@ END SUBROUTINE
 
 
 
-SUBROUTINE dump(unit,c,ids,phase)
+SUBROUTINE dump(unit,c,ids,phase,topts,bopts)
 ! Stream format v1: four INT32 header words, then six INT32 metadata words and
 ! field_count(c) REAL64 values per record. fields.csv describes their order and intent.
 ! Phase 0 is immediately before the API; phase 1 precedes host emulator updates.
 INTEGER,INTENT(IN)::unit,ids(:),phase
 TYPE(TEB_BLOCK),INTENT(IN)::c
+TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
+TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 REAL(teb_real_kind)::values(field_count(c))
 INTEGER::j
 DO j=1,c%nvec
-  CALL pack(c,j,values)
+  CALL pack(c,j,values,topts,bopts)
   IF(ANY(.NOT.IEEE_IS_FINITE(values))) ERROR STOP 'Nonfinite value in diagnostic packet'
   WRITE(unit) INT([c%ntstep,c%iblock,ids(j),j,MERGE(1,0,active(c,j)),phase],INT32),values
 END DO
@@ -3228,28 +3140,31 @@ END DO
 ids=ids(SIZE(ids):1:-1)
 END SUBROUTINE
 
-SUBROUTINE save_checkpoint(path,cfg,next_step,blocks,ids)
+SUBROUTINE save_checkpoint(path,cfg,next_step,blocks,ids,topts,bopts)
 ! Diagnostic checkpoint for the same platform and run configuration.
 ! Store full external-surface packets after emulator updates, not just TEB INOUT.
 CHARACTER(LEN=*),INTENT(IN)::path
 TYPE(BLOCK_CONFIG),INTENT(IN)::cfg
 INTEGER,INTENT(IN)::next_step,ids(:,:)
 TYPE(TEB_BLOCK),INTENT(IN)::blocks(:)
+TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
+TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 INTEGER::unit,b,rc
 OPEN(NEWUNIT=unit,FILE=TRIM(path),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='REPLACE',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot create checkpoint'
 WRITE(unit) INT([1413825074,8,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%t)],INT32)
 WRITE(unit) cfg,next_step,ids
 DO b=1,SIZE(blocks)
-  CALL write_packet(unit,blocks(b))
+  CALL write_packet(unit,blocks(b),topts,bopts)
 END DO
 CLOSE(unit)
 END SUBROUTINE
 
-SUBROUTINE load_checkpoint(path,cfg,next_step,blocks,ids,base)
+SUBROUTINE load_checkpoint(path,cfg,next_step,blocks,ids,base,topts)
 CHARACTER(LEN=*),INTENT(IN)::path
 TYPE(BLOCK_CONFIG),INTENT(IN)::cfg
 TYPE(TEB_BLOCK),INTENT(IN)::base
+TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
 INTEGER,INTENT(OUT)::next_step,ids(:,:)
 TYPE(TEB_BLOCK),INTENT(INOUT)::blocks(:)
 TYPE(BLOCK_CONFIG)::saved_cfg
@@ -3264,8 +3179,8 @@ IF (header(2)<4 .OR. header(2)>8) ERROR STOP 'Checkpoint format mismatch'
 saved_field_count=field_count(blocks(1))
 IF (header(2)<7) saved_field_count=saved_field_count-3
 IF (header(2)==4) THEN
-  IF (base%teb_ctype_z0_town_dyncorr/=CTEB_TOWN_DYNCORR_DEFAULT .OR. &
-      base%teb_ctype_zd_town_dyncorr/=CTEB_TOWN_DYNCORR_DEFAULT) &
+  IF (topts%CTYPE_Z0_TOWN_DYNCORR/=CTEB_TOWN_DYNCORR_DEFAULT .OR. &
+      topts%CTYPE_ZD_TOWN_DYNCORR/=CTEB_TOWN_DYNCORR_DEFAULT) &
     ERROR STOP 'Checkpoint lacks town stability history for ZIL2008'
   saved_field_count=saved_field_count-1
 END IF

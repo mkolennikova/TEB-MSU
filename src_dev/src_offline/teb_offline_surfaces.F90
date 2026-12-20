@@ -8,6 +8,7 @@
 !!        Share the ordinary-driver equations and diagnostics per host column.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_SURFACES
+USE sfc_teb, ONLY: TEB_OPTIONS_t
 USE TEB_OFFLINE_HOST, ONLY: TEB_BLOCK, active
 USE MODD_CSTS, ONLY: XSTEFAN
 USE MODD_PROXI_SVAT_PAR, ONLY: proxy_phu_gdn,proxy_phu_grf
@@ -17,13 +18,15 @@ IMPLICIT NONE
 PRIVATE
 PUBLIC :: EXTERNAL_SURFACES
 CONTAINS
-SUBROUTINE EXTERNAL_SURFACES(c)
+SUBROUTINE EXTERNAL_SURFACES(c,topts)
 TYPE(TEB_BLOCK),INTENT(INOUT)::c
-IF(c%teb_type_garden=='EXT' .OR. c%teb_type_garden=='EXT_NEU') CALL PCD_GARDEN(c)
-IF(c%teb_lgreenroof_ext) CALL PCD_GREENROOF(c)
+TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
+IF(topts%CTYPE_GARDEN=='EXT' .OR. topts%CTYPE_GARDEN=='EXT_NEU') CALL PCD_GARDEN(c,topts)
+IF(topts%LGREENROOF_EXT) CALL PCD_GREENROOF(c)
 END SUBROUTINE
-SUBROUTINE PCD_GARDEN(c)
+SUBROUTINE PCD_GARDEN(c,topts)
 TYPE(TEB_BLOCK),INTENT(INOUT)::c
+TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
 INTEGER :: JI
 DO JI = 1, c%nvec
   IF(.NOT.active(c,JI)) CYCLE
@@ -32,9 +35,9 @@ DO JI = 1, c%nvec
   !* the building height), with the namelist parameters; tau = 1 when the
   !* CBS scheme is disabled
   c%emu_tau(JI) = 1.
-  IF (c%teb_lcbs_scheme) THEN
-    c%emu_tau(JI) = 0.5*(1.+TANH((c%urb_h2w(JI)-c%teb_tau_hw_thresh) &
-      /MAX(c%teb_tau_hw_width,TINY(1.))))
+  IF (topts%LCBS_SCHEME) THEN
+    c%emu_tau(JI) = 0.5*(1.+TANH((c%urb_h2w(JI)-topts%XTAU_HW_THRESH) &
+      /MAX(topts%XTAU_HW_WIDTH,TINY(1.))))
   END IF
   !* canyon path: reference air at the low canyon level (height H/2, the
   !* same height, the same roughness length and the same thermal roughness
