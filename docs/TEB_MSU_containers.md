@@ -84,8 +84,13 @@ CALL teb_read_options('parameters.nml', topts, bopts)
 `teb_parse_options(text, topts, bopts)` reads the same group from a character
 string. Its optional `source` argument labels input diagnostics. Both routines
 start with `TEB_OPTIONS_INIT` and `BEM_OPTIONS_INIT`. An empty or omitted
-`&tebopts` group keeps those defaults. The scanner records the source line
-of each assignment and checks the group, key, uniqueness and scalar count.
+`&tebopts` group keeps those defaults. The shared `TEB_NAMELIST_IO`
+scanner records the source lines of assignments and list elements and
+checks the group, key, uniqueness and scalar count.
+Both trees use `TEB_NAMELIST_LITERALS` in `src_common` for the
+[literal syntax](TEB_MSU_variables_description.md#21-input-rules) and
+numeric parts of roughness and displacement rules. This module has no
+dependency on a host, file I/O or the model containers.
 The library reads the physics settings directly into the two containers
 and resolves rules that depend on the surface switches and model names.
 Invalid physics options terminate with a diagnostic identifying the input.
@@ -93,7 +98,9 @@ Invalid physics options terminate with a diagnostic identifying the input.
 The offline host reads and validates `dt`, `nvec`, the three layer counts
 and the four `teb_lwrite_*` switches from the same assignments before
 allocating arrays for `&tebparams`. The two public readers leave the values
-of these nine driver options to the host.
+of these nine driver options to the host. Both readers apply the same
+syntax and range checks to the physics options before the first call
+to `teb_interface`.
 
 `teb_interface` takes both option containers with `INTENT(IN)`. Coupled
 callers using scalar option arguments must adopt this signature and recompile.

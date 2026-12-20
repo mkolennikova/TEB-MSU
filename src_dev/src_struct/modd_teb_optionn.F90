@@ -53,6 +53,7 @@
 !!        Store the town length rules, road watering and trace snow settings.
 !!        Initialize the model defaults and resolve neutral town length
 !!        expressions and Macdonald aliases before entering physics.
+!!        Share strict numeric parsing of length and heat roughness rules.
 !             ------------
 !
 USE MODD_SURF_PAR, ONLY : XUNDEF
@@ -194,6 +195,7 @@ IF (TEB_VEG_RATIO_VALID) TEB_VEG_RATIO_VALID = PRATIO < XUNDEF
 END FUNCTION TEB_VEG_RATIO_VALID
 
 SUBROUTINE TEB_PARSE_Z0H(HSPEC, YRULE, OVALID, HSURFACE, OENABLED)
+USE TEB_NAMELIST_LITERALS, ONLY: parse_real_literal, literal_ok
 CHARACTER(LEN=*), INTENT(IN) :: HSPEC
 TYPE(TEB_Z0H_RULE_t), INTENT(OUT) :: YRULE
 LOGICAL, INTENT(OUT) :: OVALID
@@ -202,7 +204,7 @@ CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: HSURFACE
 LOGICAL, OPTIONAL, INTENT(IN) :: OENABLED
 CHARACTER(LEN=LEN(HSPEC)) :: CSPEC
 REAL :: ZRATIO
-INTEGER :: IOS, J
+INTEGER :: IOS
 
 OVALID = .FALSE.
 IF (PRESENT(HSURFACE) .NEQV. PRESENT(OENABLED)) RETURN
@@ -217,16 +219,8 @@ CASE ('EXTERNAL')
   IF (HSURFACE /= 'EXT' .AND. HSURFACE /= 'EXT_NEU') RETURN
   YRULE%CFORM = 'EXTERNAL'
 CASE DEFAULT
-  ! Accept one numeric literal. List-directed READ alone ignores extra tokens.
-  IF (VERIFY(TRIM(CSPEC),'0123456789+-.eEdD') /= 0) RETURN
-  IF (SCAN(CSPEC,'0123456789') == 0) RETURN
-  ! A sign after the mantissa must follow an exponent marker. Some
-  ! list-directed readers otherwise interpret expressions like 2+3 as 2E3.
-  DO J=2,LEN_TRIM(CSPEC)
-    IF (INDEX('+-',CSPEC(J:J))>0 .AND. INDEX('eEdD',CSPEC(J-1:J-1))==0) RETURN
-  END DO
-  READ(CSPEC,*,IOSTAT=IOS) ZRATIO
-  IF (IOS /= 0) RETURN
+  CALL parse_real_literal(TRIM(CSPEC),ZRATIO,IOS)
+  IF (IOS /= literal_ok) RETURN
   IF (PRESENT(HSURFACE)) THEN
     IF (.NOT. TEB_VEG_RATIO_VALID(ZRATIO)) RETURN
   ELSE
@@ -240,43 +234,36 @@ END SUBROUTINE TEB_PARSE_Z0H
 
 SUBROUTINE TEB_PARSE_TOWN_LENGTH(spec,rule,valid)
 ! Resolve the namelist spelling once. Preserve H/n as division.
+USE TEB_NAMELIST_LITERALS, ONLY: parse_town_length_literal, literal_ok
 CHARACTER(LEN=*), INTENT(IN) :: spec
 TYPE(TEB_TOWN_LENGTH_RULE_t), INTENT(OUT) :: rule
 LOGICAL, INTENT(OUT) :: valid
-CHARACTER(LEN=16) :: token,number
-INTEGER :: j,n,code,rc
+CHARACTER(LEN=16) :: scheme
+CHARACTER :: form
+INTEGER :: status
 
 valid=.FALSE.
-IF (LEN_TRIM(ADJUSTL(spec))>LEN(token)) RETURN
-token=ADJUSTL(spec)
-n=LEN_TRIM(token)
-IF (n==0) RETURN
-DO j=1,n
-  code=IACHAR(token(j:j))
-  IF (code>=IACHAR('a') .AND. code<=IACHAR('z')) token(j:j)=ACHAR(code-32)
-END DO
-SELECT CASE (token)
-CASE ('MAC1998','MACDONALD1998','MACDONALD','MACDONALD98')
-  rule%CFORM='MAC1998'
-CASE ('MAC1998SQ','MACDONALD1998SQ','MACDONALD98SQ')
-  rule%CFORM='MAC1998SQ'
-CASE DEFAULT
-  rule%CFORM='METRES'
-  number=token
-  IF (token(1:2)=='H/') THEN
-    rule%CFORM='DIVIDE_H'
-    number=token(3:)
-  ELSE IF (token(n:n)=='H') THEN
+CALL parse_town_length_literal(spec,rule%XVALUE,form,scheme,status)
+IF (form=='S') THEN
+  SELECT CASE (scheme)
+  CASE ('MAC1998','MACDONALD1998','MACDONALD','MACDONALD98')
+    rule%CFORM='MAC1998'
+  CASE ('MAC1998SQ','MACDONALD1998SQ','MACDONALD98SQ')
+    rule%CFORM='MAC1998SQ'
+  CASE DEFAULT
+    RETURN
+  END SELECT
+ELSE
+  IF (status/=literal_ok) RETURN
+  SELECT CASE (form)
+  CASE ('M')
+    rule%CFORM='METRES'
+  CASE ('H')
     rule%CFORM='MULTIPLY_H'
-    number=token(:n-1)
-  ELSE IF (token(n:n)=='M') THEN
-    number=token(:n-1)
-  END IF
-  number=ADJUSTL(number)
-  IF (SCAN(number,'0123456789')==0 .OR. VERIFY(TRIM(number),'0123456789+-.eEdD')/=0) RETURN
-  READ(number,*,IOSTAT=rc) rule%XVALUE
-  IF (rc/=0) RETURN
-END SELECT
+  CASE ('/')
+    rule%CFORM='DIVIDE_H'
+  END SELECT
+END IF
 valid=TEB_TOWN_LENGTH_VALID(rule)
 END SUBROUTINE TEB_PARSE_TOWN_LENGTH
 

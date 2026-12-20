@@ -9,15 +9,18 @@
 !!        Parse scalar and common profiles, cell lists and (i,:) overrides.
 !!        Validate scalar and per-cell momentum roughness with one rule.
 !!        Share selector checks with the direct scalar reader in src_dev.
+!!        Validate individual literals and report their source positions.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_IO
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT64
+USE TEB_NAMELIST_LITERALS, ONLY: lower, parse_integer_literal, parse_real_literal, parse_logical_literal, &
+                                 literal_ok, literal_nonfinite, literal_overflow, literal_underflow
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: NML_ASSIGNMENT, read_text, scan_group, assignment_text, require_count, supplied, line_of, fail
 PUBLIC :: check_items, is_profile, read_profile_values, check_cell_count
-PUBLIC :: check_string_length, check_enum
+PUBLIC :: check_string_length, check_enum, read_scalar, check_parameter_values
 PUBLIC :: check_values, check_integer_range, check_geometry, check_town_lengths, check_surface
 PUBLIC :: check_roughness, check_timestep, fail_read
 PUBLIC :: check_vegetation, check_building, check_irrigation, check_initial_state, check_humidity
@@ -27,7 +30,18 @@ INTERFACE check_roughness
   MODULE PROCEDURE check_roughness_scalar, check_roughness_cells
 END INTERFACE check_roughness
 
+INTERFACE read_scalar
+  MODULE PROCEDURE read_integer, read_real, read_logical
+END INTERFACE read_scalar
+
+! Positions in the normalized list, with line numbers from the source file.
+TYPE NML_TOKEN
+  INTEGER :: first,last,line
+END TYPE NML_TOKEN
+
 TYPE NML_ASSIGNMENT
+  TYPE(NML_TOKEN), ALLOCATABLE :: tokens(:)
+  INTEGER :: value_line=0
   CHARACTER(LEN=64) :: name=''
   CHARACTER(LEN=:), ALLOCATABLE :: value, subscript
   INTEGER :: line=0, count=0
@@ -43,17 +57,20 @@ TYPE FORCING_NAMELIST
   INTEGER :: step_line
 END TYPE FORCING_NAMELIST
 
+CHARACTER(LEN=32),PARAMETER :: integer_options(*)=[CHARACTER(LEN=32) :: &
+  'nvec','teb_nroof_layer','teb_nroad_layer','teb_nwall_layer']
+CHARACTER(LEN=32),PARAMETER :: real_options(*)=[CHARACTER(LEN=32) :: &
+  'dt','teb_cbs_hw_thresh','teb_cbs_hw_width']
+CHARACTER(LEN=32),PARAMETER :: logical_options(*)=[CHARACTER(LEN=32) :: &
+  'teb_lbem_ac','teb_lgarden','teb_lgreenroof','teb_lsolar_panel','teb_lroad_irrig','teb_lshade', &
+  'teb_snow_check','teb_lcbs_scheme','teb_lwrite_output','teb_lwrite_emu','teb_lwrite_runoff','teb_lwrite_test_dump']
 CHARACTER(LEN=32),PARAMETER :: options(*)=[CHARACTER(LEN=32) :: &
-  'dt', 'nvec', 'teb_nroof_layer', 'teb_nroad_layer', 'teb_nwall_layer', 'teb_lbem_ac', 'teb_lgarden', &
-  'teb_lgreenroof', 'teb_lsolar_panel', 'teb_lroad_irrig', 'teb_lshade', 'teb_snow_check', &
-  'teb_lcbs_scheme', 'teb_cbs_hw_thresh', 'teb_cbs_hw_width', 'teb_ctype_bem', 'teb_ctype_natvent', &
+  integer_options, real_options, logical_options, 'teb_ctype_bem', 'teb_ctype_natvent', &
   'teb_ctype_bem_cool', 'teb_ctype_bem_heat', 'teb_ctype_wind', 'teb_ctype_garden', &
   'teb_ctype_greenroof', 'teb_hroad_dir', 'teb_wall_opt', 'teb_ctype_exch_rd', 'teb_ctype_exch_rf', &
   'teb_ctype_exch_canyon', 'teb_ctype_z0_town', 'teb_ctype_zd_town', 'teb_ctype_z0_town_dyncorr', &
   'teb_ctype_zd_town_dyncorr', 'teb_ctype_z0_o_z0h_rd', 'teb_ctype_z0_o_z0h_rf', &
-  'teb_ctype_z0_o_z0h_town', 'teb_ctype_z0_o_z0h_gdn', 'teb_ctype_z0_o_z0h_grf', &
-  'teb_lwrite_output', 'teb_lwrite_emu', 'teb_lwrite_runoff', &
-  'teb_lwrite_test_dump']
+  'teb_ctype_z0_o_z0h_town', 'teb_ctype_z0_o_z0h_gdn', 'teb_ctype_z0_o_z0h_grf']
 CHARACTER(LEN=32),PARAMETER :: parameters(*)=[CHARACTER(LEN=32) :: &
   'urb_d_rf', 'urb_d_rd', 'urb_d_wl', 'urb_h_bld', 'urb_fr_bld', 'fr_garden', 'urb_h2w', 'teb_road_dir', &
   'teb_ti_bld_init', 'teb_qi_bld_init', 'urb_alb_rf_so', 'urb_alb_rf_th', 'urb_emis_rf', 'urb_hcap_rf', &
@@ -65,9 +82,10 @@ CHARACTER(LEN=32),PARAMETER :: parameters(*)=[CHARACTER(LEN=32) :: &
   'teb_frac_gr', 'urb_z0_grf', 'urb_z0_o_z0h_grf', 'urb_alb_grf', 'urb_emis_grf', 'proxy_phu_gdn', &
   'proxy_phu_grf', 'teb_fr_panel', 'teb_rd_irrig_start_m', 'teb_rd_irrig_end_m', 'teb_rd_irrig_start_h', &
   'teb_rd_irrig_end_h', 'teb_rd_irrig_sum', 'teb_utc_hour', 'urb_z0_rd', 'urb_z0_rf', 'urb_z0_snow']
+CHARACTER(LEN=32),PARAMETER :: forcing_integers(*)=[CHARACTER(LEN=32) :: &
+  'teb_year', 'teb_month', 'teb_day', 'teb_hour', 'teb_min', 'nsteps']
 CHARACTER(LEN=32),PARAMETER :: forcing_items(*)=[CHARACTER(LEN=32) :: &
-  'forcing_path', 'lon_teb', 'lat_teb', 'hlev_teb', 'teb_year', 'teb_month', 'teb_day', 'teb_hour', &
-  'teb_min', 'nsteps', 'forc_step']
+  'forcing_path', 'lon_teb', 'lat_teb', 'hlev_teb', 'forc_step', forcing_integers]
 CHARACTER(LEN=32),PARAMETER :: scalar_keys(*)=[CHARACTER(LEN=32) :: &
   'teb_utc_hour', 'proxy_phu_gdn', 'proxy_phu_grf']
 CHARACTER(LEN=32),PARAMETER :: profile_keys(*)=[CHARACTER(LEN=32) :: &
@@ -121,17 +139,6 @@ DO WHILE(p<=LEN(text))
   END SELECT
 END DO
 END SUBROUTINE
-
-FUNCTION lower(s) RESULT(out)
-CHARACTER(LEN=*),INTENT(IN)::s
-CHARACTER(LEN=LEN(s))::out
-INTEGER::j,k
-out=s
-DO j=1,LEN(s)
-  k=IACHAR(s(j:j))
-  IF(k>=65 .AND. k<=90) out(j:j)=ACHAR(k+32)
-END DO
-END FUNCTION
 
 LOGICAL FUNCTION name_char(c)
 CHARACTER,INTENT(IN)::c
@@ -198,7 +205,7 @@ LOGICAL,INTENT(OUT)::found
 LOGICAL,INTENT(IN)::reference
 TYPE(NML_ASSIGNMENT)::entry
 CHARACTER(LEN=:),ALLOCATABLE::name,value,probe
-INTEGER::p,line,q,ql,j,start,end_length
+INTEGER::p,line,q,ql,j,start,end_length,token_line
 LOGICAL::comma,match,native_values
 ALLOCATE(a(0))
 found=.FALSE.
@@ -227,6 +234,23 @@ DO
     IF(p>LEN(text)) CALL fail(path,name,line,'missing terminating slash')
     end_length=namelist_end_length(text,p,native_values)
     IF(end_length>0) THEN
+      ! A fraction such as 1/2 must be diagnosed by the reader of the
+      ! owning group, even when scanning past &tebparams for &tebopts.
+      IF(end_length==1 .AND. (match .OR. name=='tebparams')) THEN
+        q=p+1
+        ql=line
+        CALL skip_space(text,q,ql)
+        IF(q<=LEN(text) .AND. ql==line) THEN
+          IF(INDEX('0123456789+-.',text(q:q))>0) THEN
+            IF(.NOT.match) THEN
+              p=p+1
+              CYCLE
+            END IF
+            IF(SIZE(a)>0) CALL fail(path,a(SIZE(a))%name,line, &
+              'unexpected text after /, arithmetic expressions are unsupported')
+          END IF
+        END IF
+      END IF
       p=p+end_length
       EXIT
     END IF
@@ -289,12 +313,14 @@ DO
       CALL fail(path,entry%name,line,'duplicate parameter')
     END DO
     p=p+1
+    entry%value_line=line
     IF(native_values) THEN
       CALL read_native_rhs(text,p,line,path,entry)
       a=[a,entry]
       CYCLE
     END IF
     entry%value=''
+    entry%tokens=[NML_TOKEN ::]
     entry%count=0
     comma=.FALSE.
     DO
@@ -316,9 +342,13 @@ DO
           IF(text(q:q)=='=' .OR. text(q:q)=='(') EXIT
         END IF
       END IF
+      token_line=line
+      IF(entry%count==0) entry%value_line=line
       value=get_value(text,p,line,path,entry%name)
       IF(entry%count>0) entry%value=entry%value//', '
+      start=LEN(entry%value)+1
       entry%value=entry%value//value
+      IF(group=='tebparams') entry%tokens=[entry%tokens,NML_TOKEN(start,LEN(entry%value),token_line)]
       entry%count=entry%count+1
       comma=.FALSE.
     END DO
@@ -361,8 +391,8 @@ ELSE
     p=p+1
   END DO
   IF(p==start) CALL fail(path,key,line,expected)
-  READ(text(start:p-1),*,IOSTAT=rc) entry%profile_cell
-  IF(rc/=0) CALL fail(path,key,line,'invalid cell index')
+  CALL parse_integer_literal(text(start:p-1),entry%profile_cell,rc)
+  IF(rc/=literal_ok) CALL fail(path,key,line,'invalid cell index')
   IF(entry%profile_cell<1) CALL fail(path,key,line,'expected a positive cell index')
   CALL skip_space(text,p,line)
   IF(p>LEN(text)) CALL fail(path,key,line,expected)
@@ -439,18 +469,106 @@ CHARACTER(LEN=*),INTENT(IN)::name
 supplied=ANY(a%name==name)
 END FUNCTION
 
-INTEGER FUNCTION line_of(a,name) RESULT(line)
+INTEGER FUNCTION line_of(a,name,element) RESULT(line)
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a(:)
 CHARACTER(LEN=*),INTENT(IN)::name
+INTEGER,OPTIONAL,INTENT(IN)::element
 INTEGER::j
 line=0
 DO j=1,SIZE(a)
   IF(a(j)%name/=name) CYCLE
   ! The base assignment may follow a cell-specific override.
   line=a(j)%line
+  IF(PRESENT(element) .AND. ALLOCATED(a(j)%tokens)) THEN
+    IF(SIZE(a(j)%tokens)>0) line=a(j)%tokens(MIN(element,SIZE(a(j)%tokens)))%line
+  END IF
   IF(a(j)%profile_cell==0) RETURN
 END DO
 END FUNCTION line_of
+
+SUBROUTINE read_integer(a,path,value)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a
+CHARACTER(LEN=*), INTENT(IN) :: path
+INTEGER, INTENT(OUT) :: value
+INTEGER :: status
+CALL parse_integer_literal(a%value,value,status)
+IF (status==literal_overflow) CALL fail(path,a%name,a%value_line,'integer overflow (input='//a%value//')')
+IF (status/=literal_ok) CALL fail(path,a%name,a%value_line,'expected an integer (input='//a%value//')')
+END SUBROUTINE read_integer
+
+SUBROUTINE read_logical(a,path,value)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a
+CHARACTER(LEN=*), INTENT(IN) :: path
+LOGICAL, INTENT(OUT) :: value
+INTEGER :: status
+CALL parse_logical_literal(a%value,value,status)
+IF (status/=literal_ok) CALL fail(path,a%name,a%value_line,'expected a logical value (input='//a%value//')')
+END SUBROUTINE read_logical
+
+SUBROUTINE read_real(a,path,value)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a
+CHARACTER(LEN=*), INTENT(IN) :: path
+REAL, INTENT(OUT) :: value
+INTEGER :: status
+CALL parse_real_literal(a%value,value,status)
+IF (status/=literal_ok) CALL fail_real(path,a,a%value_line,a%value,status)
+END SUBROUTINE read_real
+
+SUBROUTINE fail_real(path,a,line,token,status,axis,i,rule)
+CHARACTER(LEN=*), INTENT(IN) :: path,token
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a
+INTEGER, INTENT(IN) :: line,status
+CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: axis,rule
+INTEGER, OPTIONAL, INTENT(IN) :: i
+CHARACTER(LEN=:), ALLOCATABLE :: message,detail
+
+detail='input='//token
+SELECT CASE (status)
+CASE (literal_underflow)
+  message='nonzero real number underflows to zero'
+CASE (literal_overflow)
+  message='real number overflow'
+CASE (literal_nonfinite)
+  message='expected a finite value'
+  IF (a%name=='hlev_teb' .OR. a%name=='forc_step') message='expected a finite positive value'
+  IF (PRESENT(rule)) message=rule
+  message=message//' (non-finite input)'
+  detail='value='//token
+CASE DEFAULT
+  message='expected a real number'
+END SELECT
+IF (PRESENT(axis) .AND. PRESENT(i)) detail=detail//', '//axis//'='//int_text(i)
+IF (a%profile_cell>0) detail=detail//', cell='//int_text(a%profile_cell)
+CALL fail(path,a%name,line,message//' ('//detail//')')
+END SUBROUTINE fail_real
+
+! Non-profile values still use native NAMELIST assignment in both hosts.
+! For profiles the same token walk also supplies the converted values.
+SUBROUTINE check_parameter_values(a,path,profile,axis,rule)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a
+CHARACTER(LEN=*), INTENT(IN) :: path
+REAL, OPTIONAL, INTENT(OUT) :: profile(:)
+CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: axis,rule
+INTEGER :: i,status,offset
+REAL :: x
+CHARACTER(LEN=9) :: location
+
+IF (a%name=='teb_utc_hour') THEN
+  CALL read_scalar(a,path,offset)
+  RETURN
+END IF
+location='cell'
+IF (PRESENT(axis)) location=axis
+DO i=1,a%count
+  ASSOCIATE (pos=>a%tokens(i))
+    ASSOCIATE (token=>a%value(pos%first:pos%last))
+      CALL parse_real_literal(token,x,status)
+      IF (status/=literal_ok) CALL fail_real(path,a,pos%line,token,status,TRIM(location),i,rule)
+      IF (PRESENT(profile)) profile(i)=x
+    END ASSOCIATE
+  END ASSOCIATE
+END DO
+END SUBROUTINE check_parameter_values
 
 SUBROUTINE check_items(a,path,group,reference)
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a(:)
@@ -458,6 +576,8 @@ CHARACTER(LEN=*),INTENT(IN)::path,group
 LOGICAL,INTENT(IN)::reference
 CHARACTER(LEN=:),ALLOCATABLE::expected
 INTEGER::j
+LOGICAL::flag
+REAL::x
 DO j=1,SIZE(a)
   expected=''
   IF(ANY(a(j)%name==options)) expected='tebopts'
@@ -472,7 +592,14 @@ DO j=1,SIZE(a)
     ! The development reader checks each string as it decodes its value.
     IF (reference) THEN
       CALL require_count(a(j),1,1,path)
-      CALL check_reference_string(a(j),path)
+      IF (ANY(a(j)%name==logical_options)) THEN
+        CALL read_scalar(a(j),path,flag)
+      ELSE IF (ANY(a(j)%name==real_options)) THEN
+        CALL read_scalar(a(j),path,x)
+      ELSE IF (.NOT.ANY(a(j)%name==integer_options)) THEN
+        CALL check_reference_string(a(j),path)
+      END IF
+      ! The control driver reads its only integer option (nvec) separately.
     ELSE IF (a(j)%count/=1) THEN
       CALL fail(path,a(j)%name,a(j)%line,'received '//int_text(a(j)%count)//' values, expected exactly 1')
     END IF
@@ -630,7 +757,7 @@ DO i=1,SIZE(values)
   IF(SIZE(a)==1) THEN
     IF(a(1)%profile_cell>0) location=location//', cell='//int_text(a(1)%profile_cell)
   END IF
-  CALL fail(path,key,line_of(a,key),detail//' (value='//real_text(values(i))//location//')')
+  CALL fail(path,key,line_of(a,key,i),detail//' (value='//real_text(values(i))//location//')')
 END DO
 END SUBROUTINE check_values
 
@@ -679,7 +806,7 @@ TYPE(NML_ASSIGNMENT),INTENT(IN)::a
 CHARACTER(LEN=*),INTENT(IN)::path
 REAL,INTENT(OUT)::profile(:)
 REAL,INTENT(IN)::undef
-INTEGER::rc,i
+INTEGER::i
 CHARACTER(LEN=:),ALLOCATABLE::rule,axis,detail
 IF(a%cell_list) THEN
   CALL check_cell_count(a,path,SIZE(profile))
@@ -692,9 +819,6 @@ ELSE IF(a%count/=1 .AND. a%count/=SIZE(profile)) THEN
   END IF
   CALL fail(path,a%name,a%line,detail)
 END IF
-READ(a%value,*,IOSTAT=rc) profile(1:a%count)
-IF(rc/=0) CALL fail_read(path,a,'expected numeric profile values')
-IF(a%count==1) profile=profile(1)
 axis='layer'
 IF(a%name=='teb_fai') THEN
   rule='expected finite positive FAI'
@@ -705,14 +829,15 @@ ELSE
   rule='expected finite positive material values'
 END IF
 IF(a%cell_list .OR. (a%count==1 .AND. a%profile_cell==0)) axis='cell'
+CALL check_parameter_values(a,path,profile,axis,rule)
+IF(a%count==1) profile=profile(1)
 CALL check_values(path,[a],a%name,profile,rule,0.,open_lo=.TRUE.,axis=axis)
-IF(VERIFY(a%value,'0123456789.eEdD+-, ')/=0) CALL fail(path,a%name,a%line,rule)
 IF(INDEX(a%name,'urb_d_')==1) THEN
   DO i=1,SIZE(profile)
     IF(profile(i)/=undef) CYCLE
     detail='reserved XUNDEF at '//axis//'='//int_text(i)
     IF(a%profile_cell>0) detail=detail//', cell='//int_text(a%profile_cell)
-    CALL fail(path,a%name,a%line,detail)
+    CALL fail(path,a%name,a%tokens(MIN(i,a%count))%line,detail)
   END DO
 END IF
 END SUBROUTINE read_profile_values
@@ -927,6 +1052,44 @@ CHARACTER(LEN=:),ALLOCATABLE::text
 text='&'//group//ACHAR(10)//TRIM(a%name)//a%subscript//'='//a%value//ACHAR(10)//'/'//ACHAR(10)
 END FUNCTION assignment_text
 
+SUBROUTINE check_forcing_value(a,path)
+! Keep the native single-element array subscripts and path handling. For
+! numeric assignments accept one literal, optionally prefixed with 1*.
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a
+CHARACTER(LEN=*), INTENT(IN) :: path
+TYPE(NML_ASSIGNMENT) :: scalar
+INTEGER :: p,line,n,number
+REAL :: x
+
+IF (a%name=='forcing_path') RETURN
+scalar%name=a%name
+p=1
+line=a%value_line
+ASSOCIATE (rhs=>a%value)
+  n=LEN(rhs)
+  CALL skip_space(rhs,p,line)
+  IF (p<n) THEN
+    IF (rhs(p:p+1)=='1*') p=p+2
+  END IF
+  IF (p>n) CALL fail(path,a%name,line,'missing numeric value (input='//TRIM(rhs)//')')
+  IF (INDEX(' ,!'//ACHAR(9)//ACHAR(10)//ACHAR(13),rhs(p:p))>0) &
+    CALL fail(path,a%name,line,'missing numeric value (input='//TRIM(rhs)//')')
+  scalar%value_line=line
+  scalar%value=get_value(rhs,p,line,path,a%name)
+  CALL skip_space(rhs,p,line)
+  IF (p<=n) THEN
+    IF (rhs(p:p)==',') p=p+1
+    CALL skip_space(rhs,p,line)
+  END IF
+  IF (p<=n) CALL fail(path,a%name,line,'expected one numeric value (input='//TRIM(rhs)//')')
+END ASSOCIATE
+IF (ANY(a%name==forcing_integers)) THEN
+  CALL read_scalar(scalar,path,number)
+ELSE
+  CALL read_scalar(scalar,path,x)
+END IF
+END SUBROUTINE check_forcing_value
+
 SUBROUTINE read_forcing_namelist(path,reference,forcing)
 CHARACTER(LEN=*),INTENT(IN)::path
 LOGICAL,INTENT(IN)::reference
@@ -972,6 +1135,7 @@ ELSE
 END IF
 
 DO j=1,SIZE(a)
+  CALL check_forcing_value(a(j),path)
   body=assignment_text('tebforcing',a(j))
   READ(body,NML=tebforcing,IOSTAT=rc,IOMSG=message)
   IF(rc/=0) CALL fail_read(path,a(j),message)

@@ -36,6 +36,7 @@
 !!        Configure thermal roughness independently of the exchange algorithm.
 !!      12/2026 -- OpenAI Codex
 !!        Decode and resolve town lengths for the driver and input checks.
+!!        Share strict numeric parsing of length and heat roughness rules.
 !
 !*       0.   DECLARATIONS
 !             ------------
@@ -155,6 +156,7 @@ IF (IEEE_IS_FINITE(PRATIO)) TEB_Z0_RATIO_VALID = PRATIO >= 1.
 END FUNCTION TEB_Z0_RATIO_VALID
 
 SUBROUTINE TEB_PARSE_Z0H(HSPEC, YRULE, OVALID)
+USE TEB_NAMELIST_LITERALS, ONLY: parse_real_literal, literal_ok
 CHARACTER(LEN=*), INTENT(IN) :: HSPEC
 TYPE(TEB_Z0H_RULE_t), INTENT(OUT) :: YRULE
 LOGICAL, INTENT(OUT) :: OVALID
@@ -170,11 +172,8 @@ CASE ('KANDA07')
 CASE ('BRUT82')
   YRULE%CFORM = 'BRUT82'
 CASE DEFAULT
-  ! Accept one numeric literal. List-directed READ alone ignores extra tokens.
-  IF (VERIFY(TRIM(CSPEC),'0123456789+-.eEdD') /= 0) RETURN
-  IF (SCAN(CSPEC,'0123456789') == 0) RETURN
-  READ(CSPEC,*,IOSTAT=IOS) ZRATIO
-  IF (IOS /= 0) RETURN
+  CALL parse_real_literal(TRIM(CSPEC),ZRATIO,IOS)
+  IF (IOS /= literal_ok) RETURN
   IF (.NOT. TEB_Z0_RATIO_VALID(ZRATIO)) RETURN
   YRULE%XRATIO = ZRATIO
   YRULE%CFORM = 'MASC95'  ! Fixed-ratio branch of URBAN_EXCH_COEF.
@@ -184,42 +183,20 @@ END SUBROUTINE TEB_PARSE_Z0H
 
 SUBROUTINE TEB_PARSE_TOWN_LENGTH(spec,value,form,scheme)
 ! Return metres (M), a height multiplier (H), a height divisor (/), or a name (S).
-USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+USE TEB_NAMELIST_LITERALS, ONLY: parse_town_length_literal, literal_ok
 CHARACTER(LEN=*),INTENT(IN)::spec
 REAL,INTENT(OUT)::value
 CHARACTER,INTENT(OUT)::form
 CHARACTER(LEN=*),INTENT(OUT)::scheme
-CHARACTER(LEN=16)::token,number
-CHARACTER::numeric_form
-INTEGER::j,n,code,rc
-token=ADJUSTL(spec)
-n=LEN_TRIM(token)
-DO j=1,n
-  code=IACHAR(token(j:j))
-  IF(code>=IACHAR('a') .AND. code<=IACHAR('z')) token(j:j)=ACHAR(code-32)
-END DO
-scheme=token
-form='S'
-value=0.
-IF(n==0) RETURN
-numeric_form='M'
-number=token
-IF(token(1:2)=='H/') THEN
-  numeric_form='/'
-  number=token(3:)
-ELSE IF(token(n:n)=='H') THEN
-  numeric_form='H'
-  number=token(:n-1)
-ELSE IF(token(n:n)=='M') THEN
-  number=token(:n-1)
+INTEGER::status
+
+CALL parse_town_length_literal(spec,value,form,scheme,status)
+IF(status/=literal_ok) THEN
+  form='S'
+  value=0.
+ELSE IF(form=='/' .AND. value==0.) THEN
+  form='S'
 END IF
-number=ADJUSTL(number)
-IF(SCAN(number,'0123456789')==0 .OR. VERIFY(TRIM(number),'0123456789+-.eEdD')/=0) RETURN
-READ(number,*,IOSTAT=rc) value
-IF(rc/=0) RETURN
-IF(.NOT.IEEE_IS_FINITE(value)) RETURN
-IF(numeric_form=='/' .AND. value==0.) RETURN
-form=numeric_form
 END SUBROUTINE TEB_PARSE_TOWN_LENGTH
 
 LOGICAL FUNCTION TEB_TOWN_LENGTH_VALID(spec) RESULT(valid)

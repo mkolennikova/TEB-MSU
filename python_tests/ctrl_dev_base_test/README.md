@@ -39,8 +39,15 @@ as failure.
 Before comparing model outputs, the bench checks the same namelist cases in
 both drivers. These cover the five mandatory UTC start fields, forcing
 defaults, duplicate assignments, dates, timestep compatibility and invalid
-scheme names. They also cover numeric bounds, non-finite values, derived
-town lengths, fractions with their activation switches, material profiles,
+scheme names. The [literal checks](../../docs/TEB_MSU_variables_description.md#21-input-rules)
+compare equivalent spellings with the baseline output in each tree. They
+cover the eight logical forms, decimal exponents, quoted roughness ratios,
+forcing subscripts and the single repeat prefix. Rejection cases include
+malformed signs and exponents, truncated logical words, empty forcing values,
+overflow and underflow to zero.
+
+The tests also cover numeric bounds, non-finite values, derived town
+lengths, fractions with their activation switches, material profiles,
 BEM and watering schedules. A warm indoor start with `DXCOIL` checks that
 omitting `teb_cap_sys_rat` produces the same time series as setting it to
 100 W/m² of floor area. With `IDEAL`, the same 310 K indoor temperature

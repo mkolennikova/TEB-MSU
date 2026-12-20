@@ -10,9 +10,10 @@
 #        experimental snapshots from the production archive.
 #        Share offline modules between the ordinary and block entry points.
 #      12/2026 -- OpenAI Codex
-#        Make the option reader and shared scanner library members.
+#        Include the literal parser, scanner and option reader in the library.
 #-------------------------------------------------------------------------------
 COMMON_SRC := \
+    ../src_common/teb_namelist_literals.F90 \
     ../src_common/teb_namelist_io.F90 \
     src_api/sfc_teb.F90 \
     src_api/teb_host.F90 \

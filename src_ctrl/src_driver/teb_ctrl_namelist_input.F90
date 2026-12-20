@@ -15,11 +15,12 @@
 !!        Read and validate model input through the shared offline scanner.
 !!        Resolve bare scalars and full profiles for FAI and all three
 !!        material properties, including layer thickness.
+!!        Validate scalar literals before native assignment.
 !-------------------------------------------------------------------------------
 MODULE TEB_CTRL_NAMELIST_INPUT
 USE MODD_TEB_n, ONLY: TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, require_count, &
-                          is_profile, read_profile_values, check_integer_range, fail_read, fail
+                          is_profile, read_profile_values, check_integer_range, read_scalar, check_parameter_values, fail
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: CTRL_PREPARE_NAMELISTS
@@ -34,7 +35,7 @@ REAL,INTENT(INOUT)::fai(8)
 REAL,INTENT(IN)::undef
 CHARACTER(LEN=:),ALLOCATABLE::text
 LOGICAL::found
-INTEGER::j,n,rc
+INTEGER::j,n
 REAL::profile(TEB_MATERIAL_LAYERS)
 CALL read_text(path,text)
 CALL scan_group(text,'tebopts',o,found,path,.TRUE.)
@@ -44,8 +45,7 @@ CALL check_items(o,path,'tebopts',.TRUE.)
 CALL check_items(a,path,'tebparams',.TRUE.)
 DO j=1,SIZE(o)
   IF(o(j)%name/='nvec') CYCLE
-  READ(o(j)%value,*,IOSTAT=rc) n
-  IF(rc/=0) CALL fail_read(path,o(j),'expected integer nvec=1')
+  CALL read_scalar(o(j),path,n)
   CALL check_integer_range(path,o,'nvec',n,1,'src_ctrl supports nvec=1 only',1)
 END DO
 DO j=1,SIZE(a)
@@ -75,6 +75,7 @@ DO j=1,SIZE(a)
     END SELECT
   ELSE
     CALL require_count(a(j),1,1,path)
+    CALL check_parameter_values(a(j),path)
   END IF
 END DO
 END SUBROUTINE CTRL_PREPARE_NAMELISTS

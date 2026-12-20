@@ -483,6 +483,51 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         profile = apply_model_overrides(profile, {"urb_hcon_rd" + selector: ".1,.2,NaN,.4,.5"})
         cases["profile_" + ("common" if not selector else "cell")] = (profile, forcing, error)
 
+    # All accepted spellings below must reproduce the same physical inputs.
+    equivalent_literals = []
+    for index, (yes, no) in enumerate(((".True.", ".FALSE."), (".t.", ".F."),
+                                        ("TRUE", "FaLsE"), ("T", "f"))):
+        values = {"teb_lbem_ac": yes, "teb_lgarden": no, "teb_lwrite_output": yes,
+                  "nvec": "+001", "dt": ".3D+3", "teb_utc_hour": "+03", "teb_road_dir": "0e-100",
+                  "teb_ctype_z0_town": "0.1H", "teb_ctype_zd_town": "'h/ 3D0'",
+                  "teb_ctype_z0_o_z0h_rd": "2.E+2", "teb_ctype_z0_o_z0h_rf": "' 2d2 '",
+                  "teb_fai": ".5 5e-1, +.5 .5, ! continued\n .5 .5 .5 .5"}
+        spelling = ("(1)", "(:)", "(1:1)", "(1:1:1)")[index]
+        native = upstream.remove_namelist_items(forcing, "tebforcing", ["hlev_teb"])
+        native = apply_namelist_overrides(native, "tebforcing", {
+            "hlev_teb" + spelling: "1*2.8D+1", "teb_min": "1*+00", "forc_step": "1*1800."})
+        name = f"valid_literals_{index}"
+        cases[name] = (apply_model_overrides(params, values), native, None)
+        equivalent_literals.append(name)
+
+    for key, tokens, message in (
+        ("teb_snow_check", ("typo", "FalseValue", ".TRUE", "F.", "0", "1", "'T'", "yes", "OFF"), "logical value"),
+        ("teb_lwrite_output", ("true1",), "logical value"),
+        ("nvec", ("1.", "1E0", "1_8", "'1'", "+"), "expected an integer"),
+        ("teb_utc_hour", ("-", "3D0", "3.0", "3;"), "expected an integer"),
+        ("teb_utc_hour", ("2147483648",), "integer overflow"),
+        ("dt", ("3+2", "3q2", "'300'"), "expected a real number"),
+        ("teb_road_dir", ("+", ".", "+.", "1e", "1d-", "1.2.3", "2-3", "2_8", "2;3", "'2'"), "expected a real number"),
+        ("teb_road_dir", ("1/2",), "arithmetic expressions"),
+        ("teb_road_dir", ("1e9999",), "overflow"),
+        ("teb_road_dir", ("1e-9999",), "underflows to zero"),
+        ("teb_fai", (".1,.2,3-1,.4,.5,.6,.7,.8",), "direction=3"),
+        ("urb_d_rd", (".01 .02 3+1 .04 .05",), "layer=3"),
+        ("teb_ctype_z0_o_z0h_rd", ("2+3", "'2+3'", "'2q2'"), "finite ratio"),
+        ("teb_ctype_z0_town", ("'2-1H'", "'0.1.2H'"), "expected a length"),
+        ("teb_ctype_zd_town", ("'H/1+1'", "'1e-9999'"), "expected a length"),
+    ):
+        for index, token in enumerate(tokens):
+            name = f"invalid_literal_{key}_{message.split()[0]}_{index}"
+            cases[name] = (apply_model_overrides(params, {key: token}), forcing, (key + ":", message))
+    for key, tokens in (("hlev_teb", ("+", "2.8+1", "2.8Q1", "1*", "2*28.", "28.,", "28., 30.")),
+                        ("teb_min", ("1*", "+", "0e0", "1*1.0")),
+                        ("lon_teb", ("", "1*", "-", "1e-9999")),
+                        ("forc_step", ("", "1*", "1.8+3", "1*1.8+3"))):
+        for index, token in enumerate(tokens):
+            invalid = apply_namelist_overrides(forcing, "tebforcing", {key: token})
+            cases[f"invalid_forcing_{key}_{index}"] = (params, invalid, f"&tebforcing {key}:")
+
     results = {}
     for name, (parameter_text, forcing_text, error) in cases.items():
         results[name] = {}
@@ -510,6 +555,10 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     for label in binaries:
         filename = "TEB_output_b1_c1.csv" if label == "dev_bugs" else "TEB_output.csv"
         inputs = out / "runs" / "namelist_inputs"
+        reference = (inputs / "leap_day_without_final_newline" / label / filename).read_bytes()
+        for name in equivalent_literals:
+            if (inputs / name / label / filename).read_bytes() != reference:
+                raise RuntimeError(f"Equivalent literals changed the output for {name} in {label}")
         equivalent = [("scalar", "repeated")]
         if label == "dev_bugs":
             equivalent.append(("cell_list", "repeated"))

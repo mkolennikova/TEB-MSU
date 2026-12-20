@@ -276,13 +276,36 @@ the uppercase names shown in the tables. The town length expressions and the
 Both offline drivers validate selectors before starting the calculation and
 report invalid input with a nonzero exit status.
 
-All supplied real numbers must be finite, including inputs to disabled
-schemes and numeric parts of character selectors. A bracket includes a
-range endpoint and a parenthesis excludes it. The drivers check each
-original input cell after expanding scalar values. Error messages identify
-the file, assignment line, group and key. For range errors they include
-the value and, where applicable, the cell, layer or direction. Line 0
-denotes an input without an explicit assignment, such as a derived default.
+**Literal syntax.** Both trees apply these rules to `&tebopts`,
+`&tebparams` and `&tebforcing`. The type column in the tables above
+determines the expected spelling. Omit an optional key to use its default.
+An explicit assignment must provide a value.
+
+| Type | Accepted spellings | Examples of rejected input |
+| --- | --- | --- |
+| Logical | `.TRUE.`, `.FALSE.`, `.T.`, `.F.`, `TRUE`, `FALSE`, `T`, `F` in any letter case | `.TRUE`, `F.`, `typo`, `FalseValue`, `1`, `0`, `YES`, `'T'` |
+| Integer | Optional sign and one or more decimal digits, e.g. `3`, `+003`, `-1` | `+`, `3.`, `3e0`, `3_8`, `'3'` |
+| Real | Signed or unsigned decimal number with optional exponent, e.g. `200`, `200.`, `-.5`, `.25`, `2.E+2`, `1d-3` | `.`, `2+3`, `2-3`, `1Q3`, `1e+`, `1_8`, `'0.5'`, `NaN`, `Inf` |
+
+A real mantissa needs at least one digit. An exponent starts with `E`, `e`,
+`D` or `d`, followed by an optional sign and digits. Use `2e-3` for
+0.002. Spaces inside a number and arithmetic expressions are invalid.
+Write ordinary numeric and logical values without quotes. The
+[roughness and displacement selectors](#23-urban-aerodynamics) also accept
+quoted numbers and apply the same real syntax to their numeric parts.
+
+Integers must fit the model integer type. All supplied real values must be
+finite, including inputs to disabled schemes and values later replaced by
+cell overrides. Overflow and rounding a nonzero literal to zero are errors.
+Explicit zeros (including `-0.` and `0e-100`) and representable subnormal
+values remain subject to the parameter's physical limits.
+
+A bracket includes a range endpoint and a parenthesis excludes it. The
+drivers check each original input cell after expanding scalar values.
+Diagnostics identify the file, line, group and key. For a malformed list
+element the line refers to the element itself. Value errors include the
+offending input and, where applicable, its cell, layer or direction.
+Line 0 denotes an input without an explicit assignment, such as a derived default.
 
 The building and garden fractions must leave room for a road in every
 cell (`urb_fr_bld + fr_garden < 1`). When disabling a surface or glazing,
@@ -311,9 +334,10 @@ contains exactly one value. `teb_utc_hour` and the two `proxy_phu_*` keys
 remain scalar. The latter are available only in `src_dev`.
 
 All supplied profile values must be finite and strictly positive, even when
-an override replaces them. Repetition syntax (`3*10.`), missing elements
-(`,,`), partial or flattened profiles, duplicate keys or groups and other
-indices are rejected. Comments, line breaks and a trailing comma are allowed.
+an override replaces them. In `&tebopts` and `&tebparams`, repetition syntax
+(`3*10.`), missing elements (`,,`), partial or flattened profiles, duplicate
+keys or groups and other indices are rejected. Separate list elements with
+commas or whitespace. Comments, line breaks and a trailing comma are allowed.
 
 **Migrating existing `&tebparams` files.** Use the intended meaning of
 each assignment to choose the new form.
@@ -351,6 +375,16 @@ The cadence, total number of model steps and duration in whole days
 (including any carry from the start time) must fit the driver's integer
 range. Each key and the forcing group may occur once. Relative forcing paths are
 resolved from the run directory.
+
+Each numeric assignment in `&tebforcing` supplies exactly one value.
+The optional Fortran repeat prefix `1*` is supported here, including
+`teb_min=1*0` and `hlev_teb(1)=1*28.`. The single-element arrays
+`lon_teb`, `lat_teb` and `hlev_teb` retain native subscripts such as
+`(1)`, `(:)`, `(1:1)` and `(1:1:1)`. Comments, line breaks and one
+trailing comma are accepted. Empty items such as `hlev_teb=,` or
+`forc_step=1*,` and extra values are errors. Omitting `forc_step` keeps
+1800 s in `src_dev`. The key is required in `src_ctrl`. Omitting `nsteps`
+keeps 17999 records in `src_ctrl`. The key is required in `src_dev`.
 
 In the diagnostic `&block_test` input, the effective model timestep and
 main CSV switch come from `dt` and `teb_lwrite_output` in `&tebopts`.
@@ -448,6 +482,12 @@ are case-insensitive and use the building height `H=urb_h_bld` of each cell.
 | Staggered-array scheme | `'MAC1998'` | Macdonald et al. roughness/displacement parameterization in `src_dev`. |
 | Square-array scheme | `'MAC1998SQ'` | Square-array coefficients of the same parameterization in `src_dev`. |
 
+Bare numbers and suffixes such as `0.5`, `0.5m` and `0.1H` are also
+accepted. Quote expressions containing `/` or spaces, e.g. `'H/ 3'` or
+`'0.1 h'`. The `H/` prefix must stay together. The numeric part uses
+the [real literal syntax](#21-input-rules), so `'2e-1H'` is valid and
+`'2-1H'` is invalid.
+
 The divisor in `H/n` must be nonzero. For every cell the resolved neutral
 values must satisfy `0 < z0 <= 0.5*H`, `0 <= zd < H` and
 `H - zd - z0 > SPACING(H)`. The last condition keeps the roof-level wind
@@ -473,10 +513,11 @@ for the formulas, numerical bounds and use in wind and exchange calculations.
 The road, roof and town selectors in `&tebopts` accept a fixed ratio
 `R=z0/z0h` or a named rule, `'KANDA07'` or `'BRUT82'`. Each applies to
 the entire block. A fixed ratio must be finite and at least 1.
-In `src_dev`, all five thermal roughness selectors accept a number
-or a quoted number. For example, `200`, `200.0`, `2.0e2` and `'200'`
-all give `z0h=z0/200`. Use one value of up to 16 characters per selector.
-Quoted numbers work in both trees for the three shared options.
+All three shared thermal roughness selectors in both trees and the two
+additional selectors in `src_dev` accept a number or a quoted number.
+For example, `200`, `200.0`, `2.0e2` and `'200'` all give `z0h=z0/200`.
+Use one value of up to 16 characters per selector. A numeric ratio must
+follow the [real literal syntax](#21-input-rules) even inside quotes.
 See [vegetation rules](#25-garden-and-greenroof-schemes) for the two
 additional `src_dev` options.
 

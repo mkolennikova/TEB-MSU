@@ -48,7 +48,7 @@ USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, a
                            line_of, supplied, fail, read_profile_values, check_values, check_integer_range, check_geometry, &
                            check_roughness, check_timestep, fail_read, &
                            check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
-                           check_town_lengths, check_cell_count, is_profile
+                           check_town_lengths, check_cell_count, check_parameter_values, is_profile
 USE MODD_CSTS, ONLY: XPI
 USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_SNOW_PAR, ONLY: XZ0SN
@@ -285,6 +285,7 @@ CALL read_vegetation_ratio(path,o,a,'grf',topts%TZ0H_GREENROOF,urb_z0_o_z0h_grf)
 DO j=1,SIZE(a)
   IF(is_profile(a(j)%name)) CYCLE
   CALL check_cell_count(a(j),path,nvec)
+  CALL check_parameter_values(a(j),path)
   body=assignment_text('tebparams',a(j))
   READ(body,NML=tebparams,IOSTAT=rc,IOMSG=message)
   IF(rc/=0) CALL fail_read(path,a(j),message)

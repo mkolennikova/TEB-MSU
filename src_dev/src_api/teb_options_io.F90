@@ -6,10 +6,11 @@
 !!        Read and resolve shared TEB and BEM options in the library.
 !!        Decode scalar assignments directly into the initialized options.
 !!        Resolve neutral lengths and heat roughness before the first step.
+!!        Use shared literal readers for physics and offline scalars.
 !-------------------------------------------------------------------------------
 MODULE TEB_OPTIONS_IO
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, &
-                           check_string_length, check_enum, fail, fail_read, check_values
+                           check_string_length, check_enum, fail, fail_read, check_values, read_scalar
 USE MODD_TEB_OPTION_n, ONLY: TEB_OPTIONS_t, TEB_OPTIONS_INIT, TEB_Z0H_RULE_t, TEB_PARSE_Z0H, &
                              TEB_TOWN_LENGTH_RULE_t, TEB_PARSE_TOWN_LENGTH, TEB_PARSE_TOWN_DYNCORR, &
                              CTEB_Z0_TOWN_DEFAULT, CTEB_ZD_TOWN_DEFAULT, CTEB_Z0H_DEFAULT, CTEB_Z0H_VEG_DEFAULT
@@ -71,36 +72,30 @@ SUBROUTINE get_integer(o,path,key,value)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
 CHARACTER(LEN=*), INTENT(IN) :: path,key
 INTEGER, INTENT(INOUT) :: value
-INTEGER :: j,rc
+INTEGER :: j
 
 j=option_index(o,key)
-IF (j==0) RETURN
-READ(o(j)%value,*,IOSTAT=rc) value
-IF (rc/=0) CALL fail_read(path,o(j),'expected an integer')
+IF (j>0) CALL read_scalar(o(j),path,value)
 END SUBROUTINE get_integer
 
 SUBROUTINE get_real(o,path,key,value)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
 CHARACTER(LEN=*), INTENT(IN) :: path,key
 REAL, INTENT(INOUT) :: value
-INTEGER :: j,rc
+INTEGER :: j
 
 j=option_index(o,key)
-IF (j==0) RETURN
-READ(o(j)%value,*,IOSTAT=rc) value
-IF (rc/=0) CALL fail_read(path,o(j),'expected a real number')
+IF (j>0) CALL read_scalar(o(j),path,value)
 END SUBROUTINE get_real
 
 SUBROUTINE get_logical(o,path,key,value)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
 CHARACTER(LEN=*), INTENT(IN) :: path,key
 LOGICAL, INTENT(INOUT) :: value
-INTEGER :: j,rc
+INTEGER :: j
 
 j=option_index(o,key)
-IF (j==0) RETURN
-READ(o(j)%value,*,IOSTAT=rc) value
-IF (rc/=0) CALL fail_read(path,o(j),'expected a logical value')
+IF (j>0) CALL read_scalar(o(j),path,value)
 END SUBROUTINE get_logical
 
 SUBROUTINE get_character(o,path,key,value,line)
@@ -113,7 +108,7 @@ INTEGER :: j,rc
 IF (PRESENT(line)) line=0
 j=option_index(o,key)
 IF (j==0) RETURN
-IF (PRESENT(line)) line=o(j)%line
+IF (PRESENT(line)) line=o(j)%value_line
 CALL check_string_length(o(j),path,LEN(value))
 ASSOCIATE (token=>o(j)%value)
   IF (token(1:1)=="'" .OR. token(1:1)=='"') THEN
