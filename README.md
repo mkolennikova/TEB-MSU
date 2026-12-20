@@ -160,8 +160,11 @@ Both entry points accept the same command, run from an external case directory:
 W:/Work_TEB/TEB-Ru/my-build/bin/TEB_offline_dev.exe -param_nml parameters.nml -forcing_nml forcing.nml -output .
 ```
 
-The parameter file contains `&tebopts` (runtime `nvec`, timestep `dt`, common scheme settings
-and output switches) and `&tebparams` (physical parameters and initial values).
+The parameter file contains `&tebparams` (physical parameters and initial values)
+and an optional `&tebopts` group for `nvec`, timestep `dt`, shared scheme settings
+and output switches. Both trees use the same
+[scalar input rules](docs/TEB_MSU_variables_description.md#21-input-rules)
+for `&tebopts`. Quote scheme names and give each option a single value.
 In `src_dev`, the CBS switch, H/W threshold and transition width belong in `&tebopts`.
 In `&tebparams`, an unindexed scalar applies to the entire block. Both
 trees accept full profiles without indices for `teb_fai` (eight directions)

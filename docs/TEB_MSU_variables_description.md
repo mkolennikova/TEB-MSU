@@ -55,10 +55,12 @@ See the [input and migration rules](#21-input-rules).
 
 ### 1.1 tebopts
 
-Every `&tebopts` key takes one scalar shared by the block. The order of
-assignments is arbitrary. In `src_dev`, the library initializes the physics
-options once at startup. The offline driver reads and validates the timestep,
-dimensions and output switches before allocating the column arrays.
+Each `&tebopts` key accepts one unindexed scalar shared by the whole block.
+Keys can appear in any order. Both drivers use the same scalar reader.
+An omitted or empty group leaves all options at their defaults.
+In `src_dev`, the library initializes the physics options once at startup.
+The offline driver reads and validates the timestep, dimensions and output
+switches before allocating the column arrays.
 See the [public API](TEB_MSU_containers.md#3-container-layer-teb_host-module)
 for reading `&tebopts` in a coupled host.
 
@@ -86,8 +88,8 @@ for reading `&tebopts` in a coupled host.
 | `teb_ctype_exch_rd` | Character | `'MASC95'` / `'DELAGE'` | `'MASC95'` | — | Road/canyon and, in `src_dev`, direct road/atmosphere exchange. |
 | `teb_ctype_exch_rf` | Character | `'MASC95'` / `'DELAGE'` | `'MASC95'` | — | Conventional roof/atmosphere exchange through `URBAN_EXCH_COEF`. |
 | `teb_ctype_exch_canyon` | Character | `'MASC95'` / `'DELAGE'` | `'MASC95'` | — | Canyon/atmosphere exchange (`PAC_TOP`, `PCH_TOP`). |
-| `teb_ctype_z0_town` | Character | Metres, height expression or scheme name | `'0.1H'` | — | Neutral town momentum roughness rule for the block in both trees. See [accepted forms](#23-urban-aerodynamics). |
-| `teb_ctype_zd_town` | Character | Metres, height expression or scheme name | `'H/3'` | — | Neutral town displacement height rule for the block in both trees. See [accepted forms](#23-urban-aerodynamics). |
+| `teb_ctype_z0_town` | Number or string | Metres, height expression or scheme name | `'0.1H'` | — | Neutral town momentum roughness rule for the block in both trees. See [accepted forms](#23-urban-aerodynamics). |
+| `teb_ctype_zd_town` | Number or string | Metres, height expression or scheme name | `'H/3'` | — | Neutral town displacement height rule for the block in both trees. See [accepted forms](#23-urban-aerodynamics). |
 | `teb_ctype_z0_town_dyncorr` | Character | `'OFF'` / `'ZIL2008'` | `'OFF'` | — | Dynamic correction to town momentum roughness in `src_dev`. See [urban aerodynamics](#23-urban-aerodynamics). |
 | `teb_ctype_zd_town_dyncorr` | Character | `'OFF'` / `'ZIL2008'` | `'OFF'` | — | Dynamic correction to town displacement height in `src_dev`. See [urban aerodynamics](#23-urban-aerodynamics). |
 | `teb_ctype_z0_o_z0h_rd` | Number or string | Ratio >= 1 or `'KANDA07'` / `'BRUT82'` | `'200'` | — | Road thermal roughness for canyon exchange and direct atmosphere exchange in `src_dev`. |
@@ -104,6 +106,14 @@ for reading `&tebopts` in a coupled host.
 | `teb_lwrite_emu` | Logical | True / False | `.TRUE.` | — | Write external-surface emulator CSV. |
 | `teb_lwrite_runoff` | Logical | True / False | `.TRUE.` | — | Write interval-mean road and roof runoff. |
 | `teb_lwrite_test_dump` | Logical | True / False | `.FALSE.` | — | Write full API input/output dumps and their schema. |
+
+The 31 options shared with `src_ctrl` include switches whose only supported
+value in that tree is the default. Keep `nvec=1`, `teb_lcbs_scheme=.FALSE.`
+and `teb_lwrite_test_dump=.FALSE.`. The control driver writes one merged CSV
+for the model, external surfaces and runoff, so `teb_lwrite_output`,
+`teb_lwrite_emu` and `teb_lwrite_runoff` must all stay `.TRUE.`.
+Only `src_dev` accepts the three layer counts, the two CBS H/W parameters,
+the two dynamic corrections and the two vegetation roughness ratio selectors.
 
 In both trees, each `teb_ctype_exch_*` key selects the `SURFACE_*` routines
 (`'MASC95'`) or `FLXSURF3BX` (`'DELAGE'`) for its exchange path. See
@@ -270,8 +280,9 @@ interpolated components.
 ### 2.1 Input rules
 
 A model namelist requires `&tebparams`. Omit `&tebopts` or individual options to
-use their documented defaults. Scheme selectors are common to the block and use
-the uppercase names shown in the tables. The town length expressions and the
+use their documented defaults. Enclose scheme names in single or double
+quotes, e.g. `teb_ctype_bem='BEM'` or `teb_ctype_bem="BEM"`. Use the
+uppercase names shown in the tables. Town length expressions and the
 `OFF` / `ZIL2008` selectors retain their case-insensitive spelling rules.
 Both offline drivers validate selectors before starting the calculation and
 report invalid input with a nonzero exit status.
@@ -302,9 +313,11 @@ values remain subject to the parameter's physical limits.
 
 A bracket includes a range endpoint and a parenthesis excludes it. The
 drivers check each original input cell after expanding scalar values.
-Diagnostics identify the file, line, group and key. For a malformed list
-element the line refers to the element itself. Value errors include the
-offending input and, where applicable, its cell, layer or direction.
+Diagnostics identify the file, line, group and key. In `&tebopts`, an
+unknown key or an invalid value count points to the assignment. A value
+error points to the value itself, even when it starts on a later line.
+A malformed list element is reported on its own line with its cell, layer
+or direction where applicable.
 Line 0 denotes an input without an explicit assignment, such as a derived default.
 
 The building and garden fractions must leave room for a road in every
@@ -494,8 +507,8 @@ those runs, omit `teb_m_sys_rat` or set it to `0.0067`.
 ### 2.3 Urban Aerodynamics
 
 `teb_ctype_z0_town` and `teb_ctype_zd_town` in `&tebopts` set the neutral
-town momentum roughness and displacement height rules. Each takes one
-character value for the whole block. The defaults in both trees are
+town momentum roughness and displacement height rules. Each accepts one
+value of up to 16 characters for the block. The defaults in both trees are
 `'0.1H'` for roughness and `'H/3'` for displacement height. The forms below
 are case-insensitive and use the building height `H=urb_h_bld` of each cell.
 
@@ -507,8 +520,10 @@ are case-insensitive and use the building height `H=urb_h_bld` of each cell.
 | Staggered-array scheme | `'MAC1998'` | Macdonald et al. roughness/displacement parameterization in `src_dev`. |
 | Square-array scheme | `'MAC1998SQ'` | Square-array coefficients of the same parameterization in `src_dev`. |
 
-Bare numbers and suffixes such as `0.5`, `0.5m` and `0.1H` are also
-accepted. Quote expressions containing `/` or spaces, e.g. `'H/ 3'` or
+Both trees accept bare numbers with optional suffixes, including `0.5`,
+`+0.5m`, `+0.1H` and `.5H`. For example, `teb_ctype_zd_town=.5H` and
+`teb_ctype_zd_town='0.5H'` both select half the building height.
+Quote expressions containing `/` or spaces, e.g. `'H/ 3'` or
 `'0.1 h'`. The `H/` prefix must stay together. The numeric part uses
 the [real literal syntax](#21-input-rules), so `'2e-1H'` is valid and
 `'2-1H'` is invalid.
@@ -540,7 +555,7 @@ The road, roof and town selectors in `&tebopts` accept a fixed ratio
 the entire block. A fixed ratio must be finite and at least 1.
 All three shared thermal roughness selectors in both trees and the two
 additional selectors in `src_dev` accept a number or a quoted number.
-For example, `200`, `200.0`, `2.0e2` and `'200'` all give `z0h=z0/200`.
+For example, `200`, `200.0`, `+2D+2`, `.2e3` and `'200'` all give `z0h=z0/200`.
 Use one value of up to 16 characters per selector. A numeric ratio must
 follow the [real literal syntax](#21-input-rules) even inside quotes.
 See [vegetation rules](#25-garden-and-greenroof-schemes) for the two

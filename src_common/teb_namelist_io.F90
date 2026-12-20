@@ -8,7 +8,8 @@
 !!        expansion with the same bounds and diagnostics in both drivers.
 !!        Parse scalar and common profiles, cell lists and (i,:) overrides.
 !!        Validate scalar and per-cell momentum roughness with one rule.
-!!        Share selector checks with the direct scalar reader in src_dev.
+!!        Decode scalar options directly for both trees, preserving the
+!!        input spelling of roughness rules and the source line of values.
 !!        Validate individual literals and report their source positions.
 !!        Require explicit forcing record counts and intervals in both trees.
 !-------------------------------------------------------------------------------
@@ -20,7 +21,7 @@ USE TEB_NAMELIST_LITERALS, ONLY: lower, parse_integer_literal, parse_real_litera
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: NML_ASSIGNMENT, read_text, scan_group, assignment_text, require_count, supplied, line_of, fail
-PUBLIC :: check_items, is_profile, read_profile_values, check_cell_count
+PUBLIC :: check_items, get_option, is_profile, read_profile_values, check_cell_count
 PUBLIC :: check_string_length, check_enum, read_scalar, check_parameter_values
 PUBLIC :: check_values, check_integer_range, check_geometry, check_town_lengths, check_surface
 PUBLIC :: check_roughness, check_timestep, fail_read
@@ -30,6 +31,10 @@ PUBLIC :: FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, days_in_mont
 INTERFACE check_roughness
   MODULE PROCEDURE check_roughness_scalar, check_roughness_cells
 END INTERFACE check_roughness
+
+INTERFACE get_option
+  MODULE PROCEDURE get_integer, get_real, get_logical, get_character
+END INTERFACE get_option
 
 INTERFACE read_scalar
   MODULE PROCEDURE read_integer, read_real, read_logical
@@ -478,6 +483,11 @@ INTEGER::j
 line=0
 DO j=1,SIZE(a)
   IF(a(j)%name/=name) CYCLE
+  ! Structural errors refer to the key. Option checks refer to its value.
+  IF (ANY(name==options)) THEN
+    line=a(j)%value_line
+    RETURN
+  END IF
   ! The base assignment may follow a cell-specific override.
   line=a(j)%line
   IF(PRESENT(element) .AND. ALLOCATED(a(j)%tokens)) THEN
@@ -577,8 +587,6 @@ CHARACTER(LEN=*),INTENT(IN)::path,group
 LOGICAL,INTENT(IN)::reference
 CHARACTER(LEN=:),ALLOCATABLE::expected
 INTEGER::j
-LOGICAL::flag
-REAL::x
 DO j=1,SIZE(a)
   expected=''
   IF(ANY(a(j)%name==options)) expected='tebopts'
@@ -588,56 +596,81 @@ DO j=1,SIZE(a)
   IF(expected/=group) CALL fail(path,a(j)%name,a(j)%line,'belongs in &'//expected//'.')
   IF(reference .AND. ANY(a(j)%name==dev_only)) &
     CALL fail(path,a(j)%name,a(j)%line,'supported only in src_dev')
-  IF(group=='tebopts') THEN
-    ! The control driver uses native NAMELIST input after these checks.
-    ! The development reader checks each string as it decodes its value.
-    IF (reference) THEN
-      CALL require_count(a(j),1,1,path)
-      IF (ANY(a(j)%name==logical_options)) THEN
-        CALL read_scalar(a(j),path,flag)
-      ELSE IF (ANY(a(j)%name==real_options)) THEN
-        CALL read_scalar(a(j),path,x)
-      ELSE IF (.NOT.ANY(a(j)%name==integer_options)) THEN
-        CALL check_reference_string(a(j),path)
-      END IF
-      ! The control driver reads its only integer option (nvec) separately.
-    ELSE IF (a(j)%count/=1) THEN
-      CALL fail(path,a(j)%name,a(j)%line,'received '//int_text(a(j)%count)//' values, expected exactly 1')
-    END IF
-  END IF
+  IF(group=='tebopts' .AND. a(j)%count/=1) &
+    CALL fail(path,a(j)%name,a(j)%line,'received '//int_text(a(j)%count)//' values, expected exactly 1')
 END DO
 END SUBROUTINE check_items
 
-SUBROUTINE check_reference_string(a,path)
-TYPE(NML_ASSIGNMENT),INTENT(IN)::a
-CHARACTER(LEN=*),INTENT(IN)::path
-INTEGER::limit,rc
-CHARACTER(LEN=16)::value
-SELECT CASE(a%name)
-CASE('teb_ctype_bem')
-  limit=3
-CASE('teb_ctype_natvent','teb_ctype_wind','teb_hroad_dir','teb_wall_opt')
-  limit=4
-CASE('teb_ctype_bem_cool','teb_ctype_bem_heat')
-  limit=6
-CASE('teb_ctype_exch_rd','teb_ctype_exch_rf','teb_ctype_exch_canyon')
-  limit=6
-CASE('teb_ctype_garden','teb_ctype_greenroof')
-  limit=9
-CASE('teb_ctype_z0_town','teb_ctype_zd_town', &
-     'teb_ctype_z0_o_z0h_rd','teb_ctype_z0_o_z0h_rf','teb_ctype_z0_o_z0h_town')
-  ! The control driver has dedicated decoders for these rules.
-  CALL check_string_length(a,path,16)
-  RETURN
-CASE DEFAULT
-  RETURN
-END SELECT
-CALL check_string_length(a,path,limit)
-value=''
-READ(a%value,*,IOSTAT=rc) value
-IF (rc/=0) value=''
-CALL check_enum(a,path,value)
-END SUBROUTINE check_reference_string
+!> A missing scalar leaves the initialized destination unchanged.
+INTEGER FUNCTION option_index(o,key) RESULT(idx)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
+CHARACTER(LEN=*), INTENT(IN) :: key
+INTEGER :: j
+
+idx=0
+DO j=1,SIZE(o)
+  IF (o(j)%name==key) THEN
+    idx=j
+    RETURN
+  END IF
+END DO
+END FUNCTION option_index
+
+SUBROUTINE get_integer(o,path,key,value)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
+CHARACTER(LEN=*), INTENT(IN) :: path,key
+INTEGER, INTENT(INOUT) :: value
+INTEGER :: j
+
+j=option_index(o,key)
+IF (j>0) CALL read_scalar(o(j),path,value)
+END SUBROUTINE get_integer
+
+SUBROUTINE get_real(o,path,key,value)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
+CHARACTER(LEN=*), INTENT(IN) :: path,key
+REAL, INTENT(INOUT) :: value
+INTEGER :: j
+
+j=option_index(o,key)
+IF (j>0) CALL read_scalar(o(j),path,value)
+END SUBROUTINE get_real
+
+SUBROUTINE get_logical(o,path,key,value)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
+CHARACTER(LEN=*), INTENT(IN) :: path,key
+LOGICAL, INTENT(INOUT) :: value
+INTEGER :: j
+
+j=option_index(o,key)
+IF (j>0) CALL read_scalar(o(j),path,value)
+END SUBROUTINE get_logical
+
+SUBROUTINE get_character(o,path,key,value,line)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
+CHARACTER(LEN=*), INTENT(IN) :: path,key
+CHARACTER(LEN=*), INTENT(INOUT) :: value
+INTEGER, OPTIONAL, INTENT(OUT) :: line
+INTEGER :: j,rc
+
+IF (PRESENT(line)) line=0
+j=option_index(o,key)
+IF (j==0) RETURN
+IF (PRESENT(line)) line=o(j)%value_line
+CALL check_string_length(o(j),path,LEN(value))
+ASSOCIATE (token=>o(j)%value)
+  IF (token(1:1)=="'" .OR. token(1:1)=='"') THEN
+    READ(token,*,IOSTAT=rc) value
+    IF (rc/=0) CALL fail_read(path,o(j),'invalid quoted value')
+  ELSE
+    ! Preserve the spelling of bare numbers, including an exponent or
+    ! a height suffix. Named schemes require quotes as in NAMELIST input.
+    IF (INDEX('0123456789+-.',token(1:1))==0) CALL fail_read(path,o(j),'expected a quoted string')
+    value=token
+  END IF
+END ASSOCIATE
+CALL check_enum(o(j),path,value)
+END SUBROUTINE get_character
 
 SUBROUTINE check_string_length(a,path,limit)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: a
@@ -658,7 +691,7 @@ IF(quote=="'" .OR. quote=='"') THEN
     p=p+1
   END DO
 END IF
-IF(n>limit) CALL fail(path,a%name,a%line,'character value exceeds supported length')
+IF(n>limit) CALL fail(path,a%name,a%value_line,'character value exceeds supported length')
 END SUBROUTINE check_string_length
 
 SUBROUTINE check_enum(a,path,value)
@@ -688,7 +721,7 @@ END SELECT
 CONTAINS
   SUBROUTINE require_enum(description,choices)
   CHARACTER(LEN=*), INTENT(IN) :: description,choices(:)
-  IF (.NOT. ANY(value==choices)) CALL fail(path,a%name,a%line,'expected '//description)
+  IF (.NOT. ANY(value==choices)) CALL fail(path,a%name,a%value_line,'expected '//description)
   END SUBROUTINE require_enum
 END SUBROUTINE check_enum
 
@@ -719,7 +752,7 @@ IF(PRESENT(hi)) invalid=invalid .OR. value>hi
 IF(invalid) CALL fail(path,key,line_of(a,key),rule//' (value='//int_text(value)//')')
 END SUBROUTINE check_integer_range
 
-! Values are the results of the native typed read, in original input order.
+! Check decoded values in original input order.
 ! Always test finiteness before comparisons, including in inactive schemes.
 SUBROUTINE check_values(path,a,key,values,rule,lo,hi,open_lo,open_hi,axis,enabled,missing)
 CHARACTER(LEN=*),INTENT(IN)::path,key
@@ -1199,7 +1232,10 @@ END FUNCTION days_in_month
 SUBROUTINE fail_read(path,a,message)
 CHARACTER(LEN=*),INTENT(IN)::path,message
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a
-CALL fail(path,a%name,a%line,TRIM(message)//' (input='//TRIM(a%value)//')')
+INTEGER :: line
+line=a%line
+IF (ANY(a%name==options)) line=a%value_line
+CALL fail(path,a%name,line,TRIM(message)//' (input='//TRIM(a%value)//')')
 END SUBROUTINE fail_read
 
 SUBROUTINE fail(path,item,line,message)

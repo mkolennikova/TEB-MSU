@@ -30,7 +30,8 @@
 !!        Read numeric or named heat roughness and external ratio data.
 !!        Use the library's shared TEB/BEM options and bind external ratios
 !!        from the original offline input grid.
-!!        Read all driver options once before allocating column arrays.
+!!        Read driver options through the shared scalar reader before
+!!        allocating column arrays.
 !!        Check geometry using the resolved neutral town length rules.
 !!        Share the geometric FAI default with the control driver.
 !-------------------------------------------------------------------------------
@@ -39,7 +40,7 @@ USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
 USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, assignment_text, &
                            line_of, supplied, fail, read_profile_values, check_values, check_integer_range, check_geometry, &
-                           check_roughness, check_timestep, fail_read, &
+                           check_roughness, check_timestep, fail_read, get_option, &
                            check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
                            check_town_lengths, check_cell_count, check_parameter_values, is_profile
 USE MODD_CSTS, ONLY: XPI
@@ -47,7 +48,7 @@ USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_SNOW_PAR, ONLY: XZ0SN
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
 USE MODD_TEB_OPTION_n, ONLY: TEB_Z0H_RULE_t
-USE TEB_OPTIONS_IO, ONLY: TEB_OPTIONS_FROM_ITEMS, get_option
+USE TEB_OPTIONS_IO, ONLY: TEB_OPTIONS_FROM_ITEMS
 USE MODD_PROXI_SVAT_PAR, ONLY: XZ0_GD, XZ0_GR, proxy_phu_gdn, proxy_phu_grf
 USE MODE_THERMOS, ONLY: QSAT
 USE MODI_URB_AERO_PARAMS, ONLY: URB_AERO_PARAMS

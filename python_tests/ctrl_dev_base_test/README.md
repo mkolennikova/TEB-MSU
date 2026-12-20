@@ -41,10 +41,14 @@ both drivers. These cover the five mandatory UTC start fields, required
 `nsteps` and `forc_step`, duplicate assignments, dates, timestep compatibility
 and invalid scheme names. The [literal checks](../../docs/TEB_MSU_variables_description.md#21-input-rules)
 compare equivalent spellings with the baseline output in each tree. They
-cover the eight logical forms, decimal exponents, quoted roughness ratios,
-forcing subscripts and the single repeat prefix. Rejection cases include
-malformed signs and exponents, truncated logical words, empty forcing values,
-overflow and underflow to zero.
+cover the eight logical forms, decimal exponents, forcing subscripts and
+the single repeat prefix. Each driver must produce identical output
+for an omitted and an empty `&tebopts` group. The five shared
+roughness and displacement selectors are tested with bare, single-quoted
+and double-quoted values beginning with `+` or `.`. Rejection cases include
+unquoted scheme names, option lists, malformed signs and exponents,
+truncated logical words, empty forcing values, overflow and underflow to
+zero. Multiline option tests check the source line of the invalid value.
 
 The tests also cover numeric bounds, non-finite values, derived town
 lengths, fractions with their activation switches, material profiles,

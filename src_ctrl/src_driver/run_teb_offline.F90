@@ -25,6 +25,8 @@
 !!        Supply the rated HVAC capacity and air flow before namelist input.
 !!        Route FAI and material inputs through the common profile reader.
 !!        Derive omitted FAI from the validated canyon geometry.
+!!        Read scalar options directly into the control driver through
+!!        the shared option reader.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
@@ -34,7 +36,7 @@ USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, &
                           days_in_month, is_profile, assignment_text, line_of, supplied, fail, check_values, check_geometry, &
-                          check_roughness, check_timestep, fail_read, &
+                          check_roughness, check_timestep, fail_read, get_option, &
                           check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
                           check_town_lengths, check_humidity
 USE MODI_OL_READ_ATM
@@ -45,9 +47,8 @@ USE MODD_TEB_OPTION_n, ONLY: CTEB_EXCH_DEFAULT, TEB_RESOLVE_TOWN_LENGTH, TEB_Z0H
 USE MODD_CSTS,     ONLY : XCPD, XSTEFAN, XPI, XDAY, XKARMAN,   &
                           XLVTT, XLSTT, XLMTT, XRV, XRD, XG, XP00
 USE MODE_THERMOS,  ONLY : QSAT
-!* aerodynamics of the control tree are carried by MODD_PROXI_SVAT_PAR (a
-!* NAMELIST group can reference use-associated variables); the module also
-!* holds the resolved displacement height XZD_TOWN used by the physics
+!* The control tree keeps surface parameters and the resolved town
+!* displacement height in MODD_PROXI_SVAT_PAR.
 USE MODD_PROXI_SVAT_PAR, ONLY : urb_z0_town, urb_zd_town,                        &
                                 urb_z0_gdn, urb_alb_gdn, urb_emis_gdn,           &
                                 urb_z0_grf, urb_alb_grf, urb_emis_grf,           &
@@ -393,7 +394,6 @@ REAL                             :: forc_dir
 CHARACTER(LEN=256)                :: namelist_path_local
 CHARACTER(LEN=256)                :: namelist_forcing_path_local
 REAL                              :: forc_step  ! IN forcing time-step (s), /tebforcing/
-! NAMELIST statements belong to the specification part of this program.
 TYPE(FORCING_NAMELIST) :: forcing_input
 TYPE(NML_ASSIGNMENT), ALLOCATABLE :: nml_options(:),nml_parameters(:)
 INTEGER :: item
@@ -405,31 +405,11 @@ REAL :: z0_input(nvec), zd_input(nvec)
 LOGICAL :: valid_length, default_ti
 INTEGER :: material_unit
 REAL :: urb_z0_snow
-CHARACTER(LEN=3) :: teb_ctype_bem
-CHARACTER(LEN=4) :: teb_ctype_natvent
-CHARACTER(LEN=6) :: teb_ctype_bem_cool
-CHARACTER(LEN=6) :: teb_ctype_bem_heat
 CHARACTER(LEN=4) :: teb_ctype_wind
 CHARACTER(LEN=6) :: teb_ctype_exch_rd, teb_ctype_exch_rf, teb_ctype_exch_canyon
-CHARACTER(LEN=9) :: teb_ctype_garden
-CHARACTER(LEN=9) :: teb_ctype_greenroof
-CHARACTER(LEN=16) :: teb_ctype_z0_town, teb_ctype_zd_town
-CHARACTER(LEN=16) :: teb_ctype_z0_o_z0h_rd, teb_ctype_z0_o_z0h_rf, teb_ctype_z0_o_z0h_town
 LOGICAL :: teb_lcbs_scheme=.FALSE.
 LOGICAL :: teb_lwrite_output=.TRUE.,teb_lwrite_emu=.TRUE.,teb_lwrite_runoff=.TRUE.
 LOGICAL :: teb_lwrite_test_dump=.FALSE.
-NAMELIST /tebopts/ &
-  dt, &
-  teb_lbem_ac, teb_lshade, teb_lgarden, &
-  teb_lgreenroof, teb_lsolar_panel, teb_lroad_irrig, &
-  teb_snow_check, teb_ctype_bem, teb_ctype_natvent, &
-  teb_ctype_bem_cool, teb_ctype_bem_heat, teb_ctype_wind, &
-  teb_ctype_garden, teb_ctype_greenroof, teb_hroad_dir, &
-  teb_ctype_exch_rd, teb_ctype_exch_rf, teb_ctype_exch_canyon, &
-  teb_ctype_z0_town, teb_ctype_zd_town, &
-  teb_ctype_z0_o_z0h_rd, teb_ctype_z0_o_z0h_rf, teb_ctype_z0_o_z0h_town, &
-  teb_wall_opt, teb_lcbs_scheme, teb_lwrite_output, &
-  teb_lwrite_emu, teb_lwrite_runoff, teb_lwrite_test_dump
 NAMELIST /tebparams/ &
   urb_h_bld, urb_fr_bld, &
   fr_garden, urb_h2w, teb_road_dir, &
@@ -722,52 +702,53 @@ WRITE(*,'(A,A)') ' TEB-MSU offline: forcing_path = ', forcing_path2
 ! READ NAMELIST PARAMETERS
 !===========================================================================
 !===========================================================================
-!* Check each user assignment before applying the configuration.
+!* Missing options keep the initialized control defaults.
 teb_ctype_exch_rd=CTEB_EXCH_DEFAULT
 teb_ctype_exch_rf=CTEB_EXCH_DEFAULT
 teb_ctype_exch_canyon=CTEB_EXCH_DEFAULT
-teb_ctype_z0_o_z0h_rd='200'
-teb_ctype_z0_o_z0h_rf='200'
-teb_ctype_z0_o_z0h_town='200'
+teb_ctype_wind='DEF'
 urb_z0_snow=XZ0SN
 CALL CTRL_PREPARE_NAMELISTS(TRIM(namelist_path_local),nml_options,nml_parameters,material_profiles,teb_fai(1,:),XUNDEF)
-teb_ctype_bem=teb_itype_bem
-teb_ctype_natvent=teb_itype_natvent
-teb_ctype_bem_cool=teb_itype_bem_cool
-teb_ctype_bem_heat=teb_itype_bem_heat
-teb_ctype_wind='DEF'
-teb_ctype_garden=teb_type_garden
-teb_ctype_greenroof=teb_type_greenroof
-teb_ctype_z0_town=urb_z0_town
-teb_ctype_zd_town=urb_zd_town
-DO item=1,SIZE(nml_options)
-  IF(nml_options(item)%name=='nvec') CYCLE
-  nml_text=assignment_text('tebopts',nml_options(item))
-  READ(nml_text,NML=tebopts,IOSTAT=rc,IOMSG=nml_message)
-  IF(rc/=0) CALL fail_read(namelist_path_local,nml_options(item),nml_message)
-END DO
-CALL check_timestep(namelist_path_local,nml_options,dt(1))
+ASSOCIATE(path=>namelist_path_local,o=>nml_options)
+  CALL get_option(o,path,'dt',                  dt(1))
+  CALL get_option(o,path,'teb_lwrite_output',   teb_lwrite_output)
+  CALL get_option(o,path,'teb_lwrite_emu',      teb_lwrite_emu)
+  CALL get_option(o,path,'teb_lwrite_runoff',   teb_lwrite_runoff)
+  CALL get_option(o,path,'teb_lwrite_test_dump',teb_lwrite_test_dump)
+
+  CALL get_option(o,path,'teb_ctype_bem',        teb_itype_bem)
+  CALL get_option(o,path,'teb_lgarden',          teb_lgarden)
+  CALL get_option(o,path,'teb_ctype_garden',     teb_type_garden)
+  CALL get_option(o,path,'teb_lgreenroof',       teb_lgreenroof)
+  CALL get_option(o,path,'teb_ctype_greenroof',  teb_type_greenroof)
+  CALL get_option(o,path,'teb_hroad_dir',        teb_hroad_dir)
+  CALL get_option(o,path,'teb_wall_opt',         teb_wall_opt)
+  CALL get_option(o,path,'teb_ctype_wind',       teb_ctype_wind)
+  CALL get_option(o,path,'teb_lsolar_panel',     teb_lsolar_panel)
+  CALL get_option(o,path,'teb_lroad_irrig',      teb_lroad_irrig)
+  CALL get_option(o,path,'teb_snow_check',       teb_snow_check)
+  CALL get_option(o,path,'teb_lcbs_scheme',      teb_lcbs_scheme)
+  CALL get_option(o,path,'teb_ctype_exch_rd',    teb_ctype_exch_rd)
+  CALL get_option(o,path,'teb_ctype_exch_rf',    teb_ctype_exch_rf)
+  CALL get_option(o,path,'teb_ctype_exch_canyon',teb_ctype_exch_canyon)
+
+  CALL get_option(o,path,'teb_ctype_bem_cool',teb_itype_bem_cool)
+  CALL get_option(o,path,'teb_ctype_bem_heat',teb_itype_bem_heat)
+  CALL get_option(o,path,'teb_lbem_ac',       teb_lbem_ac)
+  CALL get_option(o,path,'teb_ctype_natvent', teb_itype_natvent)
+  CALL get_option(o,path,'teb_lshade',        teb_lshade(1))
+
+  CALL get_option(o,path,'teb_ctype_z0_town',urb_z0_town)
+  CALL get_option(o,path,'teb_ctype_zd_town',urb_zd_town)
+  CALL check_timestep(path,o,dt(1))
+END ASSOCIATE
 INB_ATM=forcing_cadence(TRIM(namelist_forcing_path_local),forcing_input,dt(1))
 CALL NML_PRINT_END_DATE()
-CALL READ_Z0H_RULE('teb_ctype_z0_o_z0h_rd',teb_ctype_z0_o_z0h_rd,TZ0H_OFFLINE%RD)
-CALL READ_Z0H_RULE('teb_ctype_z0_o_z0h_rf',teb_ctype_z0_o_z0h_rf,TZ0H_OFFLINE%RF)
-CALL READ_Z0H_RULE('teb_ctype_z0_o_z0h_town',teb_ctype_z0_o_z0h_town,TZ0H_OFFLINE%TOWN)
-teb_itype_bem=teb_ctype_bem
-teb_itype_natvent=teb_ctype_natvent
-teb_itype_bem_cool=teb_ctype_bem_cool
-teb_itype_bem_heat=teb_ctype_bem_heat
-teb_type_garden=teb_ctype_garden
-teb_type_greenroof=teb_ctype_greenroof
-urb_z0_town=teb_ctype_z0_town
-urb_zd_town=teb_ctype_zd_town
-SELECT CASE(TRIM(teb_ctype_wind))
-CASE('DEF')
-  teb_itype_wind=0
-CASE('WANG')
-  teb_itype_wind=1
-CASE DEFAULT
-  ERROR STOP 'Invalid teb_ctype_wind: expected DEF or WANG'
-END SELECT
+CALL READ_Z0H_RULE('teb_ctype_z0_o_z0h_rd',TZ0H_OFFLINE%RD)
+CALL READ_Z0H_RULE('teb_ctype_z0_o_z0h_rf',TZ0H_OFFLINE%RF)
+CALL READ_Z0H_RULE('teb_ctype_z0_o_z0h_town',TZ0H_OFFLINE%TOWN)
+! The common reader accepts only DEF and WANG.
+teb_itype_wind=MERGE(1,0,teb_ctype_wind=='WANG')
 IF(teb_lcbs_scheme) CALL fail(namelist_path_local,'teb_lcbs_scheme',line_of(nml_options,'teb_lcbs_scheme'), &
   'src_ctrl does not implement CBS; set teb_lcbs_scheme=.FALSE.')
 IF(.NOT.teb_lwrite_output) CALL fail(namelist_path_local,'teb_lwrite_output',line_of(nml_options,'teb_lwrite_output'), &
@@ -786,7 +767,7 @@ DO item=1,SIZE(nml_parameters)
 END DO
 ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
   CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr,teb_fr_panel,teb_frac_gz, &
-    teb_lgarden,teb_lgreenroof,teb_lsolar_panel,teb_ctype_bem)
+    teb_lgarden,teb_lgreenroof,teb_lsolar_panel,teb_itype_bem)
   CALL check_values(path,a,'teb_road_dir',teb_road_dir)
   CALL check_roughness(path,a,urb_z0_rd,urb_z0_rf,urb_z0_snow)
   CALL check_values(path,a,'ahf_traffic',ahf_traffic)
@@ -794,7 +775,7 @@ ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
   CALL check_values(path,a,'teb_theat_target',teb_theat_target)
   CALL check_values(path,a,'teb_dt_res',teb_dt_res)
   CALL check_values(path,a,'teb_dt_off',teb_dt_off)
-  CALL check_building(path,a,teb_ctype_bem,teb_lbem_ac,teb_ctype_bem_cool,teb_ctype_bem_heat, &
+  CALL check_building(path,a,teb_itype_bem,teb_lbem_ac,teb_itype_bem_cool,teb_itype_bem_heat, &
     teb_zresidential,teb_bem_inf,teb_bem_vent,teb_bem_cop,teb_cap_sys_rat,teb_m_sys_rat,teb_cap_sys_heat)
   CALL check_irrigation(path,a,teb_lroad_irrig,teb_rd_irrig_start_m,teb_rd_irrig_end_m, &
     teb_rd_irrig_start_h,teb_rd_irrig_end_h,teb_rd_irrig_sum)
@@ -802,15 +783,15 @@ ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
   CALL check_surface(path,a,'rd',urb_alb_rd_so,urb_emis_rd,urb_alb_rd_th,0.04)
   CALL check_surface(path,a,'wl',urb_alb_wl_so,urb_emis_wl,urb_alb_wl_th,0.03)
   CALL check_vegetation(path,a,'gdn',[urb_z0_gdn],[urb_alb_gdn],[urb_emis_gdn],[urb_z0_o_z0h_gdn])
-  IF(teb_lgarden .AND. (teb_ctype_garden=='EXT' .OR. teb_ctype_garden=='EXT_NEU')) &
+  IF(teb_lgarden .AND. (teb_type_garden=='EXT' .OR. teb_type_garden=='EXT_NEU')) &
     CALL check_values(path,a,'urb_z0_gdn',[urb_z0_gdn],'external garden requires z0 < XUNDEF',hi=XUNDEF,open_hi=.TRUE.)
   CALL check_vegetation(path,a,'grf',[urb_z0_grf],[urb_alb_grf],[urb_emis_grf])
-  CALL TEB_RESOLVE_TOWN_LENGTH(teb_ctype_z0_town,urb_h_bld,z0_input,valid_length)
+  CALL TEB_RESOLVE_TOWN_LENGTH(urb_z0_town,urb_h_bld,z0_input,valid_length)
   IF(.NOT.valid_length) CALL fail(path,'teb_ctype_z0_town',line_of(o,'teb_ctype_z0_town'), &
-    'expected a length, fraction of H or H/n in src_ctrl, got '//TRIM(teb_ctype_z0_town))
-  CALL TEB_RESOLVE_TOWN_LENGTH(teb_ctype_zd_town,urb_h_bld,zd_input,valid_length)
+    'expected a length, fraction of H or H/n in src_ctrl, got '//TRIM(urb_z0_town))
+  CALL TEB_RESOLVE_TOWN_LENGTH(urb_zd_town,urb_h_bld,zd_input,valid_length)
   IF(.NOT.valid_length) CALL fail(path,'teb_ctype_zd_town',line_of(o,'teb_ctype_zd_town'), &
-    'expected a length, fraction of H or H/n in src_ctrl, got '//TRIM(teb_ctype_zd_town))
+    'expected a length, fraction of H or H/n in src_ctrl, got '//TRIM(urb_zd_town))
   CALL check_town_lengths(path,o,1,urb_h_bld(1),z0_input(1),zd_input(1))
   CALL check_initial_state(path,a,teb_ti_bld_init,teb_qi_bld_init,teb_tcool_target,XUNDEF,default_ti)
 END ASSOCIATE
@@ -1203,13 +1184,17 @@ WRITE(*,*) ' '
 !===============================================================================
 CONTAINS
 
-SUBROUTINE READ_Z0H_RULE(key,spec,rule)
-CHARACTER(LEN=*), INTENT(IN) :: key,spec
+SUBROUTINE READ_Z0H_RULE(key,rule)
+CHARACTER(LEN=*), INTENT(IN) :: key
 TYPE(TEB_Z0H_RULE_t), INTENT(OUT) :: rule
+CHARACTER(LEN=16) :: spec
+INTEGER :: line
 LOGICAL :: valid
 
+spec='200'
+CALL get_option(nml_options,namelist_path_local,key,spec,line)
 CALL TEB_PARSE_Z0H(spec,rule,valid)
-IF (.NOT.valid) CALL fail(namelist_path_local,key,line_of(nml_options,key), &
+IF (.NOT.valid) CALL fail(namelist_path_local,key,line, &
   'expected a finite ratio >= 1, KANDA07 or BRUT82, got '//TRIM(spec))
 END SUBROUTINE READ_Z0H_RULE
 

@@ -6,11 +6,11 @@
 !!        Read and resolve shared TEB and BEM options in the library.
 !!        Decode scalar assignments directly into the initialized options.
 !!        Resolve neutral lengths and heat roughness before the first step.
-!!        Use shared literal readers for physics and offline scalars.
+!!        Read scalar physics options through the common option reader.
 !-------------------------------------------------------------------------------
 MODULE TEB_OPTIONS_IO
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, &
-                           check_string_length, check_enum, fail, fail_read, check_values, read_scalar
+                           get_option, fail, check_values
 USE MODD_TEB_OPTION_n, ONLY: TEB_OPTIONS_t, TEB_OPTIONS_INIT, TEB_Z0H_RULE_t, TEB_PARSE_Z0H, &
                              TEB_TOWN_LENGTH_RULE_t, TEB_PARSE_TOWN_LENGTH, TEB_PARSE_TOWN_DYNCORR, &
                              CTEB_Z0_TOWN_DEFAULT, CTEB_ZD_TOWN_DEFAULT, CTEB_Z0H_DEFAULT, CTEB_Z0H_VEG_DEFAULT
@@ -18,11 +18,7 @@ USE MODD_BEM_OPTION_n, ONLY: BEM_OPTIONS_t, BEM_OPTIONS_INIT
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: teb_read_options, teb_parse_options
-PUBLIC :: TEB_OPTIONS_FROM_ITEMS, get_option
-
-INTERFACE get_option
-  MODULE PROCEDURE get_integer, get_real, get_logical, get_character
-END INTERFACE get_option
+PUBLIC :: TEB_OPTIONS_FROM_ITEMS
 
 CONTAINS
 
@@ -52,77 +48,6 @@ IF (PRESENT(source)) path=source
 CALL scan_group(text,'tebopts',items,found,path,.FALSE.)
 CALL TEB_OPTIONS_FROM_ITEMS(path,items,topts,bopts)
 END SUBROUTINE teb_parse_options
-
-!> A missing scalar leaves the initialized destination unchanged.
-INTEGER FUNCTION option_index(o,key) RESULT(idx)
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
-CHARACTER(LEN=*), INTENT(IN) :: key
-INTEGER :: j
-
-idx=0
-DO j=1,SIZE(o)
-  IF (o(j)%name==key) THEN
-    idx=j
-    RETURN
-  END IF
-END DO
-END FUNCTION option_index
-
-SUBROUTINE get_integer(o,path,key,value)
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
-CHARACTER(LEN=*), INTENT(IN) :: path,key
-INTEGER, INTENT(INOUT) :: value
-INTEGER :: j
-
-j=option_index(o,key)
-IF (j>0) CALL read_scalar(o(j),path,value)
-END SUBROUTINE get_integer
-
-SUBROUTINE get_real(o,path,key,value)
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
-CHARACTER(LEN=*), INTENT(IN) :: path,key
-REAL, INTENT(INOUT) :: value
-INTEGER :: j
-
-j=option_index(o,key)
-IF (j>0) CALL read_scalar(o(j),path,value)
-END SUBROUTINE get_real
-
-SUBROUTINE get_logical(o,path,key,value)
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
-CHARACTER(LEN=*), INTENT(IN) :: path,key
-LOGICAL, INTENT(INOUT) :: value
-INTEGER :: j
-
-j=option_index(o,key)
-IF (j>0) CALL read_scalar(o(j),path,value)
-END SUBROUTINE get_logical
-
-SUBROUTINE get_character(o,path,key,value,line)
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
-CHARACTER(LEN=*), INTENT(IN) :: path,key
-CHARACTER(LEN=*), INTENT(INOUT) :: value
-INTEGER, OPTIONAL, INTENT(OUT) :: line
-INTEGER :: j,rc
-
-IF (PRESENT(line)) line=0
-j=option_index(o,key)
-IF (j==0) RETURN
-IF (PRESENT(line)) line=o(j)%value_line
-CALL check_string_length(o(j),path,LEN(value))
-ASSOCIATE (token=>o(j)%value)
-  IF (token(1:1)=="'" .OR. token(1:1)=='"') THEN
-    READ(token,*,IOSTAT=rc) value
-    IF (rc/=0) CALL fail_read(path,o(j),'invalid quoted value')
-  ELSE
-    ! Preserve the spelling of bare numbers, including an exponent or
-    ! a height suffix. Named schemes require quotes as in NAMELIST input.
-    value=token
-    IF (INDEX('0123456789+-.',token(1:1))==0) CALL fail_read(path,o(j),'expected a quoted string')
-  END IF
-END ASSOCIATE
-CALL check_enum(o(j),path,value)
-END SUBROUTINE get_character
 
 !> Shared input has already been scanned by the offline host or text API.
 !! Preserve the original length and ratio spellings only for offline I/O.

@@ -91,7 +91,7 @@ def sha256(path: Path) -> str:
 
 
 def read_template(path: Path) -> str:
-    # Preserve CRLF: the offline drivers use strict Fortran namelist reads.
+    # Preserve the input line endings when applying case overrides.
     with path.open("r", encoding="utf-8", newline="") as stream:
         return stream.read()
 
@@ -489,6 +489,33 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         profile = apply_model_overrides(profile, {"urb_hcon_rd" + selector: ".1,.2,NaN,.4,.5"})
         cases["profile_" + ("common" if not selector else "cell")] = (profile, forcing, error)
 
+    # Exercise all five shared string rules with tokens that start with + or .
+    # and compare each spelling against the same non-default configuration.
+    rules = {"teb_ctype_z0_o_z0h_rd": "+2D+2", "teb_ctype_z0_o_z0h_rf": ".3e3",
+             "teb_ctype_z0_o_z0h_town": "+.4e3", "teb_ctype_z0_town": "+0.1H",
+             "teb_ctype_zd_town": ".5H"}
+    for form, quote in (("bare", ""), ("single", "'"), ("double", '"')):
+        values = {key: f"{quote}{value}{quote}" for key, value in rules.items()}
+        cases["rules_" + form] = (apply_model_overrides(params, values), forcing, None)
+    cases["options_omitted"] = ("&tebparams /\n", forcing, None)
+    cases["options_empty"] = ("&tebopts /\n&tebparams /\n", forcing, None)
+
+    # Value diagnostics must follow the token across comments and newlines.
+    for key, token, message in (
+        ("nvec", "1.5", "expected an integer"),
+        ("dt", "0.", "must be finite and positive"),
+        ("teb_lshade", "FalseValue", "logical value"),
+        ("teb_ctype_bem", "BEM", "expected a quoted string"),
+        ("teb_ctype_wind", "'BAD'", "expected DEF or WANG"),
+        ("teb_wall_opt", "'UNIFORM'", "exceeds supported length"),
+        ("teb_ctype_z0_o_z0h_rd", "-2D+2", "expected a finite ratio"),
+        ("teb_ctype_zd_town", "'H/0'", "expected a length"),
+    ):
+        text = f"&tebopts\n {key} = ! continued\n {token}\n/\n&tebparams /\n"
+        cases["option_line_" + key] = (text, forcing, (f"parameters.nml:3: &tebopts {key}:", message))
+    cases["option_list"] = ("&tebopts teb_lshade=T,F /\n&tebparams /\n", forcing,
+                            "teb_lshade: received 2 values, expected exactly 1")
+
     # All accepted spellings below must reproduce the same physical inputs.
     equivalent_literals = []
     for index, (yes, no) in enumerate(((".True.", ".FALSE."), (".t.", ".F."),
@@ -565,6 +592,11 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         for name in equivalent_literals:
             if (inputs / name / label / filename).read_bytes() != reference:
                 raise RuntimeError(f"Equivalent literals changed the output for {name} in {label}")
+        for left, right in (("rules_bare", "rules_single"), ("rules_bare", "rules_double"),
+                            ("options_omitted", "options_empty")):
+            actual = (inputs / left / label / filename).read_bytes()
+            if len(actual.splitlines()) != 2 or actual != (inputs / right / label / filename).read_bytes():
+                raise RuntimeError(f"Equivalent options {left} and {right} differ in {label}")
         shade = (inputs / "shade_omitted" / label / filename).read_bytes()
         if not shade or shade != (inputs / "shade_off" / label / filename).read_bytes():
             raise RuntimeError(f"Omitted shading differs from explicit false in {label}")
