@@ -32,7 +32,7 @@ INTERFACE
                      PLW_S_TO_WA, PLW_S_TO_WB, PLW_S_TO_R, PLW_S_TO_NR, PLW_NR_TO_WA,   &
                      PLW_NR_TO_WB, PLW_NR_TO_WIN, PLW_WA_TO_WIN, PLW_WB_TO_WIN,         &
                      PLW_G_TO_WIN, PLW_R_TO_WIN, PLW_S_TO_WIN, PLW_WIN_TO_WA,           &
-                     PLW_WIN_TO_WB, PLW_WIN_TO_R, PLW_WIN_TO_NR, KDAY, PEMIT_LW_FAC,    &
+                     PLW_WIN_TO_WB, PLW_WIN_TO_R, PLW_WIN_TO_NR, KMONTH, KDAY, PEMIT_LW_FAC, &
                      PEMIT_LW_RD, PT_RAD_IND, PHU_BLD, PTIME, PE_SHADING, PMELT_BLT,    &
                      PSNOWD_RF, PSNOWD_RD, PCH_GARDEN, PCD_GARDEN, PCH_ROAD, PCH_ROOF,  &
                      PCH_WALL, PCH_TOP, ILMO_ROAD, ILMO_ROOF, ILMO_TOP, PCD_GARDEN_ATM,      &
@@ -62,9 +62,9 @@ TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
 
 INTEGER                           :: icell
 INTEGER                           :: iblock 
-TYPE(TEB_OPTIONS_t), INTENT(INOUT) :: TOPTS
+TYPE(TEB_OPTIONS_t), INTENT(IN)    :: TOPTS
 TYPE(TEB_t), INTENT(INOUT) :: TSTATE
-TYPE(BEM_OPTIONS_t), INTENT(INOUT) :: BOPTS
+TYPE(BEM_OPTIONS_t), INTENT(IN)    :: BOPTS
 TYPE(BEM_t), INTENT(INOUT) :: BSTATE
 TYPE(TEB_IRRIG_t), INTENT(INOUT) :: TIR
 TYPE(DIAG_MISC_TEB_t), INTENT(INOUT) :: DMT
@@ -192,7 +192,8 @@ REAL, INTENT(IN)                  :: PZ0_O_Z0H_GD, PZ0_O_Z0H_GR  ! resolved z0/z
 !
 ! new arguments after BEM
 !
-INTEGER,            INTENT(IN)     :: KDAY         ! Simulation day
+INTEGER,            INTENT(IN)     :: KMONTH       ! UTC month for road watering
+INTEGER,            INTENT(IN)     :: KDAY         ! UTC day of month
 REAL, DIMENSION(:), INTENT(IN)   :: PLW_WA_TO_WIN  ! Radiative heat trasfer coeff wall-window 
                                                    ! [W K-1 m-2] 
 REAL, DIMENSION(:), INTENT(IN)   :: PLW_WB_TO_WIN  ! Radiative heat trasfer coeff wall-window 

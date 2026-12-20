@@ -48,9 +48,10 @@
 !!        Decode town-length expressions before geometry is applied.
 !!        Separate the five heat roughness rules from exchange methods.
 !!        Move the traffic UTC offset to the column parameters.
+!!        Keep time and layer dimensions outside the options and select
+!!        DOE-2 exterior convection with a logical flag.
 !             ------------
 !
-USE MODD_TYPE_DATE_SURF
 USE MODD_SURF_PAR, ONLY : XUNDEF
 !
 !
@@ -73,11 +74,7 @@ END TYPE TEB_Z0H_RULE_t
 
 TYPE TEB_OPTIONS_t
 !* CONTRACT (checked by python_tests/container_fields_inventory.py):
-!*   param    - switches, types and parameters of the namelist, set once by the
-!*              driver (LCANOPY ... NWALL_LAYER, TZ0H_*, LCBS_SCHEME,
-!*              CEXCH_ROAD, CEXCH_ROOF, CEXCH_CANYON, CTYPE_Z0_TOWN_DYNCORR,
-!*              CTYPE_ZD_TOWN_DYNCORR)
-!*   work     - updated on every step by the driver (TTIME, XTSTEP)
+!*   param    - options initialized or set by TEB_HOST, read-only in physics
 !*   reserved - SURFEX interface kept for future features, unused in TEB-MSU
 !*              (CBLD_ATYPE, CTREE, LHYDRO)
 ! TEB scheme option
@@ -108,9 +105,8 @@ TYPE TEB_OPTIONS_t
   TYPE(TEB_Z0H_RULE_t)           :: TZ0H_TOWN
   TYPE(TEB_Z0H_RULE_t)           :: TZ0H_GARDEN
   TYPE(TEB_Z0H_RULE_t)           :: TZ0H_GREENROOF
-  CHARACTER(LEN=5)               :: CCH_BEM     ! BEM option for roof/wall outside convective coefficient
-                                                ! 'DOE-2' : DOE-2 model from
-                                                ! EnergyPlus Engineering reference, p65
+  ! DOE-2 exterior convection for the roof and walls.
+  LOGICAL                        :: LCCH_DOE2 = .FALSE.
   CHARACTER(LEN=3)               :: CBEM        ! TEB option for the building energy model
                                                 ! 'DEF':  DEFault version force-restore model from Masson et al. 2002
                                                 ! 'BEM':  Building Energy Model Bueno et al. 2011
@@ -152,21 +148,7 @@ TYPE TEB_OPTIONS_t
   REAL                           :: XTAU_HW_WIDTH   ! width of the tanh relaxation (-)
 ! 
 !
-! Number of layers
-!
-  INTEGER                       :: NROOF_LAYER  ! number of layers in roofs
-  INTEGER                       :: NROAD_LAYER  ! number of layers in roads
-  INTEGER                       :: NWALL_LAYER  ! number of layers in walls
   CHARACTER(LEN=4)               :: CTYPE_WIND  ! 'DEF' or 'WANG'
-!
-! Date:
-!
-  TYPE (DATE_TIME)              :: TTIME  ! current date and time
-!
-! Time-step:
-!
-  REAL                          :: XTSTEP  ! time step for TEB
-!
 !
 END TYPE TEB_OPTIONS_t
 
@@ -333,7 +315,7 @@ IF (OVALID) HMODE = CSPEC
 END SUBROUTINE TEB_PARSE_TOWN_DYNCORR
 
 SUBROUTINE TEB_OPTIONS_INIT(YTEB_OPTIONS)
-TYPE(TEB_OPTIONS_t), INTENT(INOUT) :: YTEB_OPTIONS
+TYPE(TEB_OPTIONS_t), INTENT(OUT) :: YTEB_OPTIONS
 REAL(KIND=JPRB) :: ZHOOK_HANDLE
 IF (LHOOK) CALL DR_HOOK("MODD_TEB_N:TEB_OPTIONS_INIT",0,ZHOOK_HANDLE)
 YTEB_OPTIONS%LCANOPY=.FALSE.
@@ -351,7 +333,7 @@ YTEB_OPTIONS%TZ0H_ROOF=TEB_Z0H_RULE_t()
 YTEB_OPTIONS%TZ0H_TOWN=TEB_Z0H_RULE_t()
 YTEB_OPTIONS%TZ0H_GARDEN=TEB_Z0H_RULE_t()
 YTEB_OPTIONS%TZ0H_GREENROOF=TEB_Z0H_RULE_t()
-YTEB_OPTIONS%CCH_BEM=' '
+YTEB_OPTIONS%LCCH_DOE2=.FALSE.
 YTEB_OPTIONS%CBEM=' '
 YTEB_OPTIONS%CTREE=' '
 YTEB_OPTIONS%LGREENROOF=.FALSE.
@@ -363,11 +345,7 @@ YTEB_OPTIONS%LSOLAR_PANEL=.FALSE.
 YTEB_OPTIONS%LCBS_SCHEME=.FALSE.
 YTEB_OPTIONS%XTAU_HW_THRESH=0.5
 YTEB_OPTIONS%XTAU_HW_WIDTH=0.25
-YTEB_OPTIONS%NROOF_LAYER=0
-YTEB_OPTIONS%NROAD_LAYER=0
-YTEB_OPTIONS%NWALL_LAYER=0
 YTEB_OPTIONS%CTYPE_WIND='DEF'
-YTEB_OPTIONS%XTSTEP=0.
 IF (LHOOK) CALL DR_HOOK("MODD_TEB_N:TEB_OPTIONS_INIT",1,ZHOOK_HANDLE)
 END SUBROUTINE TEB_OPTIONS_INIT
 

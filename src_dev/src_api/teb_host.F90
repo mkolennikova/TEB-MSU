@@ -47,14 +47,17 @@
 !!        Load road, roof and snow roughness for each active column.
 !!        Pass heat roughness rules explicitly and load external ratios.
 !!        Load the traffic UTC offset for each active column.
+!!        Initialize the options when allocating the workspace and store
+!!        the UTC timestamp with the forcing.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
 !
 !
-USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_Z0H_RULE_t, CTEB_TOWN_DYNCORR_DEFAULT
+USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_OPTIONS_INIT, &
+                             TEB_Z0H_RULE_t, CTEB_TOWN_DYNCORR_DEFAULT
 USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS
-USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
+USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t, BEM_OPTIONS_INIT
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS
 USE MODD_TEB_n,           ONLY : TEB_t
 USE MODD_BEM_n,           ONLY : BEM_t
@@ -285,9 +288,8 @@ SUBROUTINE TEB_FILL_DERIVED (KSTART, KEND, &
 !
 !* The derived static parameters: the layer profiles of the roof/road/wall/floor,
 !* the geometry fractions, the sky-view factors, z0/zd, the roughness coefficients,
-!* the BEM constants and the anthropogenic fluxes. Everything is written into
-!* TPARAMS/BPARAMS/TOPTS/BOPTS here, so that CALL_DRIVER does not derive statics any more
-!* (P-C1b). Only the window KSTART:KEND is filled.
+!* the BEM constants and the anthropogenic fluxes. Fill the parameter
+!* containers TPARAMS and BPARAMS for the window KSTART:KEND.
 !
 INTEGER, INTENT(IN) :: KSTART, KEND
 CHARACTER(LEN=16), INTENT(IN) :: urb_z0_town, urb_zd_town
@@ -317,8 +319,6 @@ BPARAMS%XF_WATER_COND = 0.
 BPARAMS%XF_WASTE_CAN  = 1.0
 BPARAMS%XEFF_HEAT     = 0.9
 BPARAMS%XHR_TARGET    = 0.5
-TOPTS%CCH_BEM         = ' '
-BOPTS%LAUTOSIZE       = .FALSE.
 !
 DO K = KSTART, KEND
 !
@@ -477,6 +477,11 @@ REAL, DIMENSION(:), INTENT(IN) :: PZREF, PUREF           ! forcing heights  (m)
 REAL, DIMENSION(SIZE(PTA)) :: ZF1_O_B  ! circumsolar partition coefficient (-)
 REAL, DIMENSION(SIZE(PTA)) :: ZCOEF    ! horizon correction of the direct beam (-)
 !
+FORC%TTIME%TDATE%YEAR  = KYEAR
+FORC%TTIME%TDATE%MONTH = KMONTH
+FORC%TTIME%TDATE%DAY   = KDAY
+FORC%TTIME%TIME        = PZTIME
+!
 !* the offline host provides no orography: SURFEX initialises it to XUNDEF and
 !* the historical fallback of the pressure therefore keeps its behaviour
 FORC%XZS(KSTART:KEND) = XUNDEF
@@ -614,7 +619,9 @@ IF (LTEB_HOST_ALLOC) THEN
     CALL TEB_HOST_FINAL
 END IF
 IF (.NOT. LTEB_HOST_ALLOC) THEN
-  CALL ALLOC_TEB_STRUCT(KROOF, KROAD, KWALL, KFLOOR, TOPTS, TSTATE, BOPTS, BSTATE, TPN, TIR)
+  CALL TEB_OPTIONS_INIT(TOPTS)
+  CALL BEM_OPTIONS_INIT(BOPTS)
+  CALL ALLOC_TEB_STRUCT(KROOF, KROAD, KWALL, KFLOOR, TSTATE, BSTATE, TPN, TIR)
   CALL ALLOC_TEB_PARAMS(TPARAMS, KROOF, KROAD, KWALL)
   CALL ALLOC_BEM_PARAMS(BPARAMS, KFLOOR)
   CALL DIAG_MISC_TEB_ALLOC(DMT, KNVEC)
@@ -632,7 +639,7 @@ SUBROUTINE TEB_HOST_FINAL
 !------------------------------------------------------------------------------
 !
 IF (LTEB_HOST_ALLOC) THEN
-  CALL DEALLOC_TEB_STRUCT(TOPTS, TSTATE, BOPTS, BSTATE, TPN, TIR)
+  CALL DEALLOC_TEB_STRUCT(TSTATE, BSTATE, TPN, TIR)
   CALL DEALLOC_TEB_PARAMS(TPARAMS)
   CALL DEALLOC_BEM_PARAMS(BPARAMS)
   CALL DIAG_MISC_TEB_DEALLOC(DMT)

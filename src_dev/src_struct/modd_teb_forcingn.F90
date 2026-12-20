@@ -22,11 +22,9 @@
 !!        the air density, the wind speed, the solar time and the sun position,
 !!        and the direct/diffuse partition of the circumsolar model.
 !!
-!!    The container is filled for the window KSTART:KEND before the per-cell
-!!    loop of TEB_INTERFACE (TEB_FILL_FORCING) and reached as FORC%XTA(icell)
-!!    all the way down to TEB_GARDEN. It is NOT the forcing state of the host:
-!!    the SURFEX reader (OL_TIME_INTERP_ATM of the offline driver) keeps
-!!    MODD_FORC_ATM for its own interpolation.
+!!    TEB_FILL_FORCING copies the UTC timestamp and fills the workspace
+!!    window KSTART:KEND for each active host column. The offline SURFEX
+!!    reader keeps MODD_FORC_ATM for its own interpolation.
 !!
 !!    REFERENCE
 !!    ---------
@@ -38,7 +36,10 @@
 !!      10/2026 -- Mikhail Varentsov (MV)
 !!        Create the explicit atmospheric-forcing container for each physical
 !!        sub-step.
+!!      12/2026 -- OpenAI Codex
+!!        Carry the UTC timestamp with the forcing.
 !!------------------------------------------------------------------------------
+USE MODD_TYPE_DATE_SURF, ONLY : DATE_TIME
 IMPLICIT NONE
 !---------------------------------------------------------------------------
 !
@@ -51,6 +52,7 @@ IMPLICIT NONE
 !* humidity in kg/m3 used by the reader of the offline driver.
 !
 TYPE TEB_FORCING_t
+  TYPE(DATE_TIME)              :: TTIME    ! UTC date and seconds since midnight
   !* ---- raw forcing ----
   REAL, POINTER, DIMENSION(:)   :: XU       ! zonal wind                                 (m/s)
   REAL, POINTER, DIMENSION(:)   :: XV       ! meridional wind                            (m/s)
@@ -86,9 +88,10 @@ CONTAINS
 !===========================================================================
 !
 SUBROUTINE TEB_FORCING_INIT (YTEB_FORCING)
-!!****  *TEB_FORCING_INIT* - NULLIFY every field of the forcing container
+!!****  *TEB_FORCING_INIT* - reset the timestamp and nullify the array pointers
 TYPE(TEB_FORCING_t), INTENT(INOUT) :: YTEB_FORCING
 !
+YTEB_FORCING%TTIME = DATE_TIME()
 NULLIFY(YTEB_FORCING%XU)
 NULLIFY(YTEB_FORCING%XV)
 NULLIFY(YTEB_FORCING%XTA)

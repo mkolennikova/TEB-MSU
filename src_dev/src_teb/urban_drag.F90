@@ -100,6 +100,7 @@
 !!      12/2026 -- OpenAI Codex
 !!        Read column roughness and distinguish DOE-2 multipliers.
 !!        Use explicit thermal rules for every exchange path.
+!!        Select DOE-2 exterior convection through a logical flag.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -138,7 +139,7 @@ REAL, DIMENSION(:), INTENT(IN) :: PZD_TOWN ! town displacement height for this s
 INTEGER                           :: icell
 INTEGER                           :: iblock 
 
-TYPE(TEB_OPTIONS_t), INTENT(INOUT) :: TOPTS
+TYPE(TEB_OPTIONS_t), INTENT(IN)    :: TOPTS
 TYPE(TEB_t), INTENT(INOUT) :: TSTATE
 TYPE(BEM_t), INTENT(INOUT) :: BSTATE
 !
@@ -504,7 +505,7 @@ ENDIF
 !
 
 
-IF (TOPTS%CCH_BEM == "DOE-2") THEN
+IF (TOPTS%LCCH_DOE2) THEN
   ZCHTCN_ROOF = CHTC_UP_DOE(PTS_ROOF, PTA)
   ZCHTCS_ROOF = CHTC_SMOOTH_WIND_DOE(ZCHTCN_ROOF, PVMOD)
   PAC_ROOF = CHTC_ROUGH_DOE(ZCHTCN_ROOF, ZCHTCS_ROOF, TPARAMS%XROUGH_DOE_ROOF) / PRHOA / XCPD
@@ -574,7 +575,7 @@ ENDIF
 !*      8.1    aerodynamical conductance for walls
 !              -----------------------------------
 !
-IF (TOPTS%CCH_BEM == "DOE-2") THEN
+IF (TOPTS%LCCH_DOE2) THEN
   DO JJ=1,SIZE(PTA)
     ZCHTCN_WALL(JJ) = CHTC_VERT_DOE(PTS_WALL(JJ), PT_CANYON(JJ))
     ZCHTCS_WALL(JJ) = 0.5 * (CHTC_SMOOTH_LEE_DOE (ZCHTCN_WALL(JJ), PU_CANYON(JJ)) + &

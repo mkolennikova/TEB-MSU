@@ -49,7 +49,7 @@ REAL, DIMENSION(:), INTENT(IN) :: PZD_TOWN ! town displacement height for this s
 
 INTEGER                           :: icell
 INTEGER                           :: iblock 
-TYPE(TEB_OPTIONS_t), INTENT(INOUT) :: TOPTS
+TYPE(TEB_OPTIONS_t), INTENT(IN)    :: TOPTS
 TYPE(TEB_t), INTENT(INOUT) :: TSTATE
 TYPE(BEM_t), INTENT(INOUT) :: BSTATE
 CHARACTER(LEN=*),     INTENT(IN)  :: HIMPLICIT_WIND      ! wind implicitation option

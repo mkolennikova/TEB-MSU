@@ -90,7 +90,6 @@ $(OBJDIR)/call_driver.o: src_driver/call_driver.F90 \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/modd_surf_atm.o \
     $(OBJDIR)/modd_surf_par.o \
-    $(OBJDIR)/modd_type_date_surf.o \
     $(OBJDIR)/mode_thermos.o \
     $(OBJDIR)/modi_init_surfconsphy.o \
     $(OBJDIR)/modi_teb_garden.o \
@@ -140,11 +139,9 @@ $(OBJDIR)/sunpos.o: src_solar/sunpos.F90 \
     $(OBJDIR)/modd_csts.o
 
 $(OBJDIR)/alloc_teb_struct.o: src_struct/alloc_teb_struct.F90 \
-    $(OBJDIR)/modd_bem_optionn.o \
     $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/modd_bemn.o \
     $(OBJDIR)/modd_teb_irrign.o \
-    $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_teb_paneln.o \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_tebn.o
@@ -156,11 +153,9 @@ $(OBJDIR)/bem_morpho_struct.o: src_struct/bem_morpho_struct.F90 \
     $(OBJDIR)/modi_bem_morpho.o
 
 $(OBJDIR)/dealloc_teb_struct.o: src_struct/dealloc_teb_struct.F90 \
-    $(OBJDIR)/modd_bem_optionn.o \
     $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/modd_bemn.o \
     $(OBJDIR)/modd_teb_irrign.o \
-    $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_teb_paneln.o \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_tebn.o
@@ -179,15 +174,15 @@ $(OBJDIR)/modd_diag_misc_tebn.o: src_struct/modd_diag_misc_tebn.F90 \
 
 $(OBJDIR)/modd_teb_ext_surfn.o: src_struct/modd_teb_ext_surfn.F90
 
-$(OBJDIR)/modd_teb_forcingn.o: src_struct/modd_teb_forcingn.F90
+$(OBJDIR)/modd_teb_forcingn.o: src_struct/modd_teb_forcingn.F90 \
+    $(OBJDIR)/modd_type_date_surf.o
 
 $(OBJDIR)/modd_teb_irrign.o: src_struct/modd_teb_irrign.F90 \
     $(OBJDIR)/hook.o
 
 $(OBJDIR)/modd_teb_optionn.o: src_struct/modd_teb_optionn.F90 \
     $(OBJDIR)/modd_surf_par.o \
-    $(OBJDIR)/hook.o \
-    $(OBJDIR)/modd_type_date_surf.o
+    $(OBJDIR)/hook.o
 
 $(OBJDIR)/modd_teb_paneln.o: src_struct/modd_teb_paneln.F90 \
     $(OBJDIR)/hook.o
@@ -203,11 +198,9 @@ $(OBJDIR)/modd_tebn.o: src_struct/modd_tebn.F90 \
 $(OBJDIR)/modd_type_snow.o: src_struct/modd_type_snow.F90
 
 $(OBJDIR)/modi_alloc_teb_struct.o: src_struct/modi_alloc_teb_struct.F90 \
-    $(OBJDIR)/modd_bem_optionn.o \
     $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/modd_bemn.o \
     $(OBJDIR)/modd_teb_irrign.o \
-    $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_teb_paneln.o \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_tebn.o
@@ -215,11 +208,9 @@ $(OBJDIR)/modi_alloc_teb_struct.o: src_struct/modi_alloc_teb_struct.F90 \
 $(OBJDIR)/modi_bem_morpho_struct.o: src_struct/modi_bem_morpho_struct.f90
 
 $(OBJDIR)/modi_dealloc_teb_struct.o: src_struct/modi_dealloc_teb_struct.F90 \
-    $(OBJDIR)/modd_bem_optionn.o \
     $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/modd_bemn.o \
     $(OBJDIR)/modd_teb_irrign.o \
-    $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_teb_paneln.o \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_tebn.o
@@ -630,7 +621,6 @@ $(OBJDIR)/teb.o: src_teb/teb.F90 \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/modd_snow_par.o \
     $(OBJDIR)/modd_surf_par.o \
-    $(OBJDIR)/modd_type_date_surf.o \
     $(OBJDIR)/mode_surf_snow_frac.o \
     $(OBJDIR)/mode_thermos.o \
     $(OBJDIR)/modi_bem.o \
@@ -667,7 +657,6 @@ $(OBJDIR)/teb_garden.o: src_teb/teb_garden.F90 \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/modd_snow_par.o \
     $(OBJDIR)/modd_surf_par.o \
-    $(OBJDIR)/modd_type_date_surf.o \
     $(OBJDIR)/mode_surf_snow_frac.o \
     $(OBJDIR)/mode_thermos.o \
     $(OBJDIR)/modi_avg_urban_fluxes.o \

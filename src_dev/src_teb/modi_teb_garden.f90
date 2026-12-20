@@ -13,7 +13,7 @@ MODULE MODI_TEB_GARDEN
 INTERFACE
     SUBROUTINE TEB_GARDEN (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TPN, TIR, DMT, &
                            OGREENROOF_EXT, HIMPLICIT_WIND, PBEM_AC, FORC, EXT, HSNOW_ROOF, HSNOW_ROAD, PPEW_A_COEF, &
-                           PPEW_B_COEF, PPEW_A_COEF_LOWCAN, PPEW_B_COEF_LOWCAN, KSW, PH_TRAFFIC, PTSTEP, KDAY, PTIME, &
+                           PPEW_B_COEF, PPEW_A_COEF_LOWCAN, PPEW_B_COEF_LOWCAN, KSW, PH_TRAFFIC, PTSTEP, &
                            PCH_GD, PCD_GD, TPARAMS, BPARAMS)
 USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t
 USE MODD_TEB_n, ONLY : TEB_t
@@ -33,9 +33,9 @@ TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
 
 INTEGER                             :: icell                                                      
 INTEGER                             :: iblock
-TYPE(TEB_OPTIONS_t), INTENT(INOUT) :: TOPTS
+TYPE(TEB_OPTIONS_t), INTENT(IN)    :: TOPTS
 TYPE(TEB_t), INTENT(INOUT) :: TSTATE
-TYPE(BEM_OPTIONS_t), INTENT(INOUT) :: BOPTS
+TYPE(BEM_OPTIONS_t), INTENT(IN)    :: BOPTS
 TYPE(BEM_t), INTENT(INOUT) :: BSTATE
 TYPE(TEB_PANEL_t), INTENT(INOUT) :: TPN
 TYPE(TEB_IRRIG_t), INTENT(INOUT) :: TIR
@@ -64,9 +64,6 @@ REAL, DIMENSION(:)  , INTENT(OUT)   :: PCH_GD    ! drag coeifficient for heat
 REAL, DIMENSION(:)  , INTENT(INOUT)   :: PCD_GD  ! garden  surf. exchange coefficient
 
 
-!* INOUT: read by the canyon air nodes before the snow scheme of TEB writes them
-INTEGER             , INTENT(IN)    :: KDAY    ! Simulation day
-REAL                , INTENT(IN)     :: PTIME  ! current time since midnight (UTC, s)
 END SUBROUTINE TEB_GARDEN
 END INTERFACE
 END MODULE MODI_TEB_GARDEN

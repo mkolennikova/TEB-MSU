@@ -78,17 +78,15 @@ TYPES = [
 CATEGORY = {
     'TEB_OPTIONS_t': {
         'param': {
-            'LCANOPY', 'LGARDEN', 'CROAD_DIR', 'CWALL_OPT', 'CBLD_ATYPE',
+            'LCANOPY', 'LGARDEN', 'CROAD_DIR', 'CWALL_OPT',
             'CEXCH_ROAD', 'CEXCH_ROOF', 'CEXCH_CANYON', 'CTYPE_Z0_TOWN_DYNCORR',
             'CTYPE_ZD_TOWN_DYNCORR', 'TZ0H_ROAD', 'TZ0H_ROOF', 'TZ0H_TOWN',
             'TZ0H_GARDEN', 'TZ0H_GREENROOF',
-            'CCH_BEM', 'CBEM', 'CTREE', 'LGREENROOF', 'LHYDRO', 'LSOLAR_PANEL',
+            'LCCH_DOE2', 'CBEM', 'LGREENROOF', 'LSOLAR_PANEL',
             'CTYPE_GARDEN', 'CTYPE_GREENROOF',
             'LCBS_SCHEME', 'XTAU_HW_THRESH', 'XTAU_HW_WIDTH',
-            'NROOF_LAYER', 'NROAD_LAYER', 'NWALL_LAYER',
             'CTYPE_WIND', 'LGREENROOF_EXT',
         },
-        'work': {'TTIME', 'XTSTEP'},
         'reserved': {'CBLD_ATYPE', 'CTREE', 'LHYDRO'},
     },
     'TEB_t': {
@@ -114,7 +112,7 @@ CATEGORY = {
         'flux': {'XLE_TRAFFIC', 'XH_INDUSTRY', 'XLE_INDUSTRY', 'XH_TRAFFIC_MEAN'},
     },
     'BEM_OPTIONS_t': {
-        'param': {'NFLOOR_LAYER', 'CCOOL_COIL', 'CHEAT_COIL', 'LAUTOSIZE', 'LBEM_AC'},
+        'param': {'CCOOL_COIL', 'CHEAT_COIL', 'LAUTOSIZE', 'LBEM_AC'},
     },
     'BEM_t': {
         'state': {
@@ -160,7 +158,7 @@ CATEGORY = {
     'TEB_FORCING_t': {
         'work': {
             # raw forcing, as the host provides it
-            'XU', 'XV', 'XTA', 'XQA', 'XPS', 'XZS',
+            'TTIME', 'XU', 'XV', 'XTA', 'XQA', 'XPS', 'XZS',
             'XRAIN', 'XSNOW', 'XLW', 'XDIR_SW', 'XSCA_SW', 'XZREF', 'XUREF', 'XCO2',
             # derived once per sub-step by TEB_FILL_FORCING
             'XPA', 'XEXNS', 'XEXNA', 'XRHOA', 'XVMOD', 'XTSUN', 'XZENITH', 'XAZIM',

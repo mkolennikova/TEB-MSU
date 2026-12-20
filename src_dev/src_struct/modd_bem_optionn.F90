@@ -40,6 +40,8 @@
 !!      10/2026 -- Mikhail Varentsov (MV)
 !!        Integrate BEM activation options into the explicit host-managed
 !!        container interface.
+!!      12/2026 -- OpenAI Codex
+!!        Initialize building options in the host for read-only physics.
 !             ------------
 !
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
@@ -49,12 +51,7 @@ IMPLICIT NONE
 
 TYPE BEM_OPTIONS_t
 !* CONTRACT (checked by python_tests/container_fields_inventory.py):
-!*   param - number of floor layers and the BEM options, set once by the driver
-! BLD scheme option
-!
-! Number of layers
-!
-  INTEGER                       :: NFLOOR_LAYER  ! number of layers in walls
+!*   param - building options set by TEB_HOST, read-only in physics
   CHARACTER(LEN=6)              :: CCOOL_COIL    ! type of cooling coil
   CHARACTER(LEN=6)              :: CHEAT_COIL    ! type of heating coil
   LOGICAL                       :: LAUTOSIZE     ! Flag to activate autosize calculations
@@ -72,10 +69,9 @@ CONTAINS
 
 
 SUBROUTINE BEM_OPTIONS_INIT(YBEM_OPTIONS)
-TYPE(BEM_OPTIONS_t), INTENT(INOUT) :: YBEM_OPTIONS
+TYPE(BEM_OPTIONS_t), INTENT(OUT) :: YBEM_OPTIONS
 REAL(KIND=JPRB) :: ZHOOK_HANDLE
 IF (LHOOK) CALL DR_HOOK("MODD_BEM_N:BEM_OPTIONS_INIT",0,ZHOOK_HANDLE)
-YBEM_OPTIONS%NFLOOR_LAYER = 0
 YBEM_OPTIONS%CCOOL_COIL   = '      '
 YBEM_OPTIONS%CHEAT_COIL   = '      '
 YBEM_OPTIONS%LAUTOSIZE    = .FALSE.

@@ -18,8 +18,8 @@ USE MODD_TEB_IRRIG_n,     ONLY : TEB_IRRIG_t
 USE MODI_URB_AERO_PARAMS, ONLY : URB_AERO_PARAMS
 IMPLICIT NONE
 CONTAINS
-SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, IMIN, ISEC, &
-                        ZTIME, FR_URB, ZLON, ZLAT, FORC, EXT, ZCH_GD, ZCD_GD, &
+SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IHOUR, IMIN, ISEC, &
+                        FR_URB, ZLON, ZLAT, FORC, EXT, ZCH_GD, ZCD_GD, &
                         DMT, TOPTS, TPARAMS, BOPTS, BPARAMS, TSTATE, &
                         BSTATE, TPN, TIR, PINV_L_TOWN_PREV)
 							
@@ -74,6 +74,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !        Couple canyon UTCI to pedestrian radiation, wind and humidity.
 !      12/2026 -- OpenAI Codex
 !        Read the traffic UTC offset from the current column.
+!        Pass read-only options and use the timestamp in the forcing.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -86,7 +87,6 @@ USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_DIAG_MISC_TEB_n, ONLY : DIAG_MISC_TEB_t
 USE MODD_TEB_FORCING_n,  ONLY : TEB_FORCING_t
 USE MODD_TEB_EXT_SURF_n, ONLY : TEB_EXT_SURF_t
-USE MODD_TYPE_DATE_SURF
 USE MODE_THERMOS
 USE MODD_REPROD_OPER, ONLY : CQSAT
 !
@@ -111,9 +111,9 @@ USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 !* the configuration that the host asks for with TEB_LOG_SET_VERBOSE
 USE TEB_LOG, ONLY : TEB_LOG_VERBOSE_FIRST
 IMPLICIT NONE
-TYPE(TEB_OPTIONS_t), INTENT(INOUT) :: TOPTS
+TYPE(TEB_OPTIONS_t), INTENT(IN)    :: TOPTS
 TYPE(TEB_PARAMS_t),  INTENT(INOUT) :: TPARAMS
-TYPE(BEM_OPTIONS_t), INTENT(INOUT) :: BOPTS
+TYPE(BEM_OPTIONS_t), INTENT(IN)    :: BOPTS
 TYPE(BEM_PARAMS_t),  INTENT(INOUT) :: BPARAMS
 ! ---------------------------------------------------------------
 ! Declaration of variables 
@@ -123,13 +123,9 @@ INTEGER, INTENT(IN) :: ntstep              !IN timestep
 INTEGER, INTENT(IN) :: icell               !IN number of cell in the block
 INTEGER, INTENT(IN) :: iblock              !IN number of block
 REAL, INTENT(IN) :: dt                     !IN integration timestep
-INTEGER, INTENT(IN) :: IYEAR               !IN Current year (UTC)
-INTEGER, INTENT(IN) :: IMONTH              !IN Current month (UTC)
-INTEGER, INTENT(IN) :: IDAY                !IN Current day (UTC)
 INTEGER, INTENT(IN) :: IHOUR               !IN Current hour (UTC)
 INTEGER, INTENT(IN) :: IMIN                !IN Current minute (UTC)
 INTEGER, INTENT(IN) :: ISEC                !IN Current seconds (UTC)
-REAL, INTENT(IN) :: ZTIME                  !IN Current duration since start of the run(s)
 REAL,DIMENSION(1), INTENT(IN) :: FR_URB    !IN fraction of urban area (need for AHF_TRAFFIC calculation)
 REAL,DIMENSION(1), INTENT(IN) :: ZLON      !IN Longitude (deg)
 REAL,DIMENSION(1), INTENT(IN) :: ZLAT      !IN Latitude (deg)
@@ -170,10 +166,7 @@ REAL,DIMENSION(1)                 :: ZLMO_TOP        !OUT 1/length of Monin-Obuk
 ! Local parameters:
 ! ---------------------------------------------------------------
 INTEGER            :: KSW         = 1        ! number of spectral bands in SW forcing
-REAL               :: ZTIME_BEG              ! Time at beginning of time step   
-REAL               :: XTSTEP_SURF       
 INTEGER            :: JLOOP                  ! loop counter 
-TYPE(DATE_TIME)    :: TPTIME
 TYPE(DIAG_MISC_TEB_t), INTENT(INOUT) :: DMT  ! diagnostics container (owned by the driver)
 TYPE(TEB_t),         INTENT(INOUT) :: TSTATE
 TYPE(BEM_t),         INTENT(INOUT) :: BSTATE
@@ -193,10 +186,6 @@ CHARACTER(LEN=3)   :: HSNOW_ROOF = "1-L"    ! Option for roof snow
 CHARACTER(LEN=3)   :: HSNOW_ROAD = "1-L"    ! Option for road snow 
 
 ! Canyon thermal properties
-INTEGER            :: NWALL_LAYER     ! number of wall layers                           
-INTEGER            :: NROOF_LAYER     ! number of roof layers                          
-INTEGER            :: NROAD_LAYER     ! number of road layers                           
-INTEGER            :: NFLOOR_LAYER    ! number of floor layers
 REAL,DIMENSION(1)  :: ZD_WALL_LAYERS  ! Thickness            of 1-4 wall layers                                                        
 REAL,DIMENSION(1)  :: ZD_ROOF_LAYERS  ! Thickness            of 1-4 roof layers                                                        
 
@@ -547,12 +536,6 @@ DMT%XTSSNOW_TOWN_NOW(1:1) = DMT%XTSSNOW_TOWN(1:1)
 DMT%XWSNOW_TOWN_NOW(1:1)  = DMT%XWSNOW_TOWN(1:1)
 DMT%XRSNOW_TOWN_NOW(1:1)  = DMT%XRSNOW_TOWN(1:1)
 DMT%XHSNOW_TOWN_NOW(1:1)  = DMT%XHSNOW_TOWN(1:1)
-ZTIME_BEG                 = ZTIME  ! time at beginning of time step
-XTSTEP_SURF               = dt
-TPTIME%TIME               = ZTIME
-TPTIME%TDATE%YEAR         = IYEAR
-TPTIME%TDATE%MONTH        = IMONTH
-TPTIME%TDATE%DAY          = IDAY
 ! Calculation of Wind Speed inside the canyon
 ! -----------------------------------------------------------
 DMT%XZ0_TOWN_NEUTRAL(1) = TPARAMS%XZ0_TOWN(icell)
@@ -664,17 +647,10 @@ ENDIF
 
 !
 !
-BOPTS%NFLOOR_LAYER = SIZE(BSTATE%XT_FLOOR,2)
-TOPTS%NROOF_LAYER = SIZE(TSTATE%XT_ROOF,2)
-TOPTS%NROAD_LAYER = SIZE(TSTATE%XT_ROAD,2)
-TOPTS%NWALL_LAYER = SIZE(TSTATE%XT_WALL_A,2)
-TOPTS%TTIME = TPTIME
-TOPTS%XTSTEP = XTSTEP_SURF
-
 CALL TEB_GARDEN (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TPN, TIR, DMT, &
                  TOPTS%LGREENROOF_EXT, HIMPLICIT_WIND, BOPTS%LBEM_AC, FORC, EXT, HSNOW_ROOF, &
                  HSNOW_ROAD, ZPEW_A_COEF, ZPEW_B_COEF, ZPEW_A_COEF_LOWCAN, ZPEW_B_COEF_LOWCAN, &
-                 KSW, ZH_TRAFFIC_NOW_CAN, XTSTEP_SURF, IDAY, ZTIME_BEG, &
+                 KSW, ZH_TRAFFIC_NOW_CAN, dt, &
                  ZCH_GD, ZCD_GD, TPARAMS, BPARAMS)
 BSTATE%XTI_BLD(icell)            = BSTATE%XTI_BLD(icell)
 BSTATE%XQI_BLD(icell)            = BSTATE%XQI_BLD(icell)

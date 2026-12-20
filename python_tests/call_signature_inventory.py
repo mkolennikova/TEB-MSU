@@ -23,7 +23,7 @@ Usage
 -----
     python python_tests/call_signature_inventory.py
     python python_tests/call_signature_inventory.py --strict
-    python python_tests/call_signature_inventory.py --expect 28
+    python python_tests/call_signature_inventory.py --expect 24
 
 A markdown report is written into ``<out-root>/call_signature.md`` (ignored by
 git). ``--expect N`` additionally fails if the signature length differs from N.
@@ -46,10 +46,10 @@ CALL_FILE = DEV / 'src_api' / 'sfc_teb.F90'
 CONTAINERS = ['DMT', 'TOPTS', 'TPARAMS', 'BOPTS', 'BPARAMS', 'TSTATE', 'BSTATE',
               'TPN', 'TIR', 'FORC', 'EXT']
 
-#: inputs that are not stored anywhere: clock, per-cell indices/coordinates
+#: integration and traffic-clock inputs, per-cell indices and coordinates
 TRANSIENT = [
     'ntstep', 'icell', 'iblock', 'dt',
-    'IYEAR', 'IMONTH', 'IDAY', 'IHOUR', 'IMIN', 'ISEC', 'ZTIME',
+    'IHOUR', 'IMIN', 'ISEC',
     'FR_URB', 'ZLON', 'ZLAT',
 ]
 

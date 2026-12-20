@@ -568,8 +568,8 @@ DO i = ivstart, ivend
     teb_troad_before(i:i,:) = TSTATE%XT_ROAD(1:1,:)
   ZINV_L_TOWN_PREV = 0.
   IF (LTOWN_DYNCORR .AND. ntstep /= 0) ZINV_L_TOWN_PREV(1) = teb_inv_l_town_prev(i)
-  CALL CALL_DRIVER (ntstep, 1, iblock, dt, teb_year, teb_month, teb_day, teb_hour, teb_min, &
-                    teb_sec, teb_hour_seconds(1), sa_uc(i), lon_teb(i), lat_teb(i), FORC, EXT, &
+  CALL CALL_DRIVER (ntstep, 1, iblock, dt, teb_hour, teb_min, teb_sec, &
+                    sa_uc(i), lon_teb(i), lat_teb(i), FORC, EXT, &
                     teb_tch_gd(i), teb_tcm_gd(i), &
                     DMT, TOPTS, TPARAMS, BOPTS, BPARAMS, TSTATE, BSTATE, TPN, TIR, &
                     PINV_L_TOWN_PREV=ZINV_L_TOWN_PREV)

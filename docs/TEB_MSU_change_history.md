@@ -1,6 +1,6 @@
 # TEB-MSU change history
 
-Selected repository history through 2026-12-18.
+Selected repository history through 2026-12-20.
 
 | Commit | Date | Author | Files changed | Brief description |
 | --- | --- | --- | ---: | --- |
@@ -149,4 +149,5 @@ Selected repository history through 2026-12-18.
 | [`3d04800`](https://github.com/mkolennikova/TEB-MSU/commit/3d04800346bbc460952fc3e71833cb02b88f991c) | 2026-12-18 | mvarentsov | 21 | Unify positive FAI and material profile input in both trees, including per-cell overrides in src_dev. Apply scalar heat capacity and conductivity to all layers in src_ctrl and update CAPITOUL, regression tests and migration guidance. |
 | [`602ad0f`](https://github.com/mkolennikova/TEB-MSU/commit/602ad0f2597b23b26374401c7a0f2ff4b5133e3f) | 2026-12-18 | mvarentsov | 7 | Support per-cell road, roof and snow momentum roughness in the src_dev offline namelist. Validate each value and document the defaults, road height limit and block tests. |
 | [`55fbdc2`](https://github.com/mkolennikova/TEB-MSU/commit/55fbdc2b7ec39e6372962fd897986f79e5553410) | 2026-12-18 | mvarentsov | 21 | Accept unindexed FAI and material profiles including layer thickness in both trees. Use explicit cell lists and per-cell profile overrides in src_dev, retain defaults and update checkpoints, tests and migration guidance. |
-| Uncommitted | 2026-12-18 | mvarentsov | N/A | Move NUTC_HOUR from TEB options to column parameters in src_dev while keeping teb_utc_hour scalar in the namelist and host API. Update the container guide and inventory and use the +3 h default in the traffic heat test. |
+| [`b4ba60f`](https://github.com/mkolennikova/TEB-MSU/commit/b4ba60fc8b3078798aa0207ba69a24546c3f9420) | 2026-12-18 | mvarentsov | 8 | Move NUTC_HOUR from TEB options to column parameters in src_dev while keeping teb_utc_hour scalar in the namelist and host API. Update the container guide and inventory and use the +3 h default in the traffic heat test. |
+| Uncommitted | 2026-12-19 | mvarentsov | N/A | Move UTC time to FORC, drop duplicate layer counts and the time step from the options, and make TOPTS and BOPTS read-only in physics. Use the disabled-by-default LCCH_DOE2 flag and update the container guide and inventories. |

@@ -209,7 +209,7 @@ TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
 !
 !*      0.1    declarations of arguments
 !
-TYPE(TEB_OPTIONS_t), INTENT(INOUT) :: TOPTS
+TYPE(TEB_OPTIONS_t), INTENT(IN)    :: TOPTS
 ! 'UNIF' : classical TEB version, all walls are identical
 ! 'TWO ' : the two opposite walls are different & receive different solar energy
 TYPE(TEB_t), INTENT(INOUT) :: TSTATE

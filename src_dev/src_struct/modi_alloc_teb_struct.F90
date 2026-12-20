@@ -15,17 +15,15 @@ INTERFACE
 !
 !   ##########################################################################
     SUBROUTINE ALLOC_TEB_STRUCT(KROOF_LAYER,KROAD_LAYER,KWALL_LAYER,KFLOOR_LAYER, &
-                                TOPTS,TSTATE,BOPTS,BSTATE,TPN,TIR                           )
+                                TSTATE,BSTATE,TPN,TIR)
 !   ##########################################################################
 !
 !
 !*      0.1    Declarations of arguments
 !
 !
-USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t
 USE MODD_TEB_n, ONLY : TEB_t
 USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
-USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
 USE MODD_BEM_n, ONLY : BEM_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 USE MODD_TEB_PANEL_n, ONLY : TEB_PANEL_t
@@ -37,9 +35,7 @@ INTEGER, INTENT(IN) :: KROOF_LAYER   ! number of roof layers
 INTEGER, INTENT(IN) :: KROAD_LAYER   ! number of road layers
 INTEGER, INTENT(IN) :: KWALL_LAYER   ! number of wall layers
 INTEGER, INTENT(IN) :: KFLOOR_LAYER  ! number of floor layers
-TYPE(TEB_OPTIONS_t),   INTENT(INOUT) :: TOPTS
 TYPE(TEB_t),           INTENT(INOUT) :: TSTATE
-TYPE(BEM_OPTIONS_t),   INTENT(INOUT) :: BOPTS
 TYPE(BEM_t),           INTENT(INOUT) :: BSTATE
 TYPE(TEB_PANEL_t),     INTENT(INOUT) :: TPN
 TYPE(TEB_IRRIG_t),     INTENT(INOUT) :: TIR

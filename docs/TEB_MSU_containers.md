@@ -39,15 +39,15 @@ Previously all five kinds used flat arguments: physics signatures grew to hundre
 | Name | Type | File | Fields | Role |
 | --- | --- | --- | --- | --- |
 | `DMT` | `DIAG_MISC_TEB_t` | `src_struct/modd_diag_misc_tebn.F90` | 246 | Fluxes, absorption, town aggregates, snow, garden/roof, road/roof MRT, canyon UTCI and two interstep inputs (§3) |
-| `TOPTS` | `TEB_OPTIONS_t` | `src_struct/modd_teb_optionn.F90` | 28 param + 2 work + 3 reserved | TEB options: schemes, flags, garden/roof type |
+| `TOPTS` | `TEB_OPTIONS_t` | `src_struct/modd_teb_optionn.F90` | 25 param + 3 reserved | TEB schemes and flags, read-only in physics |
 | `TPARAMS` | `TEB_PARAMS_t` | `src_struct/modd_teb_paramsn.F90` | 42 param + 4 flux | Geometry, materials, anthropogenic fluxes and the traffic UTC offset |
 | `TSTATE` | `TEB_t` | `src_struct/modd_tebn.F90` | 10 state + 1 reserved | TEB prognostic state: roof, road, walls, canyon, snow |
-| `BOPTS` | `BEM_OPTIONS_t` | `src_struct/modd_bem_optionn.F90` | 5 param | BEM options: air-conditioning type, coil, autosize |
+| `BOPTS` | `BEM_OPTIONS_t` | `src_struct/modd_bem_optionn.F90` | 4 param | BEM options for air conditioning, coil types and autosizing, read-only in physics |
 | `BPARAMS` | `BEM_PARAMS_t` | `src_struct/modd_bem_paramsn.F90` | 40 param | BEM static parameters: floors, HVAC, windows |
 | `BSTATE` | `BEM_t` | `src_struct/modd_bemn.F90` | 9 state + 8 work + 2 reserved | BEM state: floor/mass temperatures, windows, HVAC accumulators |
 | `TPN` | `TEB_PANEL_t` | `src_struct/modd_teb_paneln.F90` | 4 param + 1 state | Solar panels: fraction, albedo, efficiency, temperature |
 | `TIR` | `TEB_IRRIG_t` | `src_struct/modd_teb_irrign.F90` | 6 param + 13 reserved | Road irrigation schedule |
-| `FORC` | `TEB_FORCING_t` | `src_struct/modd_teb_forcingn.F90` | 22 work | Substep forcing: 14 raw host quantities + 8 derivatives (pressure/Exner functions, density, wind speed, solar time/position, direct/diffuse SW) |
+| `FORC` | `TEB_FORCING_t` | `src_struct/modd_teb_forcingn.F90` | 23 work | UTC timestamp, 14 atmospheric inputs and 8 derived quantities |
 | `EXT` | `TEB_EXT_SURF_t` | `src_struct/modd_teb_ext_surfn.F90` | 20 work | Host-computed external garden/greenroof state and fluxes: momentum roughness, external ratios, albedo, emissivity, temperature, humidity, fluxes, evaporation, runoff |
 
 The eleven containers hold **466 fields**. The 246 fields in `DMT` are checked by `python_tests/check_diag_container.py`. The other 220 fields are classified by `python_tests/container_fields_inventory.py` as `param`, `flux`, `state`, `work` or `reserved`.
@@ -100,19 +100,19 @@ Layer procedures:
 
 | Procedure | Action |
 | --- | --- |
-| `TEB_HOST_ENSURE(KNVEC, KROOF, KROAD, KWALL, KFLOOR)` | Lazy allocation of all eleven containers per thread; recreation when layer counts change |
+| `TEB_HOST_ENSURE(KNVEC, KROOF, KROAD, KWALL, KFLOOR)` | Initialize options and allocate the per-thread workspace on demand. Recreate it when layer counts change. |
 | `TEB_FILL_PARAMS(KSTART, KEND, …)` | Write namelist configuration into `TOPTS/TPARAMS/BOPTS/BPARAMS/TPN/TIR`, only within `KSTART:KEND` |
 | `TEB_FILL_DERIVED(KSTART, KEND, …)` | Derive static geometry, sky-view factors, BEM morphology and window optics |
-| `TEB_FILL_FORCING(KSTART, KEND, …)` | Populate raw host forcing and derivatives in `FORC` |
+| `TEB_FILL_FORCING(KSTART, KEND, …)` | Load the UTC timestamp and atmospheric inputs and compute derived quantities in `FORC`. |
 | `TEB_FILL_EXT(KSTART, KEND, PDT, …)` | Load garden and greenroof state, fluxes and external ratios into `EXT`. Convert runoff to a rate (`/PDT`). |
 | `TEB_BIND_STATE(KSTART, KEND, …)` | Copy host state into the `TSTATE`/`BSTATE` window |
 | `TEB_INIT_STATE(KSTART, KEND)` | Cold-start state at the first model step (`ntstep == 0`), called by `teb_interface` before `CALL_DRIVER` |
 | `TEB_UNBIND_STATE(KSTART, KEND, …)` | Copy updated state back to the host |
-| `TEB_HOST_FINAL` | Deallocate all containers at run end |
+| `TEB_HOST_FINAL` | Release the workspace at run end. |
 
-**Allocation.** `TEB_HOST_ENSURE` calls `ALLOC_TEB_STRUCT` for `TOPTS`, `TSTATE`, `BOPTS`, `BSTATE`, `TPN`, `TIR`; `ALLOC_TEB_PARAMS` for `TPARAMS`; `ALLOC_BEM_PARAMS` for `BPARAMS`; `DIAG_MISC_TEB_ALLOC` for `DMT`; `ALLOC_TEB_FORCING` for `FORC`; and `ALLOC_TEB_EXT_SURF` for `EXT`. `TPARAMS`/`BPARAMS` were separated from `TEB_t`/`BEM_t` so state holds only prognostic quantities and static data are stored separately and passed through explicit `TPARAMS`/`BPARAMS` arguments.
+**Allocation.** `TEB_HOST_ENSURE` initializes `TOPTS` and `BOPTS` with `TEB_OPTIONS_INIT` and `BEM_OPTIONS_INIT`. It calls `ALLOC_TEB_STRUCT` for `TSTATE`, `BSTATE`, `TPN` and `TIR`. Dedicated procedures allocate `TPARAMS`, `BPARAMS`, `DMT`, `FORC` and `EXT`. The layer counts from the public API determine the workspace array shapes. The floor requires five layers.
 
-**Population.** `TEB_FILL_PARAMS` writes namelist values directly in `teb_interface`, where configuration is known. `CALL_DRIVER` no longer copies arguments into containers; only derived assignments computed from its local variables remain (`TEB_FILL_DERIVED`, history records 63–67).
+**Population.** `TEB_FILL_PARAMS` applies the configured options before calling the physics. `TEB_FILL_DERIVED` populates derived parameters. `CALL_DRIVER` and all physics routines receive both option containers with `INTENT(IN)`.
 
 **State.** `TEB_BIND_STATE` and `TEB_UNBIND_STATE` copy values using `=`, although container fields are pointers. They transfer 30 host-state fields (20 in `TSTATE`, 10 in `BSTATE`, including snow components). `LSHADE` is additionally loaded as an option and `XALB_WIN` exported as a derived diagnostic. The host owns the state of all columns.
 
@@ -159,20 +159,20 @@ run_teb_offline
       → block/layer validation; ivstart:ivend mask, sa_uc>0
       → TEB_LOG_AT_CADENCE(ntstep)   one decision for all blocks of the step
       → INI_CSTS             physical constants
-      → TEB_HOST_ENSURE(1,…) allocate 11 containers (first nonempty call)
+      → TEB_HOST_ENSURE(1,…) initialize options and allocate workspace
       → loop over urban columns i:
           → TEB_FILL_PARAMS      TOPTS/TPARAMS/BOPTS/BPARAMS/TPN/TIR ← inputs i
           → TEB_FILL_DERIVED     derived static data (morphology, window optics)
-          → TEB_FILL_FORCING     FORC ← forcing of column i
+          → TEB_FILL_FORCING     FORC ← UTC timestamp and forcing of column i
           → TEB_FILL_EXT         EXT ← external surfaces of column i
           → TEB_BIND_STATE       TSTATE/BSTATE ← state of column i
           → TEB_INIT_STATE       cold start, only at ntstep == 0
             or load              previous u*, roof CD and 1/L for ZIL2008, ntstep > 0
           → road snapshot        OPTIONAL teb_troad_before, after cold start
-          → CALL_DRIVER (28 dummy), icell=1       src_driver/call_driver.F90
-              → TEB_GARDEN (29 arguments)         src_teb/teb_garden.F90
-                  reads/writes TOPTS/TPARAMS/TSTATE/BOPTS/BPARAMS/BSTATE/TPN/TIR/DMT
-                  reads FORC and EXT
+          → CALL_DRIVER (24 arguments), icell=1   src_driver/call_driver.F90
+              → TEB_GARDEN (27 arguments)          src_teb/teb_garden.F90
+                  reads TOPTS, BOPTS, FORC and EXT
+                  passes parameters, state and diagnostics to the physics
           → export u*/CD/1/L    values for the next host substep
           → TEB_UNBIND_STATE     state of column i ← TSTATE/BSTATE
           → OPTIONAL OUT         current results into host position i
@@ -232,9 +232,11 @@ Two qualifications:
 
 Six `_ATM` fields remain flat: `PAC_GREENROOF_ATM`, `PCD_GREENROOF_ATM`, `PCDN_GREENROOF_ATM`, `PCH_GREENROOF_ATM`, `PRI_GREENROOF_ATM`, `ZZ0H_GREENROOF_ATM`. Greenroofs have no branches and exchange only with forcing level.
 
-### 5.2 `TOPTS` — TEB options (`TEB_OPTIONS_t`, 28 param + 2 work + 3 reserved)
+### 5.2 `TOPTS` — TEB options (`TEB_OPTIONS_t`, 25 param + 3 reserved)
 
-The block options include surface switches `LGARDEN` and `LGREENROOF`, model names `CTYPE_GARDEN` and `CTYPE_GREENROOF`, `LGREENROOF_EXT`, `CBEM`, `CTYPE_WIND`, `LSOLAR_PANEL`, `LCBS_SCHEME`, `XTAU_HW_THRESH` and `XTAU_HW_WIDTH`, the three `CEXCH_*` methods and both town stability corrections. `CALL_DRIVER` fills the work fields `TTIME` and `XTSTEP` every step.
+The block options include surface switches `LGARDEN` and `LGREENROOF`, model names `CTYPE_GARDEN` and `CTYPE_GREENROOF`, `LGREENROOF_EXT`, `CBEM`, `CTYPE_WIND`, `LSOLAR_PANEL`, `LCBS_SCHEME`, `XTAU_HW_THRESH` and `XTAU_HW_WIDTH`, the three `CEXCH_*` methods and both town stability corrections.
+
+`LCCH_DOE2` is an internal logical option for exterior convection between the roof and the atmosphere and between walls and canyon air. It defaults to `.FALSE.`, which selects the configured roof exchange and the standard wall formula. `.TRUE.` selects DOE-2 for both. The flag is independent of the building energy model selected by `CBEM`. `TEB_OPTIONS_INIT` also initializes `LCANOPY` to `.FALSE.`.
 
 `teb_interface` parses all five selectors once per call before the column loop. `TEB_FILL_PARAMS` copies the resulting `TEB_Z0H_RULE_t` values to `TZ0H_ROAD`, `TZ0H_ROOF`, `TZ0H_TOWN`, `TZ0H_GARDEN` and `TZ0H_GREENROOF`. Each rule has a `CFORM` tag. Only `RATIO` uses the numeric `XRATIO` payload. `KANDA07` and `BRUT82` use local flow conditions. `EXTERNAL` obtains a ratio from `EXT`. Thermal lengths are computed within the applicable exchange paths. The exchange algorithm is selected independently.
 
@@ -256,9 +258,9 @@ Formats 7 and 8 store all three roughness arrays in block order. Formats 4–6 r
 
 Surface prognostics: `XT_ROOF/ROAD/WALL_A/WALL_B`, `XT_CANYON`, `XQ_CANYON`, `XWS_ROOF/ROAD`, snow (`TSNOW_ROOF/ROAD` with `WSNOW`, `T`, `RHO`, `ALB`, `EMIS`, `TS`, `SCHEME`). `TEB_GARDEN` sets `TSNOW_*%SCHEME` from `HSNOW_ROOF/HSNOW_ROAD` (previously the wrapper did this).
 
-### 5.5 `BOPTS` — BEM options (`BEM_OPTIONS_t`, 5 param)
+### 5.5 `BOPTS` — BEM options (`BEM_OPTIONS_t`, 4 param)
 
-Air-conditioning/coil type: `CCOOL_COIL`, `CHEAT_COIL`, `LBEM_AC`, `LAUTOSIZE`, `NFLOOR_LAYER` (layer count from `teb_nfloor_layer`).
+`CCOOL_COIL` and `CHEAT_COIL` select the coil types. `LBEM_AC` enables air conditioning. The host initializes the internal autosizing flag `LAUTOSIZE` to `.FALSE.`.
 
 ### 5.6 `BPARAMS` — BEM parameters (`BEM_PARAMS_t`, 40 param)
 
@@ -279,14 +281,17 @@ Irrigation schedule: `LPAR_RD_IRRIG`, `XRD_START/END_MONTH`, `XRD_START/END_HOUR
 
 ---
 
-### 5.10 `FORC` — substep forcing (`TEB_FORCING_t`, 22 work)
+### 5.10 `FORC` — substep forcing (`TEB_FORCING_t`, 23 work)
 
-The **layer** (`TEB_FILL_FORCING`) fills this container; only physics/output read it. It replaced 19 separate arguments carrying the same quantities from `CALL_DRIVER` to `TEB_GARDEN` and removed driver reads of global `MODD_FORC_ATM` arrays.
+`TEB_FILL_FORCING` fills this container for each active column. The physics and output routines read it.
 
 | Group | Fields | Source |
 | --- | --- | --- |
+| Time | `TTIME` | UTC date and seconds since midnight from `teb_interface` |
 | Raw | `XU`, `XV`, `XTA`, `XQA`, `XPS`, `XZS`, `XRAIN`, `XSNOW`, `XLW`, `XDIR_SW`, `XSCA_SW`, `XZREF`, `XUREF`, `XCO2` | `teb_interface` arguments, `KSTART:KEND` window |
 | Derived | `XPA`, `XEXNS`, `XEXNA`, `XRHOA`, `XVMOD`, `XTSUN`, `XZENITH`, `XAZIM` | `TEB_FILL_FORCING` |
+
+The building occupancy calendar uses `TTIME%TDATE` and local solar time `XTSUN`. Road watering uses the UTC month from `TTIME%TDATE%MONTH`. Integration uses the separate time-step argument `dt`.
 
 * `XDIR_SW`/`XSCA_SW` are **after** horizon correction (`ZCOEF`) and circumsolar partitioning (`CIRCUMSOLAR_RAD`): physics inputs, not raw host `swdir_s`/`swdifd_s`.
 * `XQA` is **specific** humidity in kg/kg (host `qv`, physics `PQA`), distinct from offline-reader `MODD_FORC_ATM%XQA` in kg/m³.
@@ -321,10 +326,10 @@ The **layer** (`TEB_FILL_FORCING`) fills this container; only physics/output rea
 | Procedure | File | Arguments |
 | --- | --- | --- |
 | `teb_interface` | `src_api/sfc_teb.F90` | **221** (164 required + 44 OPTIONAL OUT + 12 OPTIONAL IN + 1 OPTIONAL INOUT). The two ratio arrays are conditional on `EXTERNAL`. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
-| `CALL_DRIVER` | `src_driver/call_driver.F90` | **28** dummy = 14 transient + 2 host-export + 1 host-state + 11 container |
-| `TEB_GARDEN` | `src_teb/teb_garden.F90` | **29** = 2 indices + 11 containers + 5 flags/strings + 4 coupling coefficients + 1 `KSW` + 2 (`PH_TRAFFIC`, `PTSTEP`) + 2 (`KDAY`, `PTIME`) + 2 conductances (`PCH_GD`, `PCD_GD`) |
+| `CALL_DRIVER` | `src_driver/call_driver.F90` | **24** = 10 transient + 2 host-export + 1 host-state + 11 containers |
+| `TEB_GARDEN` | `src_teb/teb_garden.F90` | **27** = 2 indices + 11 containers + 5 flags/strings + 4 coupling coefficients + 1 `KSW` + 2 (`PH_TRAFFIC`, `PTSTEP`) + 2 conductances (`PCH_GD`, `PCD_GD`) |
 
-`CALL_DRIVER` belongs to `MODI_CALL_DRIVER`, with signatures checked by the compiler on every call. Its eleven container dummies are `DMT, TOPTS, TPARAMS, BOPTS, BPARAMS, TSTATE, BSTATE, TPN, TIR, FORC, EXT`. The 14 transient arguments are time, cell indices, coordinates and urban fraction; two host exports are garden conductances `ZCH_GD` (OUT) and `ZCD_GD` (INOUT: previous host CD and new result). `PINV_L_TOWN_PREV` passes active-column `1/L` history.
+`CALL_DRIVER` belongs to `MODI_CALL_DRIVER`, with signatures checked by the compiler on every call. Its eleven container arguments are `DMT, TOPTS, TPARAMS, BOPTS, BPARAMS, TSTATE, BSTATE, TPN, TIR, FORC, EXT`. The ten transient arguments carry the step number, integration step, the integer hour, minute and second for traffic, the cell and block indices, the coordinates and the urban fraction. The two host exports are garden conductances `ZCH_GD` (OUT) and `ZCD_GD` (INOUT). `PINV_L_TOWN_PREV` passes the active column's `1/L` history.
 
 Five `TEB_GARDEN` flags/strings (`OGREENROOF_EXT`, `HIMPLICIT_WIND`, `PBEM_AC`, `HSNOW_ROOF`, `HSNOW_ROAD`) are call options/parameters not moved into containers; `CALL_DRIVER` passes them as actual arguments. `KSW` (spectral-band count) remains an argument, bounding the loop over the single `PDIR_SW`/`PSCA_SW` band.
 
@@ -336,8 +341,8 @@ Five `TEB_GARDEN` flags/strings (`OGREENROOF_EXT`, `HIMPLICIT_WIND`, `PBEM_AC`, 
 | --- | --- |
 | `python_tests/check_diag_container.py` | Four matching lists (`DMT`, `NULLIFY`, `ALLOCATE`, `DEALLOCATE`) of 246 fields, including `TEB_CBS_BRANCH_t` components for both instances (`CAN`, `ATM`) |
 | `python_tests/check_diag_producers.py` | Producer for each flat/two-level `DMT` field (`CAN%…`/`ATM%…`): direct assignment or `INTENT(OUT/INOUT)` dummy (legacy `!OUT`); `= XUNDEF` is not a producer; `XIRRIG_GARDEN` is `reserved` |
-| `python_tests/container_fields_inventory.py` | Categories for ten types (`param`/`flux`/`state`/`work`/`reserved`/`dead`), including `FORC` (22 `work`) and `EXT` (20 `work`), with bidirectional contract checking: undeclared field → `UNCLASSIFIED`, declared but unreferenced → `dead`, removed from code → `STALE TABLE`; `--strict` treats `dead` as an error; `--enforce-param` allows only the driver or `TEB_HOST` layer to write `param`/`flux`. The ten types contain 220 fields in total. |
-| `python_tests/call_signature_inventory.py` | `CALL_DRIVER` signature classes `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 28`) |
+| `python_tests/container_fields_inventory.py` | Classifies the 215 fields across ten types, including 23 in `FORC` and 20 in `EXT`. `--strict` rejects unused fields outside the reserved category. `--enforce-param` checks the ownership rules for parameters and fluxes. |
+| `python_tests/call_signature_inventory.py` | `CALL_DRIVER` signature classes `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 24`) |
 | `python_tests/container_ab_compare.py` | Two binaries on `tests/CAPITOUL`: bitwise field-by-field CSV comparison, header, row count and SHA-256 |
 | `python_tests/container_ab_matrix.py` | Same across configurations; `--set`: `base` — 13 namelist configurations (BEM, garden/roof modes, panels, CBS); `ext` — 13 container-coverage configurations (3/50 m forcing heights, roof `EXT_NEU`, both external surfaces, CBS at `urb_h_bld` 10/40 and `urb_h2w` 0.1/0.3/0.5/0.75, external garden + CBS); `opt` — 3; `all` — 29. Physics compared by column name, `RUNOFF_*` and `EMU_*` against separate candidate files; summaries `summary_matrix.csv` / `summary_matrix_<set>.csv` |
 | `python_tests/bem_option_sensitivity.py` | BEM option sensitivity and A/B. Each option uses two namelists (off/on) and four runs (ref/new × off/on). Checks bitwise candidate/reference equality for the same namelist and a material off/on response in observed columns (`max_rel > 1e-6`, excluding 1 ulp artifacts). Covers shading (`teb_lshade`), air conditioning (`teb_lbem_ac`) and ventilation (`teb_ctype_natvent` set to `AUTO` or `MECH`). Writes `bem_sensitivity/summary_bem_sensitivity.csv`. |
@@ -345,8 +350,10 @@ Five `TEB_GARDEN` flags/strings (`OGREENROOF_EXT`, `HIMPLICIT_WIND`, `PBEM_AC`, 
 ```powershell
 python python_tests/check_diag_container.py
 python python_tests/check_diag_producers.py
-python python_tests/container_fields_inventory.py
-python python_tests/call_signature_inventory.py
+python -B python_tests/container_fields_inventory.py --strict --enforce-param `
+    --out-root W:/Work_TEB/TEB-Ru/container-inventory
+python -B python_tests/call_signature_inventory.py --strict --expect 24 `
+    --out-root W:/Work_TEB/TEB-Ru/container-inventory
 python python_tests/container_ab_compare.py --ref-exe build/TEB_offline_dev_ref.exe `
     --new-exe build/TEB_offline_dev.exe
 python python_tests/container_ab_matrix.py                  # --set base (default)

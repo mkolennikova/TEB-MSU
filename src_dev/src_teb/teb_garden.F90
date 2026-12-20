@@ -5,7 +5,7 @@
 !     #########
     SUBROUTINE TEB_GARDEN (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TPN, TIR, DMT, &
                            OGREENROOF_EXT, HIMPLICIT_WIND, PBEM_AC, FORC, EXT, HSNOW_ROOF, HSNOW_ROAD, PPEW_A_COEF, &
-                           PPEW_B_COEF, PPEW_A_COEF_LOWCAN, PPEW_B_COEF_LOWCAN, KSW, PH_TRAFFIC, PTSTEP, KDAY, PTIME, &
+                           PPEW_B_COEF, PPEW_A_COEF_LOWCAN, PPEW_B_COEF_LOWCAN, KSW, PH_TRAFFIC, PTSTEP, &
                            PCH_GD, PCD_GD, TPARAMS, BPARAMS)
 !   ##########################################################################
 !
@@ -61,6 +61,7 @@
 !!        Assemble pedestrian radiation from the active road and roof tiles.
 !!      12/2026 -- OpenAI Codex
 !!        Resolve the vegetation ratios once per column for drag and fluxes.
+!!        Read the UTC timestamp from the forcing.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -76,7 +77,6 @@ USE MODD_TEB_FORCING_n, ONLY : TEB_FORCING_t
 USE MODD_TEB_EXT_SURF_n, ONLY : TEB_EXT_SURF_t
 USE MODD_DIAG_MISC_TEB_n, ONLY : DIAG_MISC_TEB_t
 !
-USE MODD_TYPE_DATE_SURF,    ONLY: DATE_TIME
 USE MODD_CSTS,              ONLY: XTT, XSTEFAN
 USE MODD_SURF_PAR,          ONLY: XUNDEF, teb_snow_check, XTEB_SNOW_RATE_MIN
 USE MODD_SNOW_PAR,          ONLY: XEMISSN, XANSMAX
@@ -114,9 +114,9 @@ TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
 INTEGER                           :: icell
 INTEGER                           :: iblock 
 !
-TYPE(TEB_OPTIONS_t), INTENT(INOUT) :: TOPTS
+TYPE(TEB_OPTIONS_t), INTENT(IN)    :: TOPTS
 TYPE(TEB_t), INTENT(INOUT) :: TSTATE
-TYPE(BEM_OPTIONS_t), INTENT(INOUT) :: BOPTS
+TYPE(BEM_OPTIONS_t), INTENT(IN)    :: BOPTS
 TYPE(BEM_t), INTENT(INOUT) :: BSTATE
 TYPE(TEB_PANEL_t), INTENT(INOUT) :: TPN
 TYPE(TEB_IRRIG_t), INTENT(INOUT) :: TIR
@@ -156,16 +156,9 @@ REAL, DIMENSION(:)  , INTENT(INOUT)   :: PCD_GD  ! garden  surf. exchange coeffi
 !* value of the previous sub-step (they are persistent in DMT)
 !
 !
-! new arguments created after BEM
-!
-INTEGER             , INTENT(IN)    :: KDAY  ! Simulation day
-! new argument for the UTCI calculation
 !* potential garden fluxes per m2 of garden (see GARDEN): the flux that the single
 !* garden surface would release if the whole exchange went through the canyon air
 !* (CAN) or directly to the air of the forcing level (ATM). Diagnostics only.
-!
-! new arguments for shading, schedule or natural ventilation
-REAL                , INTENT(IN)     :: PTIME  ! current time since midnight (UTC, s)
 !
 !* arguments for solar panels
 !
@@ -602,7 +595,8 @@ ENDIF
 !* when building in unoccupied, target temperature is modified
 !
 IF (TOPTS%CBEM=="BEM") THEN
-  CALL BLD_OCC_CALENDAR(TOPTS%TTIME, FORC%XTSUN, TSTATE, BSTATE, 1., DMT%XTCOOL_TARGET, DMT%XTHEAT_TARGET, DMT%XQIN , TPARAMS, BPARAMS)
+  CALL BLD_OCC_CALENDAR(FORC%TTIME, FORC%XTSUN, TSTATE, BSTATE, 1., &
+                        DMT%XTCOOL_TARGET, DMT%XTHEAT_TARGET, DMT%XQIN, TPARAMS, BPARAMS)
 ENDIF
 !
 !-------------------------------------------------------------------------------
@@ -711,8 +705,9 @@ CALL TEB  (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TIR, DMT, HIMPLICIT_WIND
            ZLW_S_TO_WB, ZLW_S_TO_R, ZLW_S_TO_NR, ZLW_NR_TO_WA, ZLW_NR_TO_WB,     &
            ZLW_NR_TO_WIN, ZLW_WA_TO_WIN, ZLW_WB_TO_WIN, ZLW_G_TO_WIN,            &
            ZLW_R_TO_WIN, ZLW_S_TO_WIN, ZLW_WIN_TO_WA, ZLW_WIN_TO_WB,             &
-           ZLW_WIN_TO_R, ZLW_WIN_TO_NR, KDAY, DMT%XEMIT_LW_FAC(1:1), ZEMIT_LW_RD,         &
-           DMT%XT_RAD_IND(1:1), DMT%XHU_BLD(1:1), PTIME, ZE_SHADING, DMT%XSNOW_MELT(1:1), DMT%XSNOWD_ROOF(1:1),         &
+           ZLW_WIN_TO_R, ZLW_WIN_TO_NR, FORC%TTIME%TDATE%MONTH, FORC%TTIME%TDATE%DAY, &
+           DMT%XEMIT_LW_FAC(1:1), ZEMIT_LW_RD, DMT%XT_RAD_IND(1:1), DMT%XHU_BLD(1:1), &
+           FORC%TTIME%TIME, ZE_SHADING, DMT%XSNOW_MELT(1:1), DMT%XSNOWD_ROOF(1:1),  &
            DMT%XSNOWD_ROAD(1:1), PCH_GD, PCD_GD, DMT%CAN%PCH_ROAD(1:1), DMT%XTCH_RF(1:1), DMT%XTCH_WL(1:1), DMT%XTCH_TOP(1:1), ILMO_ROAD,&
            ILMO_ROOF, ILMO_TOP, DMT%ATM%PCD_GARDEN(1:1), DMT%ATM%PCH_GARDEN(1:1) ,                         &
            DMT%CAN%PCD_ROAD(1:1), DMT%CAN%PCDN_ROAD(1:1), DMT%CAN%PRI_ROAD(1:1), DMT%CAN%ZZ0H_ROAD(1:1), &
@@ -1103,7 +1098,7 @@ IF (TOPTS%LGREENROOF) THEN
   !* diagnostic: the greenroof does not couple back to the canyon air)
   IF (.NOT. OGREENROOF_EXT .AND. TOPTS%CTYPE_GREENROOF /= 'EXT' .AND. &
       TOPTS%CTYPE_GREENROOF /= 'EXT_NEU') THEN
-    CALL GREENROOF(TOPTS%CTYPE_GREENROOF, HIMPLICIT_WIND, TOPTS%TTIME, FORC%XTSUN, PPEW_A_COEF, PPEW_B_COEF,  &
+    CALL GREENROOF(TOPTS%CTYPE_GREENROOF, HIMPLICIT_WIND, FORC%TTIME, FORC%XTSUN, PPEW_A_COEF, PPEW_B_COEF,  &
                    ZPET_A_COEF, ZPEQ_A_COEF, ZPET_B_COEF, ZPEQ_B_COEF, PTSTEP, FORC%XZREF,  &
     FORC%XUREF, FORC%XTA, FORC%XQA, FORC%XEXNS, FORC%XEXNA,FORC%XRHOA, FORC%XCO2, FORC%XPS, FORC%XRAIN, FORC%XSNOW, FORC%XZENITH,  &
                    ZREC_SW_RF, ZREC_LW_RF, FORC%XVMOD, EXT%XALB_GR, EXT%XEMIS_GR, EXT%XZ0_GR,  &

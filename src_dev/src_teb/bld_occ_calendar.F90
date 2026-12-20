@@ -45,7 +45,7 @@ TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
 !
 !! 1. declaration of arguments
 !
-TYPE(DATE_TIME), INTENT(INOUT) :: TPTIME
+TYPE(DATE_TIME), INTENT(IN) :: TPTIME
 REAL,   DIMENSION(:) , INTENT(IN) :: PTSUN  ! current solar time  (s, UTC)
 !
 TYPE(TEB_t), INTENT(INOUT) :: TSTATE
