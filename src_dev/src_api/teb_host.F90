@@ -48,11 +48,13 @@
 !!        Populate both option containers once per active block call.
 !!        Use caller-owned TEB options for deriving column geometry.
 !!        Apply resolved town length rules without reading text per column.
+!!        Use the shared canyon geometry for the host wall area index.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
 !
 !
+USE TEB_GEOMETRY, ONLY : TEB_WALL_AREA_INDEX
 USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t
 USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS
@@ -208,13 +210,6 @@ DO K = KSTART, KEND
 END DO
 !
 END SUBROUTINE TEB_FILL_PARAMS
-!
-PURE REAL FUNCTION TEB_WALL_AREA_INDEX(PHW_RATIO, PBLD_FRAC) RESULT(PWAI)
-! Area of both canyon walls per horizontal area of the urban tile.
-REAL, INTENT(IN) :: PHW_RATIO, PBLD_FRAC
-
-PWAI = 2. * PHW_RATIO * (1. - PBLD_FRAC)
-END FUNCTION TEB_WALL_AREA_INDEX
 !
 !------------------------------------------------------------------------------
 !*      1b.  DERIVED STATIC PARAMETERS OF THE URBAN SURFACE

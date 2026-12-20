@@ -295,7 +295,7 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         "teb_min": "0", "nsteps": "2", "forc_step": "1800", "hlev_teb": "28.",
     })
     cases = {"leap_day_without_final_newline": (params, forcing.rstrip("\r\n"), None)}
-    for key in ("teb_year", "teb_month", "teb_day", "teb_hour", "teb_min"):
+    for key in ("teb_year", "teb_month", "teb_day", "teb_hour", "teb_min", "nsteps", "forc_step"):
         missing = upstream.remove_namelist_items(forcing, "tebforcing", [key])
         cases["missing_" + key] = (params, missing, f"{key}: required in &tebforcing")
     for tag, overrides, error in (
@@ -323,10 +323,10 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     cases["forcing_ampersand_end"] = (params, forcing.rsplit("/", 1)[0] + "&end" + newline, None)
     dollar = re.sub(r"(?im)^([ \t]*)&tebforcing\b", r"\1$tebforcing", forcing, count=1)
     cases["forcing_dollar_end"] = (params, dollar.rsplit("/", 1)[0] + "$end" + newline, None)
-    cases["missing_forcing_step"] = (
-        params, upstream.remove_namelist_items(forcing, "tebforcing", ["forc_step"]),
-        {"ctrl": "forc_step: required in &tebforcing for src_ctrl", "dev_bugs": None},
-    )
+    # Include daylight when testing the shading default.
+    shade_forcing = apply_namelist_overrides(forcing, "tebforcing", {"nsteps": str(min(49, paths["full_steps"]))})
+    cases["shade_omitted"] = (upstream.remove_namelist_items(params, "tebopts", ["teb_lshade"]), shade_forcing, None)
+    cases["shade_off"] = (params, shade_forcing, None)
     for key, value, error in (
         ("teb_hroad_dir", "'BAD'", "expected UNIF or ORIE"),
         ("teb_wall_opt", "'BAD'", "expected UNIF or TWO"),
@@ -403,8 +403,14 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         cases[name] = (variants, forcing, expected)
     wang = apply_model_overrides(params, {"teb_ctype_wind": "'WANG'"})
     no_fai = upstream.remove_namelist_items(wang, "tebparams", ["teb_fai"])
-    cases["fai_omitted"] = (no_fai, forcing, None)
-    cases["fai_half"] = (apply_model_overrides(wang, {"teb_fai": "0.5"}), forcing, None)
+    fai_defaults = []
+    for i, (hw, fraction) in enumerate(((1.38158, .62), (.8, .25), (2., .45))):
+        geometry = apply_model_overrides(no_fai, {"urb_h2w": repr(hw), "urb_fr_bld": repr(fraction)})
+        fai = 2. * hw * (1. - fraction) / math.pi
+        left, right = f"omitted_{i}", f"geometry_{i}"
+        cases["fai_" + left] = (geometry, forcing, None)
+        cases["fai_" + right] = (apply_model_overrides(geometry, {"teb_fai": repr(fai)}), forcing, None)
+        fai_defaults.append((left, right))
     directions = ".1,.2,.3,.4,.5,.6,.7,.8"
     for name, selector, values, error in (
         ("scalar", "", ".23", None),
@@ -559,10 +565,12 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         for name in equivalent_literals:
             if (inputs / name / label / filename).read_bytes() != reference:
                 raise RuntimeError(f"Equivalent literals changed the output for {name} in {label}")
-        equivalent = [("scalar", "repeated")]
+        shade = (inputs / "shade_omitted" / label / filename).read_bytes()
+        if not shade or shade != (inputs / "shade_off" / label / filename).read_bytes():
+            raise RuntimeError(f"Omitted shading differs from explicit false in {label}")
+        equivalent = [("scalar", "repeated"), *fai_defaults]
         if label == "dev_bugs":
-            equivalent.append(("cell_list", "repeated"))
-        equivalent.append(("omitted", "half") if label == "ctrl" else ("cell", "repeated"))
+            equivalent.extend([("cell_list", "repeated"), ("cell", "repeated")])
         for left, right in equivalent:
             actual = (inputs / ("fai_" + left) / label / filename).read_bytes()
             expected = (inputs / ("fai_" + right) / label / filename).read_bytes()

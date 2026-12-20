@@ -167,8 +167,8 @@ In `&tebparams`, an unindexed scalar applies to the entire block. Both
 trees accept full profiles without indices for `teb_fai` (eight directions)
 and `urb_d_*`, `urb_hcap_*` and `urb_hcon_*` (one value per layer).
 In `src_dev`, use `key(:)` for exactly `nvec` values in input-cell order
-and `key(i,:)` for the profile of cell `i`. Defaults and the shared
-`&tebforcing` series are unchanged.
+and `key(i,:)` for the profile of cell `i`. All cells share one
+`&tebforcing` series.
 
 **Migrating existing files.** Change old cell lists to `key(:)`, remove
 `(:)` from old common profiles and change `(:,i)` to `(i,:)`. Review
@@ -222,8 +222,9 @@ Run the existing suite with a fresh external path:
 python -B python_tests/check_offline_block.py --out-root W:/Work_TEB/TEB-Ru/block-check-001
 ```
 
-The suite checks `nvec=1,2,7,16,31`, explicit parameter lists, common forcing,
-cell lists and profiles with `nvec=8` for FAI and `nvec=5` for materials,
+The suite checks `nvec=1,2,7,16,31`, explicit parameter lists, the window
+shading default, mandatory file-forcing fields, cell lists and profiles
+with `nvec=8` for FAI and `nvec=5` for materials,
 independent reference processes, masks, permutations, all three CSV streams and
 restart inside a runoff interval. Instrumented external API copies check both
 inter-step memory loads and their deliberate removal. `--quick` reduces the
@@ -250,10 +251,10 @@ The Fortran sources are split into two independent trees, each with its own `Mak
 | `src_dev/` | development line (branch `MV_devs`) with the modern I/O | `<BUILD_ROOT>/lib/libteb.a` and `<BUILD_ROOT>/bin/TEB_offline_dev.exe` |
 | `src_ctrl/` | control line based on the first commit `582c3ab`, with common D7–D9 fixes and single-cell namelist input | executable selected with absolute external `OBJDIR` and `EXEC` |
 
-Both trees share `tests/`, `python/` and `docs/`. Dev builds the offline host
-through its common library; ctrl retains its existing Makefile and numerical
-flags. Both write the same columns to the per-cell tables
-`TEB_output_b<block>_c<cell>.csv`, so runs of the two trees can be compared line by line.
+Both trees share the namelist readers and canyon geometry functions in
+`src_common/` as well as `tests/`, `python/` and `docs/`. The
+[comparison test](python_tests/ctrl_dev_base_test/README.md) matches the
+common fields in `TEB_output.csv` (ctrl) and `TEB_output_b1_c1.csv` (dev).
 
 For a controlled comparison of inherited defects D1–D5 and D10, build `src_dev`
 with `CPPDEFS=-DTEB_UPSTREAM_CONS_BUGS`. The normal build keeps the corrected
@@ -323,12 +324,16 @@ documented defaults apply to optional settings that are omitted.
 `src_ctrl` reports item details and the first failing assignment when
 reading the forcing namelist.
 
-Integer items must be written without a decimal point: `teb_year`, `teb_month`,
-`teb_day`, `teb_hour`, `teb_min`, `nsteps` and `teb_utc_hour` are INTEGER items and a
-real value (`teb_hour = 0.0`) makes the READ fail at that entry. The start date/time
-items of the forcing namelist have **no default value** any more and are validated
-(range check): a run without a valid start date cannot start. The start date, the end
-date of the run, the forcing window and the location are echoed in the log.
+In [`&tebforcing`](docs/TEB_MSU_variables_description.md#13-tebforcing),
+both offline drivers require `forcing_path`, the five UTC start fields
+(`teb_year`, `teb_month`, `teb_day`, `teb_hour`, `teb_min`), the record count
+`nsteps` and the interval `forc_step` in seconds.
+Write the UTC fields, `nsteps` and `teb_utc_hour` as integers without decimal
+points. A complete run spans `nsteps - 1` forcing intervals.
+
+Both trees derive omitted `teb_fai` from the canyon geometry and default
+`teb_lshade` to `.FALSE.`. The [input and migration rules](docs/TEB_MSU_variables_description.md#21-input-rules)
+describe how to reproduce earlier runs that relied on implicit settings.
 
 ### Model Output
 

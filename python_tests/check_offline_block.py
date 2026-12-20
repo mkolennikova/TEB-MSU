@@ -575,6 +575,18 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             raise AssertionError('The sensitivity checker missed the intentional broadcast error')
 
     def unified_namelists(self):
+        cfg = dict(nvec=3, nblocks=2, nsteps=4, profile='BEM')
+        omitted = self.run(**cfg, parameters={'teb_lshade': None})
+        off = self.run(**cfg, parameters={'teb_lshade': '.FALSE.'})
+        on = self.run(**cfg, parameters={'teb_lshade': '.TRUE.'})
+        for dump, expected in ((omitted, 0.), (off, 0.), (on, 1.)):
+            field = dump.field('teb_lshade')
+            if any(row.data[field] != expected for row in dump.records):
+                raise AssertionError(f'Incorrect shading option in {dump.directory}')
+        if (omitted.directory / 'records.bin').read_bytes() != (off.directory / 'records.bin').read_bytes():
+            raise AssertionError('Omitted shading differs from explicit false')
+        self.record('window_shading_default', nvec=3, nblocks=2)
+
         # Scalar expansion must agree with explicit lists and independent runs.
         for profile in ('DEF', 'BEM_WANG', 'COMBINED_EXT'):
             scalar = self.run(nvec=7, profile=profile)
@@ -1332,9 +1344,26 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         case.mkdir(parents=True)
         shutil.copytree(ROOT / 'tests' / 'CAPITOUL' / 'input', case / 'input')
         forcing = case / 'forcing.nml'
-        write_nml(forcing, 'tebforcing', dict(forcing_path=(case / 'input').as_posix() + '/',
-                  lon_teb=1.3, lat_teb=43.484, hlev_teb=28., teb_year=2004, teb_month=2, teb_day=20,
-                  teb_hour=0, teb_min=0, nsteps=9, forc_step=1800.))
+        values = dict(forcing_path=(case / 'input').as_posix() + '/',
+                      lon_teb=1.3, lat_teb=43.484, hlev_teb=28., teb_year=2004, teb_month=2, teb_day=20,
+                      teb_hour=0, teb_min=0, nsteps=9, forc_step=1800.)
+        write_nml(forcing, 'tebforcing', values)
+        for key in ('nsteps', 'forc_step'):
+            out = case / ('missing_' + key)
+            out.mkdir()
+            write_nml(out / 'forcing.nml', 'tebforcing', {k: v for k, v in values.items() if k != key})
+            cfg = dict(nvec=2, profile='BEM', forcing_source='FILE', forcing_nml='forcing.nml', nsteps=0)
+            write_physics(out / 'parameters.nml', cfg)
+            write_nml(out / 'block_test.nml', 'block_test', dict(cfg, param_nml='parameters.nml'))
+            with (out / 'run.log').open('w') as log:
+                result = subprocess.run([self.exe, '-config', 'block_test.nml', '-output', '.'],
+                                        cwd=out, env=self.env, stdout=log, stderr=subprocess.STDOUT)
+            message = (out / 'run.log').read_text(errors='replace')
+            if result.returncode == 0 or f'{key}: required in &tebforcing' not in message or (out / 'completed.txt').exists():
+                raise AssertionError(f'Missing forcing {key} was not diagnosed: {message[-800:]}')
+            self.runs += 1
+        self.record('required_file_forcing_fields', cases=2)
+
         for profile in ('DEF', 'BEM', 'WANG'):
             cfg = dict(forcing_source='FILE', forcing_nml=str(forcing), nsteps=0, profile=profile, model_log=True)
             scalar = self.run(**cfg)

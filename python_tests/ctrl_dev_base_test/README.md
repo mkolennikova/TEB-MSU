@@ -37,9 +37,9 @@ preserved and bounds checks are enabled; ignored Make recipe errors also count
 as failure.
 
 Before comparing model outputs, the bench checks the same namelist cases in
-both drivers. These cover the five mandatory UTC start fields, forcing
-defaults, duplicate assignments, dates, timestep compatibility and invalid
-scheme names. The [literal checks](../../docs/TEB_MSU_variables_description.md#21-input-rules)
+both drivers. These cover the five mandatory UTC start fields, required
+`nsteps` and `forc_step`, duplicate assignments, dates, timestep compatibility
+and invalid scheme names. The [literal checks](../../docs/TEB_MSU_variables_description.md#21-input-rules)
 compare equivalent spellings with the baseline output in each tree. They
 cover the eight logical forms, decimal exponents, quoted roughness ratios,
 forcing subscripts and the single repeat prefix. Rejection cases include
@@ -60,9 +60,12 @@ The bench compares omitted heat capacities and conductivities with the
 CAPITOUL scalars and omitted depths with the explicit five-layer defaults.
 It checks that scalars for all nine properties match uniform profiles.
 With `WANG`, scalar FAI inputs are compared with an explicit uniform
-directional profile. Checks cover the control default of `0.5`, the
-`src_dev` cell selectors, invalid cell values, migration diagnostics
-and rejection of zero FAI with both `DEF` and `WANG`.
+directional profile. For three canyon geometries, the bench checks that
+omitting FAI gives the same output as entering the geometric value explicitly
+in each tree. It also checks the `src_dev` cell selectors, invalid cell
+values, migration diagnostics and rejection of zero FAI with both `DEF`
+and `WANG`. Omitted `teb_lshade` must reproduce `.FALSE.` in each tree.
+The full `shade` case tests the response to enabling window shading.
 See the [profile rules](../../docs/TEB_MSU_variables_description.md#21-input-rules).
 
 Rejection cases verify a nonzero exit status and the expected diagnostic,

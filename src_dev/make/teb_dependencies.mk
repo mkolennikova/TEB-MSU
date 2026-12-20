@@ -12,6 +12,8 @@
 #      12/2026 -- OpenAI Codex
 #        Order the shared parser and typed options API in the library.
 #-------------------------------------------------------------------------------
+$(OBJDIR)/teb_geometry.o: ../src_common/teb_geometry.F90
+
 $(OBJDIR)/teb_namelist_literals.o: ../src_common/teb_namelist_literals.F90
 
 $(OBJDIR)/teb_namelist_io.o: ../src_common/teb_namelist_io.F90 \
@@ -34,6 +36,7 @@ $(OBJDIR)/sfc_teb.o: src_api/sfc_teb.F90 \
     $(OBJDIR)/modi_ini_csts.o
 
 $(OBJDIR)/teb_host.o: src_api/teb_host.F90 \
+    $(OBJDIR)/teb_geometry.o \
     $(OBJDIR)/urb_aero_params.o \
     $(OBJDIR)/circumsolar_rad.o \
     $(OBJDIR)/sunpos.o \
@@ -1032,6 +1035,7 @@ COMMON_MODULES := \
     sfc_teb \
     teb_host \
     teb_log \
+    teb_geometry \
     teb_namelist_literals \
     teb_namelist_io \
     teb_options_io \
@@ -1068,7 +1072,7 @@ $(OFFLINE_OBJDIR)/teb_offline_namelists.o: src_offline/teb_offline_namelists.F90
     $(OBJDIR)/modd_snow_par.o \
     $(OBJDIR)/modd_surf_par.o \
     $(OBJDIR)/modd_teb_optionn.o \
-    $(OBJDIR)/teb_host.o \
+    $(OBJDIR)/teb_geometry.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
 $(OFFLINE_OBJDIR)/teb_offline_surfaces.o: src_offline/teb_offline_surfaces.F90 \
     $(OBJDIR)/sfc_teb.o \
@@ -1086,6 +1090,7 @@ $(OFFLINE_OBJDIR)/teb_offline_driver.o: src_offline/teb_offline_driver.F90 \
 $(BLOCK_OBJDIR)/run_teb_offline_block.o: src_offline/run_teb_offline_block.F90 \
     $(OFFLINE_OBJDIR)/teb_offline_driver.o
 TEB_MODULES_teb_offline_host := teb_offline_host
+TEB_MODULES_teb_geometry := teb_geometry
 TEB_MODULES_teb_namelist_literals := teb_namelist_literals
 TEB_MODULES_teb_namelist_io := teb_namelist_io
 TEB_MODULES_teb_offline_namelists := teb_offline_namelists

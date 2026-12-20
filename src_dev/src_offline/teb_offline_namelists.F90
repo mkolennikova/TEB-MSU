@@ -40,10 +40,11 @@
 !!        from the original offline input grid.
 !!        Read all driver options once before allocating column arrays.
 !!        Check geometry using the resolved neutral town length rules.
+!!        Share the geometric FAI default with the control driver.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
-USE TEB_HOST, ONLY: TEB_WALL_AREA_INDEX
+USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, assignment_text, &
                            line_of, supplied, fail, read_profile_values, check_values, check_integer_range, check_geometry, &
                            check_roughness, check_timestep, fail_read, &
@@ -458,7 +459,7 @@ c%materials%hcap_wl=1580000.
 c%materials%hcon_wl=1.15
 ! Defaults are resolved on the original input grid before scattering.
 DO k=1,nvec
-  c%teb_fai(k,:)=TEB_WALL_AREA_INDEX(urb_h2w(k),urb_fr_bld(k))/XPI
+  c%teb_fai(k,:)=TEB_DEFAULT_FAI(urb_h2w(k),urb_fr_bld(k),XPI)
 END DO
 ! Apply per-cell overrides last, regardless of the order in the file.
 DO j=1,SIZE(a)

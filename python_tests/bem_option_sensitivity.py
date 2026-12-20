@@ -16,8 +16,9 @@ binary and the candidate, each with both namelists. Two checks follow:
 
 The options (all with BEM active, the CAPITOUL base):
 
-  * ``shade``   - window shading devices (``teb_lshade``, default TRUE):
-    ``BOPTS%LSHADE`` feeds WINDOW_SHADING_AVAILABILITY.
+  * ``shade``   - window shading devices (``teb_lshade``, default FALSE).
+    ``BOPTS%LSHADE`` feeds WINDOW_SHADING_AVAILABILITY. The other
+    experiments explicitly disable shading in both binaries.
   * ``ac``      - air conditioners (``teb_lbem_ac``, base TRUE): ``PBEM_AC``
     feeds BEM (the HVAC demand and the natural-ventilation condition);
   * ``natvent`` - natural ventilation through the open windows
@@ -142,6 +143,9 @@ def main(argv=None) -> int:
     all_ok = True
     for name, off, on, watch in EXPERIMENTS:
         exp_dir = out_root / name
+        # Older dev binaries enabled shading when the key was omitted.
+        off = {'teb_lshade': '.FALSE.', **off}
+        on = {'teb_lshade': '.FALSE.', **on}
         nml = {'off': make_param_namelist(exp_dir / 'off' / 'namelist.nml', off),
                'on': make_param_namelist(exp_dir / 'on' / 'namelist.nml', on)}
         nml_ref = {variant: make_param_namelist(exp_dir / variant / 'namelist_ref.nml', overrides,

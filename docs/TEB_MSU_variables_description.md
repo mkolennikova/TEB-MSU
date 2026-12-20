@@ -74,7 +74,7 @@ for reading `&tebopts` in a coupled host.
 | `teb_lgreenroof` | Logical | True / False | `.FALSE.` | — | Enable the greenroof surface. |
 | `teb_lsolar_panel` | Logical | True / False | `.FALSE.` | — | Enable solar panels. |
 | `teb_lroad_irrig` | Logical | True / False | `.FALSE.` | — | Enable road watering; [schedule](#26-solar-panels-and-road-watering). |
-| `teb_lshade` | Logical | True / False | `.TRUE.` | — | Enable window shading. |
+| `teb_lshade` | Logical | True / False | `.FALSE.` | — | Equip windows with [automatic shading](#22-initial-conditions-and-bem) in BEM. |
 | `teb_lcbs_scheme` | Logical | True / False | `.FALSE.` | — | Enable CBS exchange in `src_dev`. See [scheme notes](#24-cbs-and-canopy-wind). |
 | `teb_cbs_hw_thresh` | Real | 1 | `0.5` | — | Canyon H/W at CBS canyon-path weight 0.5 in `src_dev`. See [CBS notes](#24-cbs-and-canopy-wind). |
 | `teb_cbs_hw_width` | Real | 1 | `0.25` | — | Width of the CBS transition in H/W in `src_dev`. See [CBS notes](#24-cbs-and-canopy-wind). |
@@ -202,7 +202,7 @@ supply three arrays of length `nvec`.
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `teb_fai` | Real | Dimensionless, finite and > 0 | [Cell geometry](#24-cbs-and-canopy-wind) in `src_dev`, `0.5` in `src_ctrl` | ✓ | Frontal area index. A cell list gives one isotropic value per cell. Use `teb_fai` without indices for eight directions. |
+| `teb_fai` | Real | Dimensionless, finite and > 0 | [Cell geometry](#24-cbs-and-canopy-wind) | ✓ | Frontal area index. A cell list gives one isotropic value per cell. Use `teb_fai` without indices for eight directions. |
 
 #### 1.2.7 Green Infrastructure
 
@@ -250,8 +250,8 @@ supply three arrays of length `nvec`.
 | `teb_day` | Integer | 1 to last day of month | Required | — | UTC start day. |
 | `teb_hour` | Integer | 0–23 | Required | — | UTC start hour. |
 | `teb_min` | Integer | 0–59 | Required | — | UTC start minute. |
-| `nsteps` | Integer | >= 2 | Required in `src_dev`, `17999` in `src_ctrl` | — | Number of forcing records; [time sampling](#31-files-and-time-sampling). |
-| `forc_step` | Real | s, > 0 | `1800` in `src_dev`, required in `src_ctrl` | — | Forcing interval; a positive integer multiple of `dt`. |
+| `nsteps` | Integer | >= 2 | Required | — | Number of forcing records. See [time sampling](#31-files-and-time-sampling). |
+| `forc_step` | Real | s, > 0 | Required | — | Forcing interval in seconds, a positive integer multiple of `dt`. |
 
 In both offline drivers (`src_dev` and `src_ctrl`), `Forc_DIR.txt` gives the
 meteorological direction the wind blows **from**, in degrees clockwise from
@@ -365,9 +365,10 @@ and preserves `key(i,:)` overrides. The `f90nml` helper `read_model_namelist`
 rejects indexed `&tebparams` because a native array round trip loses the
 distinction between a cell list and a common profile.
 
-In `&tebforcing`, explicitly supply all five UTC start fields in both trees
-(`teb_year`, `teb_month`, `teb_day`, `teb_hour`, `teb_min`). Write integer
-items without a decimal point (`teb_hour=0`). End the group with `/` or
+In `&tebforcing` both trees require `forcing_path`, all five UTC start fields
+(`teb_year`, `teb_month`, `teb_day`, `teb_hour`, `teb_min`), the number of records
+`nsteps` and their spacing `forc_step` in seconds. Write integer items
+without a decimal point (`teb_hour=0`). End the group with `/` or
 use the supported Fortran delimiters `&end` and `$end`. The reference driver accepts
 years 1900–2200, and the development driver accepts positive years. Supply at
 least two forcing records and use a positive `dt` with integer `forc_step/dt`.
@@ -382,12 +383,29 @@ The optional Fortran repeat prefix `1*` is supported here, including
 `lon_teb`, `lat_teb` and `hlev_teb` retain native subscripts such as
 `(1)`, `(:)`, `(1:1)` and `(1:1:1)`. Comments, line breaks and one
 trailing comma are accepted. Empty items such as `hlev_teb=,` or
-`forc_step=1*,` and extra values are errors. Omitting `forc_step` keeps
-1800 s in `src_dev`. The key is required in `src_ctrl`. Omitting `nsteps`
-keeps 17999 records in `src_ctrl`. The key is required in `src_dev`.
+`forc_step=1*,` and extra values are errors.
+
+**Reproducing earlier defaults.** For a run that relied on an omitted
+setting, add the corresponding assignment below. Keep any explicitly
+configured values. In particular, the CAPITOUL example already specifies
+`nsteps=18000`, `forc_step=1800` and `teb_fai=0.5`.
+
+| Earlier driver | Group | Assignment to reproduce its former default |
+| --- | --- | --- |
+| `src_ctrl` | `&tebparams` | `teb_fai=0.5` |
+| `src_ctrl` | `&tebforcing` | `nsteps=17999` |
+| `src_dev` | `&tebopts` | `teb_lshade=.TRUE.` |
+| `src_dev` | `&tebforcing` | `forc_step=1800.` |
+
+For a diagnostic block checkpoint created when omitted `teb_lshade` meant
+`.TRUE.`, finish the run with the original executable and parameter file.
+The checksum covers the file text. Leaving the key absent applies the new
+default on restart, while adding the key changes the checksum.
 
 In the diagnostic `&block_test` input, the effective model timestep and
 main CSV switch come from `dt` and `teb_lwrite_output` in `&tebopts`.
+The separate `&block_test` value of `nsteps` counts model steps. With file
+forcing, zero selects the entire interval covered by `&tebforcing`.
 
 #### Migrating `&tebparam` files
 
@@ -437,6 +455,13 @@ apply to BEM. `IDEAL` selects ideal cooling or heating. `DXCOIL` selects a
 direct-expansion cooling coil, and `FINCAP` selects finite-capacity heating.
 With `teb_ctype_bem='DEF'`, the `src_ctrl` CSV reports zeros for `HVAC_COOL`,
 `HVAC_HEAT` and `H_WASTE`.
+
+Window shading is off by default in both trees. With `teb_lshade=.TRUE.`,
+BEM can deploy the shades when the indoor temperature is at least 297.16 K
+or equals the cooling setpoint. The sum of direct and diffuse shortwave
+irradiance on the wall must also exceed 150 W/m². Once deployed, the shades
+remain in use for the rest of the solar day. The `'DEF'` scheme ignores this
+switch.
 
 BEM requires nonnegative infiltration and ventilation rates. With BEM
 and `teb_lbem_ac=.TRUE.`, the rated COP must be positive for both cooling
@@ -603,11 +628,11 @@ eight directions for the current cell.
 Cells 1 and 2 use `0.2` and `0.3` in every direction. Cell 3 uses the
 specified eight directions in place of `0.4`.
 
-With no input for a cell, the default in `src_ctrl` is `0.5`. In `src_dev`
-it is `XWALL_O_HOR / pi`, where the wall area index per unit horizontal
-area of the urban tile is `XWALL_O_HOR = 2 * urb_h2w * (1 - urb_fr_bld)`.
-This assumes uniform canyon orientations. The resolved indices appear
-as `teb_fai_1` through `teb_fai_8` in `parameters.csv` in `src_dev`.
+With no input for a cell, both offline drivers use
+`2 * urb_h2w * (1 - urb_fr_bld) / pi` in all eight directions. This is the
+wall area per unit horizontal area of the urban tile divided by π, assuming
+uniform canyon orientations. Explicit values take precedence. In `src_dev`,
+`parameters.csv` records the resolved indices as `teb_fai_1` through `teb_fai_8`.
 
 ### 2.5 Garden and Greenroof Schemes
 

@@ -328,6 +328,11 @@ preserve per-cell `1/L`. Format 4 requires both town stability options to be `'O
 
 Static geometry/materials: fractions (`XBLD`, `XROAD`, `XGARDEN`, `XGREENROOF`), `XCAN_HW_RATIO`, `XBLD_HEIGHT`, roof/road/wall albedo, emissivity, heat capacity, conductivity, sky-view factors, `XZ0_TOWN`/`XZD_TOWN`, building use (`XRESIDENTIAL`, `XDT_RES/OFF`). The four `flux` fields are `XH_TRAFFIC_MEAN`, `XLE_TRAFFIC`, `XH_INDUSTRY` and `XLE_INDUSTRY`. `INTENT(IN)` throughout physics. `TPARAMS%XZ0_TOWN` and `TPARAMS%XZD_TOWN` hold neutral values; each substep `URBAN_DRAG` receives effective roughness/displacement as separate arguments.
 
+The offline drivers use `TEB_DEFAULT_FAI` from `src_common/teb_geometry.F90`
+for [missing frontal area indices](TEB_MSU_variables_description.md#24-cbs-and-canopy-wind).
+A coupled host still supplies all eight directions per cell in `teb_fai`.
+`TEB_FILL_DERIVED` copies these values into `TPARAMS%XFAI`.
+
 `TEB_FILL_PARAMS` copies the integer `teb_utc_hour` from `teb_interface` into `TPARAMS%NUTC_HOUR(K)` for each active column. The API and `&tebparams` accept one offset per block. The offline default is +3 hours. `H_TRAFFIC_NOW` uses this offset with `TPARAMS%XH_TRAFFIC_MEAN` to evaluate the local traffic cycle. The forcing and model clock stay in UTC.
 
 `XZ0_ROAD`, `XZ0_ROOF` and `XZ0_SNOW` hold the nominal momentum roughness lengths from `urb_z0_rd`, `urb_z0_rf` and `urb_z0_snow`. `URBAN_DRAG` applies the [road height limit](TEB_MSU_variables_description.md#23-urban-aerodynamics) locally for both exchange paths. `URBAN_SNOW_EVOL` uses the same `XZ0_SNOW` for snow on the road and roof. `XROUGH_DOE_ROOF` and `XROUGH_DOE_WALL` are dimensionless DOE-2 convection multipliers.
@@ -342,7 +347,12 @@ Surface prognostics: `XT_ROOF/ROAD/WALL_A/WALL_B`, `XT_CANYON`, `XQ_CANYON`, `XW
 
 ### 5.5 `BOPTS` — BEM options (`BEM_OPTIONS_t`, 6 param)
 
-`CCOOL_COIL` and `CHEAT_COIL` select the coil types. `LBEM_AC` enables air conditioning. `CNATVENT` selects `NONE`, `AUTO`, `MECH` or `MANU`. `LSHADE` indicates that the windows are equipped with shading. The host initializes the internal autosizing flag `LAUTOSIZE` to `.FALSE.`.
+`CCOOL_COIL` and `CHEAT_COIL` select the coil types. `LBEM_AC` enables air
+conditioning. `CNATVENT` selects `NONE`, `AUTO`, `MECH` or `MANU`.
+`BEM_OPTIONS_INIT` sets `LSHADE` and the internal autosizing flag `LAUTOSIZE`
+to `.FALSE.`. A host can enable
+[automatic window shading](TEB_MSU_variables_description.md#22-initial-conditions-and-bem)
+with `teb_lshade=.TRUE.` or by setting `BOPTS%LSHADE` directly.
 
 ### 5.6 `BPARAMS` — BEM parameters (`BEM_PARAMS_t`, 39 param)
 
@@ -457,9 +467,15 @@ to the current CAPITOUL template.
 * Greenroof `EXT_NEU` and `combined_ext`: both external surfaces in one step, together with panels and CBS (base `combined` uses internal proxies).
 * `urb_h2w` = 0.1 / 0.3 / 0.5 / 0.75 (`τ` = 0.04 / 0.17 / 0.50 / 0.88) and `urb_h_bld` = 10 / 40 m. The rules `teb_ctype_z0_town='0.1H'` and `teb_ctype_zd_town='H/3'` scale with height to keep aerodynamics consistent.
 
-**BEM options.** `bem_option_sensitivity.py` checks that options are active: a pair of off/on namelists, four runs, A/B identity for each, and material response (`max_rel > 1e-6`). Measured over 18 000 steps: shading up to 28.97 on 13 842 rows; air conditioning up to 54.02 on 13 848; `AUTO`/`MECH` ventilation up to 11.48/19.74. All four are `IDENTICAL` and material.
+**BEM options.** `bem_option_sensitivity.py` checks A/B identity for each
+off/on pair and a material response (`max_rel > 1e-6`). It sets
+`teb_lshade=.FALSE.` explicitly for the air-conditioning and ventilation
+cases so that both binaries use the same shading setting across revisions.
 
-Reference case: `tests/CAPITOUL` (18 000 steps), with 130 columns in `TEB_output_b1_c1.csv` and 26 emulator columns in `TEB_emu.csv`. Acceptance: **bitwise CSV equality** (identical SHA-256) and `RESULT: OK` from every bench.
+The reference case `tests/CAPITOUL` supplies 18 000 forcing records and
+produces 17 999 output rows. For bitwise regression checks across revisions,
+set any [changed defaults](TEB_MSU_variables_description.md#21-input-rules)
+explicitly so the two binaries use the same physical settings.
 
 ---
 

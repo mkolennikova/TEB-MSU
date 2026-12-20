@@ -29,11 +29,13 @@
 !!        Check numerical inputs before the first physics call.
 !!        Supply the rated HVAC capacity and air flow before namelist input.
 !!        Route FAI and material inputs through the common profile reader.
+!!        Derive omitted FAI from the validated canyon geometry.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
 USE sfc_teb,        ONLY : teb_interface
 USE MODD_TEB_n,     ONLY : TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
+USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, &
                           days_in_month, is_profile, assignment_text, line_of, supplied, fail, check_values, check_geometry, &
@@ -581,7 +583,6 @@ teb_qi_bld_init(:)  = XUNDEF      ! sentinel: initial humidity default at first 
 !============================================================
 teb_itype_wind       = 0            !IN TEB option for camyon wond calculation:
 ! 0 - default; 1 - Wang scheme 
-teb_fai(:,1:8)       = 0.5          ! Frontal area index
 !============================================================
 !============================================================
 ! Parameters for GREENROOF module 
@@ -999,6 +1000,12 @@ CALL OL_READ_ATM('ASCII ', 'ASCII ', 1, forcing_path2,   &
 
 ! initialization of physical constants
 CALL INI_CSTS
+! XPI is initialized here. Explicit profiles were checked during input.
+IF (.NOT. supplied(nml_parameters,'teb_fai')) THEN
+  teb_fai(1,:) = TEB_DEFAULT_FAI(urb_h2w(1),urb_fr_bld(1),XPI)
+  CALL check_values(namelist_path_local,nml_parameters,'teb_fai',teb_fai(:,1), &
+                    'expected finite positive FAI from geometry',0.,open_lo=.TRUE.)
+END IF
 
 !XCO2(:)  = ZCO2(1,:)
 XCO2(:)          = 0.

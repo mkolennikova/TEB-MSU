@@ -10,6 +10,7 @@
 !!        Validate scalar and per-cell momentum roughness with one rule.
 !!        Share selector checks with the direct scalar reader in src_dev.
 !!        Validate individual literals and report their source positions.
+!!        Require explicit forcing record counts and intervals in both trees.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_IO
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
@@ -96,7 +97,7 @@ CHARACTER(LEN=32),PARAMETER :: dev_only(*)=[CHARACTER(LEN=32) :: &
   'teb_nroad_layer', 'teb_nroof_layer', 'teb_nwall_layer', 'proxy_phu_gdn', 'proxy_phu_grf', &
   'urb_z0_o_z0h_grf', 'teb_ctype_z0_o_z0h_gdn', 'teb_ctype_z0_o_z0h_grf']
 CHARACTER(LEN=32),PARAMETER :: forcing_required(*)=[CHARACTER(LEN=32) :: &
-  'forcing_path', 'teb_year', 'teb_month', 'teb_day', 'teb_hour', 'teb_min']
+  'forcing_path', 'teb_year', 'teb_month', 'teb_day', 'teb_hour', 'teb_min', 'nsteps', 'forc_step']
 
 CONTAINS
 
@@ -1122,17 +1123,9 @@ teb_month=0
 teb_day=0
 teb_hour=-1
 teb_min=-1
-IF(reference) THEN
-  path_limit=100
-  nsteps=17999
-  forc_step=0.
-  IF(.NOT.supplied(a,'forc_step')) CALL fail(path,'forc_step',0,'required in &tebforcing for src_ctrl')
-ELSE
-  path_limit=512
-  nsteps=0
-  forc_step=1800.
-  IF(.NOT.supplied(a,'nsteps')) CALL fail(path,'nsteps',0,'required in &tebforcing for src_dev')
-END IF
+nsteps=0
+forc_step=0.
+path_limit=MERGE(100,512,reference)
 
 DO j=1,SIZE(a)
   CALL check_forcing_value(a(j),path)

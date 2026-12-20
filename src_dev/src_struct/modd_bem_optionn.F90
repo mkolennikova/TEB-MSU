@@ -44,6 +44,7 @@
 !!        Initialize building options in the host for read-only physics.
 !!        Store the block's ventilation mode and shading availability.
 !!        Initialize the same BEM defaults as an empty options group.
+!!        Disable window shading unless requested by the host.
 !             ------------
 !
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
@@ -79,7 +80,7 @@ IF (LHOOK) CALL DR_HOOK("MODD_BEM_N:BEM_OPTIONS_INIT",0,ZHOOK_HANDLE)
 YBEM_OPTIONS%CCOOL_COIL   = 'IDEAL'
 YBEM_OPTIONS%CHEAT_COIL   = 'IDEAL'
 YBEM_OPTIONS%CNATVENT     = 'NONE'
-YBEM_OPTIONS%LSHADE       = .TRUE.
+YBEM_OPTIONS%LSHADE       = .FALSE.
 YBEM_OPTIONS%LAUTOSIZE    = .FALSE.
 YBEM_OPTIONS%LBEM_AC      = .TRUE.
 IF (LHOOK) CALL DR_HOOK("MODD_BEM_N:BEM_OPTIONS_INIT",1,ZHOOK_HANDLE)
