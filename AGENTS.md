@@ -194,10 +194,18 @@ development work. Add a section when needed, using the file's comment syntax.
   without major project changes. Commit chronology belongs in
   `docs/TEB_MSU_change_history.md`; detailed measurements remain in external
   task results.
-- Write concise English entries with a verified developer and date or period,
-  following the existing `MM/YYYY -- <developer>` layout. Use `Pre-repository`
-  when an imported contribution has no reliable development date. An import or
-  file-move date is not necessarily the implementation date.
+- Write concise English entries under `MM/YYYY -- <GitHub username>` or
+  use a verified date range in place of the month. For TEB-MSU changes, use
+  the responsible developer's verified GitHub username. Apply the account
+  mappings in section 8, including `mvarentsov` for Mikhail Varentsov.
+- For AI-assisted development, credit the person directing the work. Never
+  list Codex, ChatGPT or other tools as developers or co-authors.
+- Within each `TEB-MSU development` block, group changes by the same developer
+  for the same month or date range under one heading. Keep distinct periods
+  and the histories of separate routines independent.
+- Preserve established historical credits when no verified username is
+  available. Use `Pre-repository` when an imported contribution has no reliable
+  development date. An import or file-move date may differ from that date.
 - For retrospective attribution, compare the designated upstream import with
   initial commit `582c3ab`, then follow subsequent Git history, renames and copies.
   Use user-confirmed attribution, source differences and legacy author markers

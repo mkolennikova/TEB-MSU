@@ -56,7 +56,7 @@
 !!    -------------
 !!      Original    08/09/98 
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Guard radiative contributions of inactive garden/greenroof surfaces in
 !!        the reference longwave budget.
 !-------------------------------------------------------------------------------

@@ -4,7 +4,7 @@
 #    MODIFICATIONS
 #    -------------
 #      TEB-MSU development
-#      09-11/2026 -- Mikhail Varentsov (MV)
+#      09-11/2026 -- mvarentsov
 #        Support portable GNU/Intel compiler profiles and the Windows runtime
 #        integration used by the standalone and library builds.
 #-------------------------------------------------------------------------------

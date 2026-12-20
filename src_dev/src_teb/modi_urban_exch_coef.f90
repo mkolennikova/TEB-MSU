@@ -2,9 +2,9 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Declare the optional exchange algorithm in the explicit interface.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Require a heat roughness rule and an exchange method.
 MODULE MODI_URBAN_EXCH_COEF
 INTERFACE

@@ -9,7 +9,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Update the explicit reference-proxy interface for shared parameters
 !!        and returned exchange coefficients.
 !!------------------------------------------------------------------------------

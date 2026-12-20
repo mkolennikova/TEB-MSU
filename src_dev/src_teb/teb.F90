@@ -193,20 +193,19 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Adapt the physics interface for atmospheric-model coupling, external
 !!        garden exchange and host control of BEM.
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Integrate CBS road exchange, including separate canyon/atmosphere snow
 !!        fluxes and a shared road-water reservoir.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Rework conservative snowmelt and surface-water transfers and their
 !!        coupling to surface energy budgets.
 !!        Add opt-in upstream-consistency comparison paths for validation of
 !!        inherited formulas.
-!!      11/2026 -- OpenAI Codex
 !!        Pass the step's town roughness and displacement height to urban drag.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Pass resolved vegetation ratios to urban drag.
 !!        Receive the UTC month for road watering separately from options.
 !-------------------------------------------------------------------------------

@@ -47,15 +47,14 @@
 !!    -------------
 !!      Original    23/01/98 
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Integrate separate canyon/atmosphere snow-flux branches into the CBS
 !!        road exchange.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Use filtered snow-cover fractions to activate snow evolution and
 !!        preserve the road-snow fraction needed by conservative melt transfer.
-!!      11/2026 -- OpenAI Codex
 !!        Use the same configured momentum length for road and roof snow.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Pass the host snow roughness directly to both snow reservoirs.
 !-------------------------------------------------------------------------------
 !

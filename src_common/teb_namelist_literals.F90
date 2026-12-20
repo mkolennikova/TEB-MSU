@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Share strict scalar and town length parsing across both trees.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_LITERALS

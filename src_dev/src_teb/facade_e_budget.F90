@@ -53,7 +53,7 @@ SUBROUTINE FACADE_E_BUDGET(TOPTS, TSTATE, BSTATE, DMT, PTSTEP, PDN_RD, PRHOA, PA
 !!      G. Pigeon     /09/2012: new conv. coef for indoor/outdoor 
 !!      G. Pigeon     /10/2012: new arg. : solar heat load for indoor
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
 !-------------------------------------------------------------------------------

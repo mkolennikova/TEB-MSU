@@ -5,7 +5,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Update the explicit ALLOC_TEB_STRUCT interface for separate
 !!        static-parameter and prognostic-state containers.
 !!------------------------------------------------------------------------------

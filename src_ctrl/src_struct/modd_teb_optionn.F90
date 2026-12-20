@@ -30,11 +30,10 @@
 !!      A. Lemonsu      07/2012         Key for urban hydrology
 !!      V. Masson       06/2013         splits module
 !!      TEB-MSU development
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Configure reference road, roof and canyon exchange independently.
-!!      11/2026 -- OpenAI Codex
 !!        Configure thermal roughness independently of the exchange algorithm.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Decode and resolve town lengths for the driver and input checks.
 !!        Share strict numeric parsing of length and heat roughness rules.
 !

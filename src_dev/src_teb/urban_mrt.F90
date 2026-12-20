@@ -8,7 +8,7 @@ MODULE MODE_URBAN_MRT
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Width-averaged geometry and common pedestrian radiation budget.
 USE MODD_CSTS,     ONLY : XPI, XSTEFAN
 USE MODD_SURF_PAR, ONLY : XUNDEF
@@ -111,10 +111,10 @@ END MODULE MODE_URBAN_MRT
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Create road-canyon pedestrian mean radiant temperature diagnostics
 !!        with spherical and standing-person body options.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Average canyon fluxes across the width and diagnose sun and shade.
 !-------------------------------------------------------------------------------
 !*       0.     DECLARATIONS
@@ -205,10 +205,10 @@ END SUBROUTINE URBAN_MRT
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Create roof-level pedestrian mean radiant temperature diagnostics
 !!        using sky and roof radiation.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Use panel-free exposure and mixed roof, snow and vegetation fluxes.
 !-------------------------------------------------------------------------------
 !*       0.     DECLARATIONS

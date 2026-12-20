@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Update the explicit snow interface for separate canyon/atmosphere
 !!        turbulent fluxes in CBS.
 !!------------------------------------------------------------------------------

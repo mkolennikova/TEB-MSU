@@ -30,7 +30,7 @@
 !!      A. Lemonsu      07/2012         Key for urban hydrology
 !!      V. Masson       06/2013         splits module in two
 !!      TEB-MSU development
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Define reference material profiles and five-layer depth defaults.
 !
 !*       0.   DECLARATIONS

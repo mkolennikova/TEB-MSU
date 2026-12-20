@@ -64,7 +64,7 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Preserve host-provided greenroof temperature and allow exchanged
 !!        fluxes in the proxy interface.
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Add selectable diagnostic greenroof energy balance using the shared
 !!        garden solver and configurable humidity and thermal roughness.
 !-------------------------------------------------------------------------------

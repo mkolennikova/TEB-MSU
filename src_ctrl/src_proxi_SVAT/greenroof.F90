@@ -64,7 +64,7 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Preserve host-provided greenroof temperature and allow exchanged
 !!        fluxes in the proxy interface.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Centralize reference proxy parameters and explicitly return the
 !!        exchange coefficients while retaining the reference greenroof scheme.
 !-------------------------------------------------------------------------------

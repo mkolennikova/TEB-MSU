@@ -2,10 +2,10 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Update the explicit snow interface for separate canyon/atmosphere
 !!        turbulent fluxes in CBS.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Accept one snow momentum roughness length per column.
 !!------------------------------------------------------------------------------
 MODULE MODI_SNOW_COVER_1LAYER

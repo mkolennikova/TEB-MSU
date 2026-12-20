@@ -50,10 +50,10 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Centralize reference garden/greenroof proxy parameters and shared
 !!        namelist properties while retaining the reference formulations.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Define configurable road and roof lengths and resolve garden drag.
 !-------------------------------------------------------------------------------
 !

@@ -82,7 +82,7 @@ SUBROUTINE OL_READ_ATM (HSURF_FILETYPE, HFORCING_FILETYPE, KFORC_STEP, path, &
 !!      B. Decharme  01/2009: Optional, limitation of Qair (<= Qsat(tair))
 !
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Move offline-only forcing/calendar support to src_offline when
 !!        separating the common TEB library from its offline host.
 USE MODI_OL_READ_ATM_ASCII 

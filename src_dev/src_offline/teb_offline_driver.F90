@@ -2,14 +2,13 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Share namelists, initialization, forcing, model calls and per-cell
 !!        output between ordinary and diagnostic block offline executables.
 !!        Pass the run's snow-filter option on each API call and release
 !!        library resources through the public finalization procedure.
-!!      11/2026 -- OpenAI Codex
 !!        Size serial workspaces and diagnostic records from layer options.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Resolve and reuse one pair of option containers for the run.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_DRIVER

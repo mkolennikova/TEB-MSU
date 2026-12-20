@@ -49,10 +49,10 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Create the shared parameter module for configurable garden/greenroof
 !!        properties, humidity and scalar roughness.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Move thermal roughness defaults to the model options.
 !-------------------------------------------------------------------------------
 !

@@ -31,7 +31,7 @@ MODULE MODD_SURF_PAR
 !
 !*       0.   DECLARATIONS
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Provide model controls for the trace-snowfall filter inherited from
 !!        Maria Tarasova.
 !             ------------

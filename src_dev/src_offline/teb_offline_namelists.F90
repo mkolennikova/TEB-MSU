@@ -4,32 +4,24 @@
 !!      TEB-MSU development
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Configure the standalone host through model/forcing namelists.
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Validate namelist input and configurable diagnostic surface properties.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Share strict options/parameters and scalar-or-nvec expansion.
 !!        Read timestep and named scheme selectors from common options,
 !!        translating them to the unchanged API and retaining legacy input.
-!!      11/2026 -- OpenAI Codex
 !!        Read independent road, roof and canyon exchange algorithms.
-!!      11/2026 -- OpenAI Codex
 !!        Read the scalar road, roof and snow momentum roughness lengths.
-!!      11/2026 -- OpenAI Codex
 !!        Configure the town roughness rule in tebopts.
-!!      11/2026 -- OpenAI Codex
 !!        Read thermal roughness rules and per-column vegetation ratios.
 !!        Keep scalar CBS settings together in tebopts for split namelists.
 !!        Read layer counts and one positive depth profile per surface.
-!!      11/2026 -- OpenAI Codex
 !!        Read the named canyon wind scheme in both model namelist formats.
-!!      11/2026 -- OpenAI Codex
 !!        Read the dynamic town roughness and displacement rules in tebopts.
-!!      11/2026 -- OpenAI Codex
 !!        Derive omitted frontal area indices from each cell's wall area.
 !!        Retire the monolithic parameter group.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Resolve common and per-cell material layers from the existing keys.
-!!      12/2026 -- OpenAI Codex
 !!        Read and validate model input through the shared offline scanner.
 !!        Validate numerical inputs before distributing cells to blocks.
 !!        Resolve cell lists, common profiles and per-cell overrides for

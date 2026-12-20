@@ -81,7 +81,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Create the shared diagnostic garden/greenroof energy-balance solver
 !!        and neutral momentum/scalar exchange coefficients.
 !-------------------------------------------------------------------------------
@@ -317,7 +317,7 @@ END MODULE MODE_GARDEN_BALANCE
 !!    -------------
 !!      Original    05/2009
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Create the diagnostic garden interface driven by externally supplied
 !!        momentum/scalar exchange coefficients.
 !-------------------------------------------------------------------------------
@@ -515,7 +515,7 @@ END SUBROUTINE GARDEN_PCD
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Preserve the host-provided garden surface temperature and evaluate
 !!        saturation humidity at that surface temperature.
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Implement the neutral diagnostic garden using separate momentum and
 !!        thermal roughness lengths.
 !-------------------------------------------------------------------------------
@@ -661,7 +661,7 @@ END SUBROUTINE GARDEN
 !!    -------------
 !!      Original    05/2009
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Implement CBS garden exchange through separate canyon/atmosphere
 !!        branches and a shared diagnostic surface balance.
 !-------------------------------------------------------------------------------

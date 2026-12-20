@@ -147,7 +147,7 @@
 !!!      Pre-repository -- Maria Tarasova (MT)
 !!!        Add host-controlled air-conditioning activation and the associated
 !!!        natural-ventilation handling.
-!!!      10/2026 -- Mikhail Varentsov (MV)
+!!!      10/2026 -- mvarentsov
 !!!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!!        parameter/state containers explicitly.
 !-------------------------------------------------------------------------------

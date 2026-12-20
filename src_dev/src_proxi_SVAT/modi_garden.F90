@@ -9,7 +9,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Update the explicit garden interfaces for diagnostic energy balance,
 !!        CBS and scalar roughness.
 !!------------------------------------------------------------------------------

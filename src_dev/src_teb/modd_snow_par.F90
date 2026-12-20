@@ -32,7 +32,7 @@
 !!      Original       01/2004                    
 !! P. Samuelsson  10/2014   MEB complements
 !!      TEB-MSU development
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Keep XZ0SN as the offline default for snow momentum roughness.
 !-------------------------------------------------------------------------------
 !

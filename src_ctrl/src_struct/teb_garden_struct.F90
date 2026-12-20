@@ -141,7 +141,7 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Bind host-model surface/state arguments to the TEB/BEM structures,
 !!        including external garden and greenroof coupling.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Copy the three exchange selections to the reference options.
 !-------------------------------------------------------------------------------
 !

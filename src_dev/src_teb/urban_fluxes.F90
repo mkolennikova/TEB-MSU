@@ -54,13 +54,13 @@
 !!                            to domestic heating
 !!      Modified    09/2012 : B. Decharme New wind implicitation
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Make road-puddle and roof-water flux aggregation consistent with the
 !!        shared water reservoirs and snowmelt transfer.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Add opt-in upstream-consistency comparison paths for validation of
 !!        inherited formulas.
 !-------------------------------------------------------------------------------

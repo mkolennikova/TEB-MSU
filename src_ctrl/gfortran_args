@@ -3,7 +3,7 @@
 #    MODIFICATIONS
 #    -------------
 #      TEB-MSU development
-#      10/2026 -- Mikhail Varentsov (MV)
+#      10/2026 -- mvarentsov
 #        Provide GNU/Intel compiler selection and Windows runtime integration
 #        for the separate reference build.
 #-------------------------------------------------------------------------------

@@ -37,10 +37,10 @@
 !
 !*       0.   DECLARATIONS
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Move static building parameters into BEM_PARAMS_t and separate state
 !!        from reusable work fields.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Move the shading option to BEM_OPTIONS_t and retain daily history.
 !             ------------
 !

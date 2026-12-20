@@ -12,7 +12,7 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Extend the explicit GREENROOF interface for the inherited
 !!        host-coupling implementation.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Update the explicit reference-proxy interface for shared parameters
 !!        and returned exchange coefficients.
 !!------------------------------------------------------------------------------

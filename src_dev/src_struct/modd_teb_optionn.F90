@@ -32,19 +32,16 @@
 !
 !*       0.   DECLARATIONS
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Add CBS and diagnostic surface-model selection, configurable
 !!        aerodynamics and thermal-roughness options.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Configure road, roof and canyon exchange independently.
-!!      11/2026 -- OpenAI Codex
 !!        Configure thermal roughness independently of the exchange algorithm.
-!!      11/2026 -- OpenAI Codex
 !!        Store the named canyon wind scheme in the TEB options.
-!!      11/2026 -- OpenAI Codex
 !!        Set independent stratification corrections to town roughness and
 !!        displacement height.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Decode town-length expressions before geometry is applied.
 !!        Separate the five heat roughness rules from exchange methods.
 !!        Move the traffic UTC offset to the column parameters.

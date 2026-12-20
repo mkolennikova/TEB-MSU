@@ -63,7 +63,7 @@ SUBROUTINE OL_TIME_INTERP_ATM (KSURF_STEP,KNB_ATM,                              
 !          
 !
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Move offline-only forcing/calendar support to src_offline when
 !!        separating the common TEB library from its offline host.
 USE MODD_CSTS,       ONLY : XPI, XRD, XRV, XG

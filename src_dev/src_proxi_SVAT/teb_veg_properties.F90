@@ -46,7 +46,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      09-10/2026 -- Mikhail Varentsov (MV)
+!!      09-10/2026 -- mvarentsov
 !!        Use shared configurable garden/greenroof radiative properties in the
 !!        surface coupling.
 !!------------------------------------------------------------------------------

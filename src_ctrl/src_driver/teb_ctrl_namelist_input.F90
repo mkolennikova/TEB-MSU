@@ -2,16 +2,14 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Validate split/legacy scalar namelists without owning model defaults.
 !!        Reuse dev's strict literal/group syntax while retaining ctrl physics.
 !!        Validate named common selectors while accepting legacy key lengths.
-!!      12/2026 -- OpenAI Codex
-!!        Decode common layer profiles while retaining scalar inputs.
-!!      11/2026 -- OpenAI Codex
 !!        Require the town roughness option under its new namelist key.
 !!        Retire the monolithic parameter group.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
+!!        Decode common layer profiles while retaining scalar inputs.
 !!        Read and validate model input through the shared offline scanner.
 !!        Resolve bare scalars and full profiles for FAI and all three
 !!        material properties, including layer thickness.

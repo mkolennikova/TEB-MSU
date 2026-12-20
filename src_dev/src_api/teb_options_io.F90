@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Read and resolve shared TEB and BEM options in the library.
 !!        Decode scalar assignments directly into the initialized options.
 !!        Resolve neutral lengths and heat roughness before the first step.

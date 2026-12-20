@@ -5,7 +5,7 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Extend the explicit TEB_GARDEN interface for the inherited
 !!        host-coupling implementation.
-!!      09-10/2026 -- Mikhail Varentsov (MV)
+!!      09-10/2026 -- mvarentsov
 !!        Update the explicit TEB_GARDEN interface for diagnostic/CBS surface
 !!        coupling and the parameter/state reorganization.
 !!------------------------------------------------------------------------------

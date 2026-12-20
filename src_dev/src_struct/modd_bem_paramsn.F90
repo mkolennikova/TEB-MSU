@@ -30,10 +30,10 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Create the static BEM parameter container and its allocation/lifecycle
 !!        routines, separate from prognostic state.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Move the ventilation mode to the shared building options.
 !!------------------------------------------------------------------------------
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK

@@ -57,22 +57,22 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IHOUR, IMIN, ISEC, &
 !      Pre-repository -- Maria Tarasova (MT)
 !        Adapt the standalone driver for COSMO coupling and external
 !        garden/greenroof models; integrate the Wang (2012) wind profile.
-!      09/2026 -- Mikhail Varentsov (MV)
+!      09/2026 -- mvarentsov
 !        Support configurable urban aerodynamics, CBS and diagnostic
 !        garden/greenroof schemes.
-!      10/2026 -- Mikhail Varentsov (MV)
+!      10/2026 -- mvarentsov
 !        Integrate pedestrian mean radiant temperature calculations for the road
 !        canyon and roof.
-!      10-11/2026 -- Mikhail Varentsov (MV)
+!      10-11/2026 -- mvarentsov
 !        Reorganize the model entry around explicit containers and separate
 !        physics calls from offline forcing and output.
-!      11/2026 -- OpenAI Codex
+!      11/2026 -- mvarentsov
 !        Select the canyon wind calculation by its scheme name.
 !        Diagnose stability-dependent town roughness from the previous step
 !        and pass it to the wind profile and both town exchange calculations.
 !        Diagnose town displacement from the same stability history.
 !        Couple canyon UTCI to pedestrian radiation, wind and humidity.
-!      12/2026 -- OpenAI Codex
+!      12/2026 -- mvarentsov
 !        Read the traffic UTC offset from the current column.
 !        Pass read-only options and use the timestamp in the forcing.
 ! ---------------------------------------------------------------

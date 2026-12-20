@@ -65,10 +65,10 @@
 !!        properties, turbulent fluxes and runoff.
 !!        Develop trace-snowfall filtering for road and roof snow, alongside
 !!        atmospheric-model coupling.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Integrate shared proxy-surface configuration while retaining reference
 !!        garden/greenroof schemes.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Integrate the inherited Maria Tarasova trace-snowfall filter with
 !!        configurable controls and inactive-surface radiation guards.
 !-------------------------------------------------------------------------------

@@ -147,7 +147,7 @@
 !!!      Pre-repository -- Maria Tarasova (MT)
 !!!        Add host-controlled air-conditioning activation and the associated
 !!!        natural-ventilation handling.
-!!!      11/2026 -- Mikhail Varentsov (MV)
+!!!      11/2026 -- mvarentsov
 !!!        Add opt-in upstream-consistency comparison paths for validation of
 !!!        inherited formulas.
 !-------------------------------------------------------------------------------

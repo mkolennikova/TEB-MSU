@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Share the offline namelist scanner and forcing validation between
 !!        the development and reference drivers. Check numerical inputs after
 !!        expansion with the same bounds and diagnostics in both drivers.

@@ -88,13 +88,13 @@
 !!      G. Pigeon      09/2012: add heating/cooling of rain from air temperature
 !!                             to surface road temp. for the road energy budget 
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Use the CBS effective exchange and reference air in the road energy
 !!        balance, with a consistent shared road-water budget.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Add opt-in upstream-consistency comparison paths for validation of
 !!        inherited formulas.
 !-------------------------------------------------------------------------------

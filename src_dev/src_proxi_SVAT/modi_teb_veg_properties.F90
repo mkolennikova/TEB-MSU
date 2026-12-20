@@ -9,7 +9,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      09-10/2026 -- Mikhail Varentsov (MV)
+!!      09-10/2026 -- mvarentsov
 !!        Declare the interface using shared configurable garden/greenroof
 !!        surface properties.
 !!------------------------------------------------------------------------------

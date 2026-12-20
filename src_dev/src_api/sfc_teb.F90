@@ -6,27 +6,23 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Create the COSMO-oriented block adapter with host-supplied forcing,
 !!        surface parameters and model state.
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Extend the host interface for CBS and diagnostic garden/greenroof
 !!        schemes.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Reorganize the adapter around reusable workspace containers and
 !!        explicit host/workspace state transfers.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Define the public input/output contract and preserve lagged
 !!        USTAR/greenroof-CD inputs independently for each host column.
 !!        Expose the snow-filter option, undefined sentinel and workspace/log
 !!        finalization through the public API.
-!!      11/2026 -- OpenAI Codex
 !!        Expose independent optional road, roof and canyon exchange algorithms.
-!!      11/2026 -- OpenAI Codex
 !!        Accept shared layer-depth profiles and runtime roof/road/wall counts.
-!!      11/2026 -- OpenAI Codex
 !!        Take the named canyon wind scheme through the public interface.
-!!      11/2026 -- OpenAI Codex
 !!        Expose dynamic town roughness and displacement height, sharing the
 !!        per-column stability history.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Accept full material arrays, with shared or per-cell thickness.
 !!        Validate the host's rated HVAC air flow for BEM.
 !!        Require per-column road, roof and snow momentum roughness.

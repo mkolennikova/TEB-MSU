@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Share the wall area index and isotropic offline FAI default.
 !-------------------------------------------------------------------------------
 MODULE TEB_GEOMETRY

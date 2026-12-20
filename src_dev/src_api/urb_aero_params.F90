@@ -18,10 +18,10 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Extract configurable urban roughness/displacement calculations,
 !!        including Macdonald (1998), from the driver into a shared module.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Apply the resolved neutral town length rules for each column.
 !!        Leave expression parsing and Macdonald aliases to the option reader.
 !!------------------------------------------------------------------------------

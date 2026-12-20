@@ -46,7 +46,7 @@
 !!    -------------
 !!      Original    23/01/98 
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Use snow-cover fractions after trace-snowfall filtering to activate
 !!        road and roof snow evolution.
 !-------------------------------------------------------------------------------

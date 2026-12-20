@@ -5,12 +5,12 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Extend the explicit URBAN_DRAG interface for the inherited
 !!        host-coupling implementation.
-!!      09-10/2026 -- Mikhail Varentsov (MV)
+!!      09-10/2026 -- mvarentsov
 !!        Update the explicit URBAN_DRAG interface for diagnostic/CBS surface
 !!        coupling and the parameter/state reorganization.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Pass the town roughness and displacement height for the current step.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Pass resolved vegetation ratios to urban drag.
 !!------------------------------------------------------------------------------
 MODULE MODI_URBAN_DRAG

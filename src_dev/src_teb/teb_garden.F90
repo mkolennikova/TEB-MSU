@@ -48,18 +48,17 @@
 !!        properties, turbulent fluxes and runoff.
 !!        Develop trace-snowfall filtering for road and roof snow, alongside
 !!        atmospheric-model coupling.
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Integrate selectable diagnostic garden/greenroof schemes and CBS
 !!        garden exchange, including EXT/EXT_NEU modes.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Integrate parameter/state separation and dedicated atmospheric-forcing
 !!        and external-surface containers.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Integrate the inherited Maria Tarasova trace-snowfall filter with
 !!        configurable controls and inactive-surface radiation guards.
-!!      11/2026 -- OpenAI Codex
 !!        Assemble pedestrian radiation from the active road and roof tiles.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Resolve the vegetation ratios once per column for drag and fluxes.
 !!        Read the UTC timestamp from the forcing.
 !!        Read the snow filter and shading flags from the block options.

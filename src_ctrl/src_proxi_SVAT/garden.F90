@@ -65,7 +65,7 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Preserve the host-provided garden surface temperature and evaluate
 !!        saturation humidity at that surface temperature.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Centralize reference proxy parameters and return exchange/moisture
 !!        coefficients explicitly while retaining the reference formulation.
 !-------------------------------------------------------------------------------

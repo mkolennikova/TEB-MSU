@@ -19,10 +19,10 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Create complete diagnostics-container allocation/deallocation,
 !!        including nested CBS branch and pedestrian-radiation fields.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Allocate the pedestrian shade, sunlit width and surface flux fields.
 !!        Add canyon UTCI and reference-height wind.
 !!------------------------------------------------------------------------------

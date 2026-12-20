@@ -55,10 +55,10 @@
 !!      J. Escobar 24/10/2012 : BUF PGI10.X , rewrite some 1 line WHERE statement
 !!      V. Masson  13/09/2013 : implicitation of coupling with roof below
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Return separate canyon/atmosphere turbulent fluxes for CBS road snow
 !!        while advancing one snow reservoir.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Accept one snow momentum roughness length per column.
 !-------------------------------------------------------------------------------
 !

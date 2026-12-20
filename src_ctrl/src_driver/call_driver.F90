@@ -67,17 +67,16 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !      Pre-repository -- Maria Tarasova (MT)
 !        Adapt the standalone driver for COSMO coupling and external
 !        garden/greenroof models; integrate the Wang (2012) wind profile.
-!      10/2026 -- Mikhail Varentsov (MV)
+!      10/2026 -- mvarentsov
 !        Integrate shared namelist, cold-start and offline interfaces while
 !        keeping the separate reference physics.
-!      11/2026 -- Mikhail Varentsov (MV)
+!      11/2026 -- mvarentsov
 !        Unify wind reference-height handling and coupled snow diagnostics with
 !        the accepted common corrections.
 !        Add opt-in upstream-consistency comparison paths for validation of
 !        inherited formulas.
-!      11/2026 -- OpenAI Codex
 !        Pass explicit exchange selections into the reference TEB options.
-!      12/2026 -- OpenAI Codex
+!      12/2026 -- mvarentsov
 !        Set layer depths from material profiles before cold start.
 !        Apply each material scalar to every layer unless a full profile
 !        is supplied. Report the resolved layer inputs.

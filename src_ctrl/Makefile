@@ -22,10 +22,10 @@
 #      Pre-repository -- Maria Tarasova (MT)
 #        Build the host-callable driver, standalone adapter and Wang canopy wind
 #        module.
-#      10/2026 -- Mikhail Varentsov (MV)
+#      10/2026 -- mvarentsov
 #        Create an independent reference build with shared offline input/output
 #        and separate reference sources.
-#      11/2026 -- Mikhail Varentsov (MV)
+#      11/2026 -- mvarentsov
 #        Compile the strict scalar namelist adapter before the offline host.
 #-------------------------------------------------------------------------------
 include gfortran_args

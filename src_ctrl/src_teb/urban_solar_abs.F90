@@ -172,7 +172,7 @@
 !!                     04/12 (G. Pigeon) add B%XTRAN_WIN 
 !!                     09/12 (C. de Munck-A. Lemonsu) add green roofs
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Protect shortwave budgets of snow and inactive garden/greenroof
 !!        surfaces with the accepted common radiation guards.
 !-------------------------------------------------------------------------------

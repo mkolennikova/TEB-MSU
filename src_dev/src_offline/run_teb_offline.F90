@@ -4,13 +4,13 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Extract a standalone host for the COSMO-style TEB interface, with
 !!        namelist configuration and atmospheric forcing.
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Add forcing-aware CSV output, strict namelist input and emulators of
 !!        external diagnostic garden/greenroof surfaces.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Support explicit cold-start inputs and host-managed state transfer
 !!        through the container-based API.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Separate the offline host from the common TEB library and link it
 !!        against libteb.a.
 !!        Use the shared scalar/block offline driver and namelist contract.

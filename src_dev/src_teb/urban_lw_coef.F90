@@ -56,10 +56,10 @@
 !!    -------------
 !!      Original    08/09/98 
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Guard radiative contributions of inactive garden/greenroof surfaces in
 !!        the coupled longwave budget.
 !-------------------------------------------------------------------------------

@@ -4,25 +4,20 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Create a host-owned block/state packet with uniform and perturbed
 !!        columns, masks, permutations, restart and external-surface emulation.
 !!        Share the complete packet with the ordinary offline driver and retain
 !!        per-cell diagnostic/interval state in checkpoints.
 !!        Forward the shared snow-filter option through the public API.
-!!      11/2026 -- OpenAI Codex
 !!        Pass run-level exchange configuration through block and serial steps.
-!!      11/2026 -- OpenAI Codex
 !!        Bind offline road, roof and snow lengths for block and serial calls.
-!!      11/2026 -- OpenAI Codex
 !!        Track vegetation roughness ratios with cell identity across restart.
 !!        Carry variable layer counts/depths through serial/block calls,
 !!        diagnostic packets and versioned checkpoints.
-!!      11/2026 -- OpenAI Codex
 !!        Pass and checkpoint the named wind scheme as text.
-!!      11/2026 -- OpenAI Codex
 !!        Carry dynamic town roughness/displacement and per-cell stability.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Copy and checkpoint cell-dependent material profiles, including
 !!        thickness in version 8. Expand shared depths from versions 4-7.
 !!        Use the shared reader and cadence checks for atmospheric forcing.

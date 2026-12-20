@@ -47,7 +47,7 @@ SUBROUTINE URBAN_EXCH_COEF(HZ0H, PZ0_O_Z0H, PTG, PQS, PEXNS, PEXNA, PTA, PQA,   
 !!      B. Decharme    06/2009 limitation of Ri
 !!      B. Decharme    09/2009 limitation of Ri in surface_ri.F90
 !!      TEB-MSU development
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Select the exchange algorithm independently of thermal roughness.
 !
 !-------------------------------------------------------------------------------

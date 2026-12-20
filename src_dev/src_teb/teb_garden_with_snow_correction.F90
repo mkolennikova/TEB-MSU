@@ -62,7 +62,7 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Provide the external garden/greenroof coupling variant and its
 !!        road/roof trace-snowfall filtering implementation.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Apply development parameter/state field naming to the retained
 !!        external-surface/snow-correction variant.
 !-------------------------------------------------------------------------------

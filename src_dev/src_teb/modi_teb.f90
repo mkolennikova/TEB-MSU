@@ -5,10 +5,10 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Extend the explicit TEB interface for the inherited host-coupling
 !!        implementation.
-!!      09-10/2026 -- Mikhail Varentsov (MV)
+!!      09-10/2026 -- mvarentsov
 !!        Update the explicit TEB interface for diagnostic/CBS surface coupling
 !!        and the parameter/state reorganization.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Pass resolved vegetation ratios to urban drag.
 !!------------------------------------------------------------------------------
 MODULE MODI_TEB

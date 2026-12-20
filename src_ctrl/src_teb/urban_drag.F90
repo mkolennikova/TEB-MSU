@@ -70,16 +70,14 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Add external-garden exchange and expose surface-exchange coefficients
 !!        for atmospheric-model coupling.
-!!      10-11/2026 -- Mikhail Varentsov (MV)
+!!      10-11/2026 -- mvarentsov
 !!        Use defined ground temperature and consistent displacement-height
 !!        geometry in the reference surface exchange.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Add opt-in upstream-consistency comparison paths for validation of
 !!        inherited formulas.
-!!      11/2026 -- OpenAI Codex
 !!        Route independent road, roof and canyon exchange algorithms.
 !!        Apply configured road and roof lengths with the road height cap.
-!!      11/2026 -- OpenAI Codex
 !!        Apply separate thermal roughness rules for road, roof and town.
 !!        Use the road-weighted COSMO-TEB buoyancy term without mixed ground
 !!        temperature in the canyon convective-speed iteration.

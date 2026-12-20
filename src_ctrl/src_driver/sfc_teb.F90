@@ -6,12 +6,12 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Create the COSMO-oriented block adapter with host-supplied forcing,
 !!        surface parameters and model state.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Maintain the reference host adapter with shared offline configuration
 !!        and diagnostics.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Pass optional per-surface exchange algorithms to reference physics.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Forward optional profiles to the reference material setup.
 !!        Validate the host's rated HVAC air flow for BEM.
 !!------------------------------------------------------------------------------

@@ -12,7 +12,7 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Adapt forcing allocation to the fixed one-column storage of the
 !!        coupled physical driver.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Move offline-only forcing/calendar support to src_offline when
 !!        separating the common TEB library from its offline host.
 !!------------------------------------------------------------------------------

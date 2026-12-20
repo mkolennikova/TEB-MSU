@@ -5,9 +5,9 @@
 #    MODIFICATIONS
 #    -------------
 #      TEB-MSU development
-#      09/2026 -- Mikhail Varentsov (MV)
+#      09/2026 -- mvarentsov
 #        Provide the legacy source-layout Makefile conversion tool.
-#      11/2026 -- Mikhail Varentsov (MV)
+#      11/2026 -- mvarentsov
 #        Protect the split common-library/offline build from being overwritten
 #        by the legacy converter.
 #-------------------------------------------------------------------------------

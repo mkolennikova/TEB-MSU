@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Declare the optional exchange algorithm in the explicit interface.
 MODULE MODI_URBAN_EXCH_COEF
 INTERFACE

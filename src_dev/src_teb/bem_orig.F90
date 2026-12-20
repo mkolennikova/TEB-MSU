@@ -144,7 +144,7 @@
 !!    G. Pigeon oct. 2012:  use indoor air density + new solar heat gain distribution
 !!    V. Masson May  2013   implicitation of internal building temperature evolution
 !!!      TEB-MSU development
-!!!      10/2026 -- Mikhail Varentsov (MV)
+!!!      10/2026 -- mvarentsov
 !!!        Apply development parameter/state field naming to the retained
 !!!        original BEM snapshot.
 !-------------------------------------------------------------------------------

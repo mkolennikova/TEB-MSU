@@ -32,13 +32,13 @@
 !
 !*       0.   DECLARATIONS
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Extend diagnostics for CBS road/garden exchange and diagnostic
 !!        greenroof schemes.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Consolidate CAN/ATM branch records and add shared driver and
 !!        pedestrian-radiation diagnostics.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Record town roughness, displacement height and stability by step.
 !!        Store pedestrian sun/shade classes and area-weighted surface fluxes.
 !!        Carry outdoor UTCI and its effective reference-height wind.

@@ -2,9 +2,9 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Emulate external diagnostic garden and greenroof surfaces.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Share the ordinary-driver equations and diagnostics per host column.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_SURFACES

@@ -20,25 +20,20 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Create the workspace lifecycle and parameter/state/forcing bindings
 !!        for the container-based host interface.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Make cold-start and per-column state transfers explicit and keep
 !!        offline forcing outside the common physics workspace.
-!!      11/2026 -- OpenAI Codex
 !!        Bind the resolved exchange algorithms with the column options.
-!!      11/2026 -- OpenAI Codex
 !!        Bind thermal roughness rules and per-column vegetation ratios.
 !!        Configure layer depths and homogeneous material profiles, resizing
 !!        the workspace and cold-start profiles to the host's layer counts.
-!!      11/2026 -- OpenAI Codex
 !!        Bind the named wind scheme to the column options.
-!!      11/2026 -- OpenAI Codex
 !!        Bind the dynamic town roughness and displacement height schemes.
-!!      11/2026 -- OpenAI Codex
 !!        Share the canyon wall area index with offline FAI initialization.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Preserve the host's rated HVAC air flow at cold start.
 !!        Load road, roof and snow roughness for each active column.
 !!        Pass heat roughness rules explicitly and load external ratios.

@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Create the runtime-sized diagnostic block-driver entry point linked
 !!        against the common TEB library.
 !!        Use the shared scalar/block offline driver and namelist contract.

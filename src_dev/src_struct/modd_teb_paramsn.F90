@@ -34,12 +34,12 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Create the static TEB parameter container and its allocation/lifecycle
 !!        routines, separate from prognostic state.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Carry the road, roof and snow momentum roughness with the parameters.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Define host profiles for layer thickness, capacity and conductivity.
 !!        Store momentum roughness alongside other surface properties.
 !!        Keep the traffic UTC offset with the column parameters.

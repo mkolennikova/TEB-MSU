@@ -38,7 +38,7 @@
 !!    -------------
 !!    Original    03/2018
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Separate prognostic-state release from static parameters and support
 !!        the host-managed container lifecycle.
 !-------------------------------------------------------------------------------

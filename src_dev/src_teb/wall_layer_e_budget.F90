@@ -93,7 +93,7 @@
 !!                     09/12 (G. Pigeon) modif internal convective coef convection
 !!                     10/12 (G. Pigeon) add solar heat gain of indoor wall
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
 !-------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      09-10/2026 -- Mikhail Varentsov (MV)
+!!      09-10/2026 -- mvarentsov
 !!        Update the explicit AVG_URBAN_FLUXES interface for diagnostic/CBS
 !!        surface coupling and the parameter/state reorganization.
 !!------------------------------------------------------------------------------

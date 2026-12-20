@@ -7,7 +7,7 @@
 #      Pre-repository -- Maria Tarasova (MT)
 #        Build the host-callable driver, standalone adapter and Wang canopy wind
 #        module.
-#      11/2026 -- Mikhail Varentsov (MV)
+#      11/2026 -- mvarentsov
 #        Split common-library, ordinary-offline and block-offline builds with
 #        isolated external object/module directories and build profiles.
 #-------------------------------------------------------------------------------

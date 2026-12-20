@@ -33,9 +33,9 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Create the explicit host-provided garden/greenroof surface container.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Carry time-dependent external garden and greenroof z0/z0h.
 !!------------------------------------------------------------------------------
 IMPLICIT NONE

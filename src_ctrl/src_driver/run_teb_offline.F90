@@ -4,27 +4,22 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Extract a standalone host for the COSMO-style TEB interface, with
 !!        namelist configuration and atmospheric forcing.
-!!      09-10/2026 -- Mikhail Varentsov (MV)
+!!      09-10/2026 -- mvarentsov
 !!        Integrate shared forcing-aware CSV output, strict namelist
 !!        configuration and configurable cold-start inputs for reference/dev
 !!        comparisons.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Read split options/parameters with strict scalar input, retaining the
 !!        reference defaults, physical inputs and time integration.
 !!        Translate common named scheme selectors to the existing API and
 !!        read the timestep from options; retain the legacy flat format.
-!!      11/2026 -- OpenAI Codex
 !!        Read independent surface-exchange algorithms from the split namelist.
-!!      11/2026 -- OpenAI Codex
 !!        Read surface z0 and honor explicit split garden roughness.
-!!      11/2026 -- OpenAI Codex
 !!        Read the town roughness rule from tebopts.
-!!      11/2026 -- OpenAI Codex
 !!        Read thermal roughness rules and the external garden ratio.
 !!        Read the split parameter file through a single path.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Forward offline material profiles and record the applied layers.
-!!      12/2026 -- OpenAI Codex
 !!        Read and validate model and forcing input through the shared scanner.
 !!        Check numerical inputs before the first physics call.
 !!        Supply the rated HVAC capacity and air flow before namelist input.

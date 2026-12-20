@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Update the explicit URBAN_SOLAR_ABS interface for separate
 !!        static-parameter and prognostic-state containers.
 !!------------------------------------------------------------------------------

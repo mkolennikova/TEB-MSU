@@ -28,7 +28,7 @@
 !!    -------------
 !!      Original       07/2006
 !!      TEB-MSU development
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Keep the road watering switch in the shared TEB options.
 !
 !*       0.   DECLARATIONS

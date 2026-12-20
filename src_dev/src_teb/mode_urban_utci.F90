@@ -13,7 +13,7 @@ MODULE MODE_URBAN_UTCI
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Diagnose canyon UTCI from pedestrian wind and the road MRT classes.
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY : IEEE_IS_FINITE
 USE MODD_CSTS,     ONLY : XRD, XRV

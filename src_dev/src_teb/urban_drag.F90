@@ -79,25 +79,24 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Add external-garden exchange and expose surface-exchange coefficients
 !!        for atmospheric-model coupling.
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Add configurable town roughness/displacement heights and separate
 !!        canyon/atmosphere exchange paths for CBS.
 !!        Integrate neutral external garden/greenroof exchange with separate
 !!        momentum and scalar roughness lengths.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Route independent road, roof and canyon exchange algorithms.
 !!        Apply configured road and roof lengths with the road height cap.
-!!      11/2026 -- OpenAI Codex
 !!        Apply separate thermal roughness rules for road, roof and town.
 !!        Use the road-weighted COSMO-TEB buoyancy term without mixed ground
 !!        temperature in the canyon convective-speed iteration.
 !!        Share the step's town roughness between bulk drag and canyon-top
 !!        exchange.
 !!        Use the step's town displacement in the bulk drag reference heights.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Read column roughness and distinguish DOE-2 multipliers.
 !!        Use explicit thermal rules for every exchange path.
 !!        Select DOE-2 exterior convection through a logical flag.

@@ -2,16 +2,14 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Write external-emulator and interval-mean runoff diagnostics.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Share per-cell CSV and metadata, retaining interval state on restart.
-!!      11/2026 -- OpenAI Codex
 !!        Include configured layer counts and depths in parameter metadata.
-!!      11/2026 -- OpenAI Codex
 !!        Report the named wind scheme in the parameter metadata.
 !!        Include the dynamic roughness and displacement settings.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Report layer thickness for the original cell in both tables.
 !!        Record the resolved thermal profiles under their original cell IDs.
 !!        Report nominal road, roof and snow roughness by column.

@@ -3,13 +3,12 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Create centralized table-driven diagnostics and host-selectable output
 !!        filters, separate from the physical routines.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Retain logical cell identities across offline storage permutations.
 !!        Reset log configuration when the public API releases its resources.
-!!      11/2026 -- OpenAI Codex
 !!        Log the town roughness, displacement height and stability correction.
 !!        Export pedestrian shade MRT and sunlit width at 1.1 m.
 !!        Export canyon UTCI in degC and the equivalent 10 m wind.

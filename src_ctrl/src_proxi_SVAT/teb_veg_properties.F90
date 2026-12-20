@@ -46,7 +46,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Use the shared namelist properties of the reference garden/greenroof
 !!        proxies.
 !!------------------------------------------------------------------------------

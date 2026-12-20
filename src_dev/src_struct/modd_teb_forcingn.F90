@@ -33,10 +33,10 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Create the explicit atmospheric-forcing container for each physical
 !!        sub-step.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Carry the UTC timestamp with the forcing.
 !!------------------------------------------------------------------------------
 USE MODD_TYPE_DATE_SURF, ONLY : DATE_TIME

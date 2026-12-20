@@ -84,7 +84,7 @@
 !!                     09/12 (G. Pigeon) modif of indoor conv. coef and implicit calculation
 !!                     10/12 (G. Pigeon) add indoor solar heat load
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
 !-------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Declare checked interfaces for road-canyon and roof pedestrian mean
 !!        radiant temperature diagnostics.
 !!------------------------------------------------------------------------------

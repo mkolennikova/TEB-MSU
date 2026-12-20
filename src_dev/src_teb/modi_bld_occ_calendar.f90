@@ -2,7 +2,7 @@
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Update the explicit BLD_OCC_CALENDAR interface for separate
 !!        static-parameter and prognostic-state containers.
 !!------------------------------------------------------------------------------

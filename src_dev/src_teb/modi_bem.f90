@@ -5,7 +5,7 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Extend the explicit BEM interface for the inherited host-coupling
 !!        implementation.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Update the explicit BEM interface for separate static-parameter and
 !!        prognostic-state containers.
 !!------------------------------------------------------------------------------

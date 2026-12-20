@@ -71,13 +71,13 @@
 !!                           wall fractions
 !!                     08/13 (V. Masson) adds solar panels
 !!      TEB-MSU development
-!!      09/2026 -- Mikhail Varentsov (MV)
+!!      09/2026 -- mvarentsov
 !!        Reformulate canyon and town flux aggregation for CBS, with separate
 !!        road/garden/snow exchange branches and free-layer air.
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Consolidate CBS diagnostics in CAN/ATM branch records and use separate
 !!        parameter/state containers.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Add opt-in upstream-consistency comparison paths for validation of
 !!        inherited formulas.
 !-------------------------------------------------------------------------------

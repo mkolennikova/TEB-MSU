@@ -23,7 +23,7 @@
  *    MODIFICATIONS
  *    -------------
  *      TEB-MSU development
- *      09/2026 -- Mikhail Varentsov (MV)
+ *      09/2026 -- mvarentsov
  *        Add the optional Windows UCRT setlocale wrapper needed for reliable
  *        formatted model output.
  */

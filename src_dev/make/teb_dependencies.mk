@@ -5,11 +5,11 @@
 #    MODIFICATIONS
 #    -------------
 #      TEB-MSU development
-#      11/2026 -- Mikhail Varentsov (MV)
+#      11/2026 -- mvarentsov
 #        Declare explicit module/include dependencies for the split
 #        common-library and offline builds.
 #        Order the shared offline modules before both thin main programs.
-#      12/2026 -- OpenAI Codex
+#      12/2026 -- mvarentsov
 #        Order the shared parser and typed options API in the library.
 #-------------------------------------------------------------------------------
 $(OBJDIR)/teb_geometry.o: ../src_common/teb_geometry.F90

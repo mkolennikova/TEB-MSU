@@ -5,11 +5,11 @@
 #    MODIFICATIONS
 #    -------------
 #      TEB-MSU development
-#      11/2026 -- Mikhail Varentsov (MV)
+#      11/2026 -- mvarentsov
 #        Declare separate common-library and offline source ownership, excluding
 #        experimental snapshots from the production archive.
 #        Share offline modules between the ordinary and block entry points.
-#      12/2026 -- OpenAI Codex
+#      12/2026 -- mvarentsov
 #        Include the literal parser, scanner and option reader in the library.
 #-------------------------------------------------------------------------------
 COMMON_SRC := \

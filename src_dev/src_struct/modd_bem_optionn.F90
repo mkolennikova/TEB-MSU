@@ -37,10 +37,10 @@
 !
 !*       0.   DECLARATIONS
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Integrate BEM activation options into the explicit host-managed
 !!        container interface.
-!!      12/2026 -- OpenAI Codex
+!!      12/2026 -- mvarentsov
 !!        Initialize building options in the host for read-only physics.
 !!        Store the block's ventilation mode and shading availability.
 !!        Initialize the same BEM defaults as an empty options group.

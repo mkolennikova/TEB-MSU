@@ -36,7 +36,7 @@ MODULE MODD_FORC_ATM
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Adapt atmospheric-forcing storage to the one-column physical driver
 !!        used by the host-model interface.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Move offline-only forcing/calendar support to src_offline when
 !!        separating the common TEB library from its offline host.
 !             ------------

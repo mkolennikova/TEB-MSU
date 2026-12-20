@@ -32,7 +32,7 @@
 !
 !*       0.   DECLARATIONS
 !!      TEB-MSU development
-!!      10/2026 -- Mikhail Varentsov (MV)
+!!      10/2026 -- mvarentsov
 !!        Move static geometry/material parameters into TEB_PARAMS_t and retain
 !!        the model state in TEB_t.
 !             ------------

@@ -38,7 +38,7 @@
 !!      Original    04/2008
 !!      Modified by P. Le Moigne 07/2008: HACTION2 added
 !!      TEB-MSU development
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Move offline-only forcing/calendar support to src_offline when
 !!        separating the common TEB library from its offline host.
 !-------------------------------------------------------------------------------

@@ -52,7 +52,7 @@
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Use prescribed thermodynamic and radiative constants in the
 !!        host-coupled model.
-!!      11/2026 -- Mikhail Varentsov (MV)
+!!      11/2026 -- mvarentsov
 !!        Add opt-in upstream-consistency comparison paths for validation of
 !!        inherited formulas.
 !-------------------------------------------------------------------------------

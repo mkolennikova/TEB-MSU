@@ -145,7 +145,7 @@ INTERFACE
 !!      Pre-repository -- Maria Tarasova (MT)
 !!        Extend the explicit TEB_GARDEN_STRUCT interface for the inherited
 !!        host-coupling implementation.
-!!      11/2026 -- OpenAI Codex
+!!      11/2026 -- mvarentsov
 !!        Declare the three exchange selections in the explicit interface.
 !-------------------------------------------------------------------------------
 !
