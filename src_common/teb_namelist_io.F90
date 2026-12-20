@@ -8,6 +8,7 @@
 !!        expansion with the same bounds and diagnostics in both drivers.
 !!        Parse scalar and common profiles, cell lists and (i,:) overrides.
 !!        Validate scalar and per-cell momentum roughness with one rule.
+!!        Share selector checks with the direct scalar reader in src_dev.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_IO
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
@@ -16,6 +17,7 @@ IMPLICIT NONE
 PRIVATE
 PUBLIC :: NML_ASSIGNMENT, read_text, scan_group, assignment_text, require_count, supplied, line_of, fail
 PUBLIC :: check_items, is_profile, read_profile_values, check_cell_count
+PUBLIC :: check_string_length, check_enum
 PUBLIC :: check_values, check_integer_range, check_geometry, check_town_lengths, check_surface
 PUBLIC :: check_roughness, check_timestep, fail_read
 PUBLIC :: check_vegetation, check_building, check_irrigation, check_initial_state, check_humidity
@@ -466,18 +468,23 @@ DO j=1,SIZE(a)
   IF(reference .AND. ANY(a(j)%name==dev_only)) &
     CALL fail(path,a(j)%name,a(j)%line,'supported only in src_dev')
   IF(group=='tebopts') THEN
-    CALL require_count(a(j),1,1,path)
-    CALL check_string(a(j),path)
-    CALL check_enum(a(j),path)
+    ! The control driver uses native NAMELIST input after these checks.
+    ! The development reader checks each string as it decodes its value.
+    IF (reference) THEN
+      CALL require_count(a(j),1,1,path)
+      CALL check_reference_string(a(j),path)
+    ELSE IF (a(j)%count/=1) THEN
+      CALL fail(path,a(j)%name,a(j)%line,'received '//int_text(a(j)%count)//' values, expected exactly 1')
+    END IF
   END IF
 END DO
 END SUBROUTINE check_items
 
-SUBROUTINE check_string(a,path)
+SUBROUTINE check_reference_string(a,path)
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a
 CHARACTER(LEN=*),INTENT(IN)::path
-INTEGER::limit,n,p
-CHARACTER::quote
+INTEGER::limit,rc
+CHARACTER(LEN=16)::value
 SELECT CASE(a%name)
 CASE('teb_ctype_bem')
   limit=3
@@ -490,14 +497,26 @@ CASE('teb_ctype_exch_rd','teb_ctype_exch_rf','teb_ctype_exch_canyon')
 CASE('teb_ctype_garden','teb_ctype_greenroof')
   limit=9
 CASE('teb_ctype_z0_town','teb_ctype_zd_town', &
-     'teb_ctype_z0_town_dyncorr','teb_ctype_zd_town_dyncorr', &
-     'teb_ctype_z0_o_z0h_rd','teb_ctype_z0_o_z0h_rf','teb_ctype_z0_o_z0h_town', &
-     'teb_ctype_z0_o_z0h_gdn','teb_ctype_z0_o_z0h_grf')
-  limit=16
+     'teb_ctype_z0_o_z0h_rd','teb_ctype_z0_o_z0h_rf','teb_ctype_z0_o_z0h_town')
+  ! The control driver has dedicated decoders for these rules.
+  CALL check_string_length(a,path,16)
+  RETURN
 CASE DEFAULT
   RETURN
 END SELECT
-CALL require_count(a,1,1,path)
+CALL check_string_length(a,path,limit)
+value=''
+READ(a%value,*,IOSTAT=rc) value
+IF (rc/=0) value=''
+CALL check_enum(a,path,value)
+END SUBROUTINE check_reference_string
+
+SUBROUTINE check_string_length(a,path,limit)
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a
+CHARACTER(LEN=*), INTENT(IN) :: path
+INTEGER, INTENT(IN) :: limit
+INTEGER :: n,p
+CHARACTER :: quote
 n=LEN(a%value)
 quote=a%value(1:1)
 IF(quote=="'" .OR. quote=='"') THEN
@@ -512,44 +531,38 @@ IF(quote=="'" .OR. quote=='"') THEN
   END DO
 END IF
 IF(n>limit) CALL fail(path,a%name,a%line,'character value exceeds supported length')
-END SUBROUTINE
+END SUBROUTINE check_string_length
 
-SUBROUTINE check_enum(a,path)
+SUBROUTINE check_enum(a,path,value)
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a
-CHARACTER(LEN=*),INTENT(IN)::path
+CHARACTER(LEN=*),INTENT(IN)::path,value
 SELECT CASE(a%name)
 CASE('teb_ctype_bem')
-  CALL require_enum(a,path,'BEM or DEF',['BEM','DEF'])
+  CALL require_enum('BEM or DEF',['BEM','DEF'])
 CASE('teb_ctype_natvent')
-  CALL require_enum(a,path,'NONE, MANU, AUTO or MECH',['NONE','MANU','AUTO','MECH'])
+  CALL require_enum('NONE, MANU, AUTO or MECH',['NONE','MANU','AUTO','MECH'])
 CASE('teb_ctype_bem_cool')
-  CALL require_enum(a,path,'IDEAL or DXCOIL',[CHARACTER(LEN=6)::'IDEAL','DXCOIL'])
+  CALL require_enum('IDEAL or DXCOIL',[CHARACTER(LEN=6)::'IDEAL','DXCOIL'])
 CASE('teb_ctype_bem_heat')
-  CALL require_enum(a,path,'IDEAL or FINCAP',[CHARACTER(LEN=6)::'IDEAL','FINCAP'])
+  CALL require_enum('IDEAL or FINCAP',[CHARACTER(LEN=6)::'IDEAL','FINCAP'])
 CASE('teb_ctype_wind')
-  CALL require_enum(a,path,'DEF or WANG',[CHARACTER(LEN=4)::'DEF','WANG'])
+  CALL require_enum('DEF or WANG',[CHARACTER(LEN=4)::'DEF','WANG'])
 CASE('teb_ctype_garden','teb_ctype_greenroof')
-  CALL require_enum(a,path,'PROXY_OLD, PROXY_NEW, EXT or EXT_NEU', &
+  CALL require_enum('PROXY_OLD, PROXY_NEW, EXT or EXT_NEU', &
     [CHARACTER(LEN=9)::'PROXY_OLD','PROXY_NEW','EXT','EXT_NEU'])
 CASE('teb_ctype_exch_rd','teb_ctype_exch_rf','teb_ctype_exch_canyon')
-  CALL require_enum(a,path,'MASC95 or DELAGE',['MASC95','DELAGE'])
+  CALL require_enum('MASC95 or DELAGE',['MASC95','DELAGE'])
 CASE('teb_hroad_dir')
-  CALL require_enum(a,path,'UNIF or ORIE',['UNIF','ORIE'])
+  CALL require_enum('UNIF or ORIE',['UNIF','ORIE'])
 CASE('teb_wall_opt')
-  CALL require_enum(a,path,'UNIF or TWO',[CHARACTER(LEN=4)::'UNIF','TWO'])
+  CALL require_enum('UNIF or TWO',[CHARACTER(LEN=4)::'UNIF','TWO'])
 END SELECT
+CONTAINS
+  SUBROUTINE require_enum(description,choices)
+  CHARACTER(LEN=*), INTENT(IN) :: description,choices(:)
+  IF (.NOT. ANY(value==choices)) CALL fail(path,a%name,a%line,'expected '//description)
+  END SUBROUTINE require_enum
 END SUBROUTINE check_enum
-
-SUBROUTINE require_enum(a,path,description,choices)
-TYPE(NML_ASSIGNMENT),INTENT(IN)::a
-CHARACTER(LEN=*),INTENT(IN)::path,description,choices(:)
-CHARACTER(LEN=16)::value
-INTEGER::rc
-value=''
-READ(a%value,*,IOSTAT=rc) value
-IF(rc==0 .AND. ANY(value==choices)) RETURN
-CALL fail(path,a%name,a%line,'expected '//description)
-END SUBROUTINE require_enum
 
 FUNCTION int_text(n) RESULT(text)
 INTEGER,INTENT(IN)::n

@@ -43,6 +43,7 @@
 !!      12/2026 -- OpenAI Codex
 !!        Initialize building options in the host for read-only physics.
 !!        Store the block's ventilation mode and shading availability.
+!!        Initialize the same BEM defaults as an empty options group.
 !             ------------
 !
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
@@ -75,12 +76,12 @@ SUBROUTINE BEM_OPTIONS_INIT(YBEM_OPTIONS)
 TYPE(BEM_OPTIONS_t), INTENT(OUT) :: YBEM_OPTIONS
 REAL(KIND=JPRB) :: ZHOOK_HANDLE
 IF (LHOOK) CALL DR_HOOK("MODD_BEM_N:BEM_OPTIONS_INIT",0,ZHOOK_HANDLE)
-YBEM_OPTIONS%CCOOL_COIL   = '      '
-YBEM_OPTIONS%CHEAT_COIL   = '      '
+YBEM_OPTIONS%CCOOL_COIL   = 'IDEAL'
+YBEM_OPTIONS%CHEAT_COIL   = 'IDEAL'
 YBEM_OPTIONS%CNATVENT     = 'NONE'
 YBEM_OPTIONS%LSHADE       = .TRUE.
 YBEM_OPTIONS%LAUTOSIZE    = .FALSE.
-YBEM_OPTIONS%LBEM_AC      = .FALSE.
+YBEM_OPTIONS%LBEM_AC      = .TRUE.
 IF (LHOOK) CALL DR_HOOK("MODD_BEM_N:BEM_OPTIONS_INIT",1,ZHOOK_HANDLE)
 END SUBROUTINE BEM_OPTIONS_INIT
 

@@ -1056,7 +1056,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         directions = (.12, .21, .34, .43, .54, .65, .76, .87)
         heights = (.5, .75, 1., 1.25)
         cfg = dict(nvec=4, nblocks=2, nsteps=8, profile='WANG')
-        options = dict(teb_ctype_z0_town="'MACDONALD1998'")
+        options = dict(teb_ctype_z0_town="'MAC1998'")
         overrides = {'teb_fai(2,:)': ','.join(map(str, directions)), 'teb_fai(4,:)': '.28'}
         common = {**options, 'urb_h2w(:)': ','.join(map(str, heights))}
         cell_values = (.17, .23, .31, .48)
@@ -1103,6 +1103,37 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                 check(self.run(**run_cfg, stop_after=5, checkpoint_file=str(checkpoint)))
                 check(self.run(**run_cfg, restart_file=str(checkpoint)))
         self.record('common_and_cell_fai_profiles', nvec=4, nblocks=2, permutation=True, restart=True)
+
+    def town_length_rules(self):
+        # Both selectors are independent. Compare the entire binary record
+        # stream and retain the user's spelling in the offline metadata.
+        def run(z0, zd):
+            params = {'teb_ctype_z0_town': repr(z0), 'teb_ctype_zd_town': repr(zd),
+                      'urb_h_bld(:)': '10.,15.,20.', 'teb_fai(:)': '.2,.3,.4'}
+            dump = self.run(nvec=3, nblocks=2, nsteps=6, profile='WANG', parameters=params)
+            with (dump.directory / 'parameters.csv').open(encoding='utf-8', newline='') as stream:
+                actual = {(int(r['block']), int(r['cell']), r['parameter']): r['value'].strip()
+                          for r in csv.DictReader(stream, delimiter=';')
+                          if r['parameter'] in ('urb_z0_town', 'urb_zd_town')}
+            expected = {(b, c, key): value for b in (1, 2) for c in (1, 2, 3)
+                        for key, value in (('urb_z0_town', z0), ('urb_zd_town', zd))}
+            if actual != expected:
+                raise AssertionError(f'Incorrect town length metadata: {dump.directory}')
+            return (dump.directory / 'records.bin').read_bytes()
+
+        rules = {'MAC1998': ('MACDONALD1998', 'Macdonald', 'MACDONALD98', 'mac1998'),
+                 'MAC1998SQ': ('MACDONALD1998SQ', 'Macdonald98sq', 'mac1998sq')}
+        for name, aliases in rules.items():
+            z0_reference = run(name, 'H/3')
+            zd_reference = run('0.1H', name)
+            for alias in aliases:
+                if run(alias, 'h/3') != z0_reference or run('0.1h', alias) != zd_reference:
+                    raise AssertionError(f'Different town length results for {alias} and {name}')
+        if run('0.5m', '2.') != run('0.5', '2M'):
+            raise AssertionError('Explicit town lengths differ with and without units')
+        if run('MAC1998', 'MAC1998SQ') == run('MAC1998SQ', 'MAC1998'):
+            raise AssertionError('Different Macdonald layouts did not change results')
+        self.record('town_length_rules', nvec=3, nblocks=2, aliases=sum(map(len, rules.values())))
 
     def strict_namelists(self):
         root = self.work / 'runs' / 'invalid_namelists'
@@ -1246,14 +1277,18 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'unknown_wind_short': ("&tebopts teb_ctype_wind='BAD' / &tebparams /", 'DEF or WANG'),
             'wind_list': ("&tebopts nvec=2,teb_ctype_wind='DEF','WANG' / &tebparams /", 'teb_ctype_wind'),
             'zero_dt': ("&tebopts dt=0. / &tebparams /", 'dt'),
+            'town_bad_layout': ("&tebopts teb_ctype_z0_town='MAC1998X' / &tebparams /", 'MAC1998 or MAC1998SQ'),
+            'town_zero_divisor': ("&tebopts teb_ctype_zd_town='H/0' / &tebparams /", 'teb_ctype_zd_town'),
+            'bad_option_real': ("&tebopts teb_cbs_hw_width='wide' / &tebparams /", 'expected a real number'),
+            'bad_option_logical': ("&tebopts teb_snow_check=abc / &tebparams /", 'expected a logical value'),
             'deprecated_z0_town': ("&tebparams urb_z0_town='0.1H' /", 'urb_z0_town is deprecated'),
-            'z0_town_list': ("&tebopts teb_ctype_z0_town='0.1H','0.5' / &tebparams /", 'expected 1 or 1'),
+            'z0_town_list': ("&tebopts teb_ctype_z0_town='0.1H','0.5' / &tebparams /", 'expected exactly 1'),
             'deprecated_zd_town': ("&tebopts teb_ctype_zd_town='H/3' / &tebparams urb_zd_town='H/3' /",
                                    'urb_zd_town is deprecated. Use teb_ctype_zd_town in &tebopts.'),
             'zd_town_wrong_group': ("&tebparams teb_ctype_zd_town='H/3' /",
                                     'teb_ctype_zd_town belongs in &tebopts.'),
             'zd_town_list': ("&tebopts nvec=2 teb_ctype_zd_town='H/3','0.4H' / &tebparams /",
-                             'expected 1 or 1'),
+                             'expected exactly 1'),
         })
         for key in ('urb_z0_rd', 'urb_z0_rf', 'urb_z0_snow'):
             cases[key + '_short'] = (f'&tebopts nvec=3 / &tebparams {key}(:)=.05,.06 /', 'expected exactly 3')
@@ -1365,6 +1400,7 @@ def main():
         suite.layers()
         suite.material_profiles()
         suite.fai_profiles()
+        suite.town_length_rules()
         suite.surface_roughness()
         suite.thermal_roughness()
         suite.uniform()

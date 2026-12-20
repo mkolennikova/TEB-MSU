@@ -34,6 +34,7 @@
 !!        Load shared physics options before the column loop.
 !!        Accept the host's read-only TEB and BEM options and expose library
 !!        namelist readers.
+!!        Expose and validate parsed town length rules for coupled callers.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -48,7 +49,8 @@ MODULE sfc_teb
 USE MODI_CALL_DRIVER, ONLY : CALL_DRIVER
 USE MODI_INI_CSTS,   ONLY : INI_CSTS
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
-USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_EXCH_VALID, TEB_Z0H_RULE_t, TEB_Z0_RATIO_VALID, TEB_VEG_RATIO_VALID
+USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_EXCH_VALID, TEB_Z0H_RULE_t, TEB_Z0_RATIO_VALID, TEB_VEG_RATIO_VALID, &
+                              TEB_TOWN_LENGTH_RULE_t, TEB_TOWN_LENGTH_VALID
 USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
 USE MODD_TEB_PARAMS_n, ONLY : TEB_MATERIAL_PROFILES_t
 USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options
@@ -64,7 +66,7 @@ PRIVATE
 INTEGER, PARAMETER :: teb_real_kind = KIND(0.0)
 
 PUBLIC :: teb_interface, teb_finalize, teb_real_kind, teb_undef
-PUBLIC :: TEB_OPTIONS_t, BEM_OPTIONS_t, teb_read_options, teb_parse_options
+PUBLIC :: TEB_OPTIONS_t, BEM_OPTIONS_t, TEB_TOWN_LENGTH_RULE_t, teb_read_options, teb_parse_options
 
 !------------------------------------------------------------------------------
 ! Parameters and variables which are global in this module
@@ -353,11 +355,13 @@ ELSE
   CALL PREPARE_DEPTHS('urb_d_wl',depth_wl,urb_d_wl,TEB_DEFAULT_D_WL,nvec)
 END IF
 IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_ROAD)) &
-  ERROR STOP 'Invalid teb_ctype_exch_road: expected MASC95 or DELAGE'
+  ERROR STOP 'Invalid teb_ctype_exch_rd: expected MASC95 or DELAGE'
 IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_ROOF)) &
-  ERROR STOP 'Invalid teb_ctype_exch_roof: expected MASC95 or DELAGE'
+  ERROR STOP 'Invalid teb_ctype_exch_rf: expected MASC95 or DELAGE'
 IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_CANYON)) &
   ERROR STOP 'Invalid teb_ctype_exch_canyon: expected MASC95 or DELAGE'
+IF (.NOT. TEB_TOWN_LENGTH_VALID(TOPTS%TZ0_TOWN)) ERROR STOP 'TEB_INTERFACE: invalid teb_ctype_z0_town rule'
+IF (.NOT. TEB_TOWN_LENGTH_VALID(TOPTS%TZD_TOWN)) ERROR STOP 'TEB_INTERFACE: invalid teb_ctype_zd_town rule'
 IF (.NOT. VALID_DRY_Z0H(TOPTS%TZ0H_ROAD)) &
   ERROR STOP 'TEB_INTERFACE: teb_ctype_z0_o_z0h_rd expects a finite ratio >= 1, KANDA07 or BRUT82'
 IF (.NOT. VALID_DRY_Z0H(TOPTS%TZ0H_ROOF)) &

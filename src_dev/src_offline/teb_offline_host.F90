@@ -29,6 +29,7 @@
 !!        Pass and checkpoint cell-specific road, roof and snow roughness.
 !!        Pass heat roughness options and vegetation ratios explicitly.
 !!        Use run-owned option containers throughout the offline host.
+!!        Preserve the two 16-character town rule slots in checkpoints.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t
@@ -1966,7 +1967,8 @@ DO j=1,c%nvec
   c%ahf_traffic_now(j)=XUNDEF
 END DO
 END SUBROUTINE
-SUBROUTINE write_packet(unit,c,topts,bopts)
+SUBROUTINE write_packet(unit,c,topts,bopts,town_specs)
+CHARACTER(LEN=16), INTENT(IN) :: town_specs(2)
 INTEGER,INTENT(IN)::unit
 TYPE(TEB_BLOCK),INTENT(IN)::c
 TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
@@ -2115,8 +2117,7 @@ WRITE(unit) c%teb_rd_irrig_end_h
 WRITE(unit) c%teb_rd_irrig_sum
 WRITE(unit) c%teb_utc_hour
 WRITE(unit) bopts%LSHADE
-WRITE(unit) topts%CTYPE_Z0_TOWN
-WRITE(unit) topts%CTYPE_ZD_TOWN
+WRITE(unit) town_specs
 ! Retain the scalar slots in checkpoint v2. The lists come from the namelist.
 WRITE(unit) c%urb_z0_o_z0h_gdn(1)
 WRITE(unit) c%urb_z0_o_z0h_grf(1)
@@ -2243,6 +2244,7 @@ INTEGER(INT32),INTENT(IN)::version
 ! is the source of the run's TEB/BEM options.
 TYPE(TEB_OPTIONS_t)::saved_topts
 TYPE(BEM_OPTIONS_t)::saved_bopts
+CHARACTER(LEN=16) :: saved_town_specs(2)
 INTEGER::rc
 LOGICAL::has_material_profiles
 has_material_profiles=version>=6
@@ -2530,9 +2532,7 @@ READ(unit,IOSTAT=rc) c%teb_utc_hour
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) saved_bopts%LSHADE
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) saved_topts%CTYPE_Z0_TOWN
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) saved_topts%CTYPE_ZD_TOWN
+READ(unit,IOSTAT=rc) saved_town_specs
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%urb_z0_o_z0h_gdn(1)
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -3140,10 +3140,11 @@ END DO
 ids=ids(SIZE(ids):1:-1)
 END SUBROUTINE
 
-SUBROUTINE save_checkpoint(path,cfg,next_step,blocks,ids,topts,bopts)
+SUBROUTINE save_checkpoint(path,cfg,next_step,blocks,ids,topts,bopts,town_specs)
 ! Diagnostic checkpoint for the same platform and run configuration.
 ! Store full external-surface packets after emulator updates, not just TEB INOUT.
 CHARACTER(LEN=*),INTENT(IN)::path
+CHARACTER(LEN=16), INTENT(IN) :: town_specs(2)
 TYPE(BLOCK_CONFIG),INTENT(IN)::cfg
 INTEGER,INTENT(IN)::next_step,ids(:,:)
 TYPE(TEB_BLOCK),INTENT(IN)::blocks(:)
@@ -3155,7 +3156,7 @@ IF(rc/=0) ERROR STOP 'Cannot create checkpoint'
 WRITE(unit) INT([1413825074,8,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%t)],INT32)
 WRITE(unit) cfg,next_step,ids
 DO b=1,SIZE(blocks)
-  CALL write_packet(unit,blocks(b),topts,bopts)
+  CALL write_packet(unit,blocks(b),topts,bopts,town_specs)
 END DO
 CLOSE(unit)
 END SUBROUTINE

@@ -10,8 +10,8 @@ Base configuration: the Moscow ERA5 forcing and the model configuration of
 period 2022-08-01 .. 2022-09-01).
 
 Varied parameters:
-  * zd prescription: 'H/3' (1/3 H), 'H/1.5' (2/3 H), 'MACDONALD1998' (staggered
-    arrays) and 'MACDONALD1998SQ' (square arrays)
+  * zd prescription: 'H/3' (1/3 H), 'H/1.5' (2/3 H), 'MAC1998' (staggered
+    arrays) and 'MAC1998SQ' (square arrays)
   * z0 prescription: '0.1H' in the zd-sensitivity group, plus the two
     combinations in which zd and z0 are both taken from the same Macdonald
     parameterization (staggered and square)
@@ -78,8 +78,8 @@ from teb_namelist import read_model_namelist       # noqa: E402
 #: prescription (see CASE_MATRIX)
 Z0_VARIANTS = {
     'z0_01H':   ('0.1H',            '0.1 H (reference)'),
-    'z0MACD':   ('MACDONALD1998',   'Macdonald et al. (1998), staggered'),
-    'z0MACDSQ': ('MACDONALD1998SQ', 'Macdonald et al. (1998), square'),
+    'z0MACD':   ('MAC1998',   'Macdonald et al. (1998), staggered'),
+    'z0MACDSQ': ('MAC1998SQ', 'Macdonald et al. (1998), square'),
 }
 
 #: z0 of the reference group; its tag is omitted from the case names
@@ -91,8 +91,8 @@ DEFAULT_Z0_TAG = 'z0_01H'
 ZD_VARIANTS = {
     'zd13H':    ('H/3',             '1/3 H'),
     'zd23H':    ('H/1.5',           '2/3 H'),
-    'zdMACD':   ('MACDONALD1998',   'Macdonald et al. (1998), staggered'),
-    'zdMACDSQ': ('MACDONALD1998SQ', 'Macdonald et al. (1998), square'),
+    'zdMACD':   ('MAC1998',   'Macdonald et al. (1998), staggered'),
+    'zdMACDSQ': ('MAC1998SQ', 'Macdonald et al. (1998), square'),
 }
 
 #: the cases of the experiment: (z0 tag, zd tag, label), in plot order

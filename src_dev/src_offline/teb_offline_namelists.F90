@@ -38,6 +38,8 @@
 !!        Read numeric or named heat roughness and external ratio data.
 !!        Use the library's shared TEB/BEM options and bind external ratios
 !!        from the original offline input grid.
+!!        Read all driver options once before allocating column arrays.
+!!        Check geometry using the resolved neutral town length rules.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
@@ -52,7 +54,7 @@ USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_SNOW_PAR, ONLY: XZ0SN
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
 USE MODD_TEB_OPTION_n, ONLY: TEB_Z0H_RULE_t
-USE TEB_OPTIONS_IO, ONLY: TEB_OPTIONS_FROM_ITEMS, TEB_IS_OFFLINE_OPTION
+USE TEB_OPTIONS_IO, ONLY: TEB_OPTIONS_FROM_ITEMS, get_option
 USE MODD_PROXI_SVAT_PAR, ONLY: XZ0_GD, XZ0_GR, proxy_phu_gdn, proxy_phu_grf
 USE MODE_THERMOS, ONLY: QSAT
 USE MODI_URB_AERO_PARAMS, ONLY: URB_AERO_PARAMS
@@ -61,20 +63,56 @@ IMPLICIT NONE
 PRIVATE
 PUBLIC :: READ_OFFLINE_PARAMETERS
 CONTAINS
-SUBROUTINE READ_OFFLINE_PARAMETERS(path,c,cfg,topts,bopts,z0h_specs)
+SUBROUTINE READ_OFFLINE_OPTIONS(path,o,cfg,nroof,nroad,nwall)
+CHARACTER(LEN=*), INTENT(IN) :: path
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
+TYPE(BLOCK_CONFIG), INTENT(INOUT) :: cfg
+INTEGER, INTENT(OUT) :: nroof,nroad,nwall
+INTEGER :: nvec
+
+! Model-file defaults also apply when the test harness supplied settings.
+nvec=1
+nroof=5
+nroad=5
+nwall=5
+cfg%dt=300.
+cfg%model_log=.TRUE.
+cfg%write_emu=.TRUE.
+cfg%write_runoff=.TRUE.
+cfg%test_dump=.FALSE.
+CALL get_option(o,path,'nvec',nvec)
+CALL get_option(o,path,'teb_nroof_layer',nroof)
+CALL get_option(o,path,'teb_nroad_layer',nroad)
+CALL get_option(o,path,'teb_nwall_layer',nwall)
+CALL get_option(o,path,'dt',cfg%dt)
+CALL get_option(o,path,'teb_lwrite_output',cfg%model_log)
+CALL get_option(o,path,'teb_lwrite_emu',cfg%write_emu)
+CALL get_option(o,path,'teb_lwrite_runoff',cfg%write_runoff)
+CALL get_option(o,path,'teb_lwrite_test_dump',cfg%test_dump)
+CALL check_integer_range(path,o,'nvec',nvec,1,'must be positive')
+CALL check_integer_range(path,o,'teb_nroof_layer',nroof,1,'must be positive')
+CALL check_integer_range(path,o,'teb_nroad_layer',nroad,1,'must be positive')
+CALL check_integer_range(path,o,'teb_nwall_layer',nwall,1,'must be positive')
+IF (cfg%test_mode .AND. cfg%nvec>0 .AND. cfg%nvec/=nvec) &
+  CALL fail(path,'nvec',line_of(o,'nvec'),'differs from block_test nvec')
+cfg%nvec=nvec
+CALL check_timestep(path,o,cfg%dt)
+END SUBROUTINE READ_OFFLINE_OPTIONS
+
+SUBROUTINE READ_OFFLINE_PARAMETERS(path,c,cfg,topts,bopts,z0h_specs,town_specs)
 CHARACTER(LEN=*), INTENT(IN) :: path
 TYPE(TEB_BLOCK), INTENT(OUT) :: c
 TYPE(BLOCK_CONFIG), INTENT(INOUT) :: cfg
 TYPE(TEB_OPTIONS_t), INTENT(OUT) :: topts
 TYPE(BEM_OPTIONS_t), INTENT(OUT) :: bopts
-CHARACTER(LEN=*), INTENT(OUT) :: z0h_specs(5)
+CHARACTER(LEN=16), INTENT(OUT) :: z0h_specs(5),town_specs(2)
 TYPE(NML_ASSIGNMENT), ALLOCATABLE :: a(:),o(:)
 CHARACTER(LEN=:), ALLOCATABLE :: text,body
 CHARACTER(LEN=1024) :: message
 INTEGER :: nvec,rc,j,k
 INTEGER :: teb_nroof_layer, teb_nroad_layer, teb_nwall_layer
-LOGICAL :: found,teb_lwrite_output,teb_lwrite_emu,teb_lwrite_runoff,teb_lwrite_test_dump
-REAL :: dt, z0(1), zd(1)
+LOGICAL :: found
+REAL :: z0(1), zd(1)
 REAL, ALLOCATABLE :: urb_h_bld(:)
 REAL, ALLOCATABLE :: urb_fr_bld(:)
 REAL, ALLOCATABLE :: fr_garden(:)
@@ -122,9 +160,6 @@ REAL, ALLOCATABLE :: teb_rd_irrig_end_h(:)
 REAL, ALLOCATABLE :: teb_rd_irrig_sum(:)
 INTEGER :: teb_utc_hour
 REAL, ALLOCATABLE :: urb_z0_rd(:), urb_z0_rf(:), urb_z0_snow(:)
-NAMELIST /tebopts/ &
-  dt, nvec, teb_nroof_layer, teb_nroad_layer, teb_nwall_layer, &
-  teb_lwrite_output, teb_lwrite_emu, teb_lwrite_runoff, teb_lwrite_test_dump
 NAMELIST /tebparams/ &
   urb_h_bld, urb_fr_bld, &
   fr_garden, urb_h2w, teb_road_dir, &
@@ -144,39 +179,14 @@ NAMELIST /tebparams/ &
   teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, &
   teb_rd_irrig_sum, teb_utc_hour, &
   urb_z0_rd, urb_z0_rf, urb_z0_snow
-teb_nroof_layer=5
-teb_nroad_layer=5
-teb_nwall_layer=5
 CALL read_text(path,text)
 CALL scan_group(text,'tebopts',o,found,path,.FALSE.)
-CALL TEB_OPTIONS_FROM_ITEMS(path,o,topts,bopts,z0h_specs)
-nvec=1
-DO j=1,SIZE(o)
-  SELECT CASE(o(j)%name)
-  CASE('nvec','teb_nroof_layer','teb_nroad_layer','teb_nwall_layer')
-    SELECT CASE(o(j)%name)
-    CASE('nvec')
-      READ(o(j)%value,*,IOSTAT=rc) nvec
-    CASE('teb_nroof_layer')
-      READ(o(j)%value,*,IOSTAT=rc) teb_nroof_layer
-    CASE('teb_nroad_layer')
-      READ(o(j)%value,*,IOSTAT=rc) teb_nroad_layer
-    CASE('teb_nwall_layer')
-      READ(o(j)%value,*,IOSTAT=rc) teb_nwall_layer
-    END SELECT
-    IF(rc/=0) CALL fail_read(path,o(j),'expected an integer')
-  END SELECT
-END DO
+CALL TEB_OPTIONS_FROM_ITEMS(path,o,topts,bopts,z0h_specs,town_specs)
+CALL READ_OFFLINE_OPTIONS(path,o,cfg,teb_nroof_layer,teb_nroad_layer,teb_nwall_layer)
+nvec=cfg%nvec
 CALL scan_group(text,'tebparams',a,found,path,.FALSE.)
 IF(.NOT.found) CALL fail(path,'tebparams',0,'missing namelist group')
 CALL check_items(a,path,'tebparams',.FALSE.)
-CALL check_integer_range(path,o,'nvec',nvec,1,'must be positive')
-CALL check_integer_range(path,o,'teb_nroof_layer',teb_nroof_layer,1,'must be positive')
-CALL check_integer_range(path,o,'teb_nroad_layer',teb_nroad_layer,1,'must be positive')
-CALL check_integer_range(path,o,'teb_nwall_layer',teb_nwall_layer,1,'must be positive')
-IF(cfg%test_mode .AND. cfg%nvec>0 .AND. cfg%nvec/=nvec) CALL fail(path,'nvec',0, &
-  'differs from block_test nvec')
-cfg%nvec=nvec
 ALLOCATE(urb_h_bld(nvec))
 ALLOCATE(urb_fr_bld(nvec))
 ALLOCATE(fr_garden(nvec))
@@ -221,7 +231,6 @@ ALLOCATE(urb_emis_rf(nvec))
 ALLOCATE(urb_emis_rd(nvec))
 ALLOCATE(urb_emis_wl(nvec))
 ALLOCATE(urb_z0_rd(nvec),urb_z0_rf(nvec),urb_z0_snow(nvec))
-dt=300.
 urb_h_bld=20.
 urb_fr_bld=0.62
 fr_garden=0.2
@@ -271,17 +280,6 @@ teb_utc_hour=3
 urb_z0_rd=0.05
 urb_z0_rf=0.15
 urb_z0_snow=XZ0SN
-teb_lwrite_output=.TRUE.
-teb_lwrite_emu=.TRUE.
-teb_lwrite_runoff=.TRUE.
-teb_lwrite_test_dump=.FALSE.
-DO j=1,SIZE(o)
-  IF (.NOT. TEB_IS_OFFLINE_OPTION(o(j)%name)) CYCLE
-  body=assignment_text('tebopts',o(j))
-  READ(body,NML=tebopts,IOSTAT=rc,IOMSG=message)
-  IF (rc/=0) CALL fail_read(path,o(j),message)
-END DO
-CALL check_timestep(path,o,dt)
 CALL read_vegetation_ratio(path,o,a,'gdn',topts%TZ0H_GARDEN,urb_z0_o_z0h_gdn)
 CALL read_vegetation_ratio(path,o,a,'grf',topts%TZ0H_GREENROOF,urb_z0_o_z0h_grf)
 DO j=1,SIZE(a)
@@ -412,11 +410,6 @@ CALL check_surface(path,a,'wl',urb_alb_wl_so,urb_emis_wl,urb_alb_wl_th,0.03)
 CALL check_vegetation(path,a,'gdn',urb_z0_gdn,urb_alb_gdn,urb_emis_gdn,urb_z0_o_z0h_gdn,XUNDEF,proxy_phu_gdn)
 CALL check_vegetation(path,a,'grf',urb_z0_grf,urb_alb_grf,urb_emis_grf,urb_z0_o_z0h_grf,XUNDEF,proxy_phu_grf)
 CALL check_initial_state(path,a,teb_ti_bld_init,teb_qi_bld_init,teb_tcool_target,XUNDEF)
-cfg%dt=dt
-cfg%model_log=teb_lwrite_output
-cfg%write_emu=teb_lwrite_emu
-cfg%write_runoff=teb_lwrite_runoff
-cfg%test_dump=teb_lwrite_test_dump
 ! CRC32 guards restart against changed physical input, independent of its path.
 cfg%parameter_signature=NOT(0_INT32)
 DO j=1,LEN(text)
@@ -431,7 +424,6 @@ DO j=1,LEN(text)
 END DO
 cfg%parameter_signature=NOT(cfg%parameter_signature)
 CALL allocate_block(c,nvec,teb_nroof_layer,teb_nroad_layer,teb_nwall_layer)
-c%dt=dt
 c%iblock=1
 c%ivstart=1
 c%ivend=nvec
@@ -440,7 +432,7 @@ c%teb_nroof_layer=teb_nroof_layer
 c%teb_nroad_layer=teb_nroad_layer
 c%teb_nwall_layer=teb_nwall_layer
 c%teb_nfloor_layer=5
-c%dt=dt
+c%dt=cfg%dt
 c%urb_h_bld=urb_h_bld
 c%urb_fr_bld=urb_fr_bld
 c%fr_garden=fr_garden
@@ -512,7 +504,7 @@ c%teb_rd_irrig_sum=teb_rd_irrig_sum
 c%teb_utc_hour=teb_utc_hour
 ! Resolve each column as in TEB_FILL_DERIVED, including the default FAI.
 DO k=1,nvec
-  CALL URB_AERO_PARAMS(topts%CTYPE_Z0_TOWN,topts%CTYPE_ZD_TOWN,urb_h_bld(k:k),urb_fr_bld(k:k),c%teb_fai(k:k,:),z0,zd)
+  CALL URB_AERO_PARAMS(topts%TZ0_TOWN,topts%TZD_TOWN,urb_h_bld(k:k),urb_fr_bld(k:k),c%teb_fai(k:k,:),z0,zd)
   CALL check_town_lengths(path,o,k,urb_h_bld(k),z0(1),zd(1))
 END DO
 c%teb_tch_gd=XUNDEF

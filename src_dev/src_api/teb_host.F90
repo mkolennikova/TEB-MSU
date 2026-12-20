@@ -47,6 +47,7 @@
 !!        the UTC timestamp with the forcing.
 !!        Populate both option containers once per active block call.
 !!        Use caller-owned TEB options for deriving column geometry.
+!!        Apply resolved town length rules without reading text per column.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
@@ -350,18 +351,19 @@ DO K = KSTART, KEND
   BSTATE%XTRAN_WIN(K:K) = ZTRAN_WIN
 !
 !* z0 and zd from the namelist (URB_AERO_PARAMS, moved out of CALL_DRIVER)
-  CALL URB_AERO_PARAMS(TOPTS%CTYPE_Z0_TOWN, TOPTS%CTYPE_ZD_TOWN, &
+  CALL URB_AERO_PARAMS(TOPTS%TZ0_TOWN, TOPTS%TZD_TOWN, &
                        TPARAMS%XBLD_HEIGHT(K:K), TPARAMS%XBLD(K:K), TPARAMS%XFAI(K:K,:), ZZ0, ZZDU)
   TPARAMS%XZ0_TOWN(K) = ZZ0(1)
   TPARAMS%XZD_TOWN(K) = ZZDU(1)
   IF (TPARAMS%XZ0_TOWN(K) <= 0. .OR. TPARAMS%XZ0_TOWN(K) > 0.5*TPARAMS%XBLD_HEIGHT(K)) THEN
-    WRITE(*,*) 'ERROR in CALL_DRIVER: urb_z0_town = ', TRIM(TOPTS%CTYPE_Z0_TOWN), ' -> z0 = ', TPARAMS%XZ0_TOWN(K), ' m'
+    WRITE(*,*) 'ERROR in TEB_FILL_DERIVED: teb_ctype_z0_town = ', &
+      TRIM(TOPTS%TZ0_TOWN%CFORM), ' -> z0 = ', TPARAMS%XZ0_TOWN(K), ' m'
     WRITE(*,*) '   z0 must be in (0, 0.5*urb_h_bld], urb_h_bld = ', TPARAMS%XBLD_HEIGHT(K), ' m'
     STOP
   ENDIF
   IF (TPARAMS%XZD_TOWN(K) < 0. .OR. TPARAMS%XZD_TOWN(K) >= TPARAMS%XBLD_HEIGHT(K)) THEN
-    WRITE(*,*) 'ERROR in CALL_DRIVER: teb_ctype_zd_town = ', &
-      TRIM(TOPTS%CTYPE_ZD_TOWN), ' -> zd = ', TPARAMS%XZD_TOWN(K), ' m'
+    WRITE(*,*) 'ERROR in TEB_FILL_DERIVED: teb_ctype_zd_town = ', &
+      TRIM(TOPTS%TZD_TOWN%CFORM), ' -> zd = ', TPARAMS%XZD_TOWN(K), ' m'
     WRITE(*,*) '   zd must be in [0, urb_h_bld), urb_h_bld = ', TPARAMS%XBLD_HEIGHT(K), ' m'
     STOP
   ENDIF

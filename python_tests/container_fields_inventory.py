@@ -85,7 +85,7 @@ CATEGORY = {
             'LCCH_DOE2', 'CBEM', 'LGREENROOF', 'LSOLAR_PANEL',
             'CTYPE_GARDEN', 'CTYPE_GREENROOF',
             'LCBS_SCHEME', 'XTAU_HW_THRESH', 'XTAU_HW_WIDTH',
-            'CTYPE_WIND', 'LGREENROOF_EXT', 'CTYPE_Z0_TOWN', 'CTYPE_ZD_TOWN',
+            'CTYPE_WIND', 'LGREENROOF_EXT', 'TZ0_TOWN', 'TZD_TOWN',
             'LROAD_IRRIG', 'LSNOW_CHECK',
         },
         'reserved': {'CBLD_ATYPE', 'CTREE', 'LHYDRO'},

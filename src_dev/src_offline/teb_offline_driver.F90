@@ -108,9 +108,9 @@ CHARACTER(LEN=:),ALLOCATABLE::prefix
 INTEGER::b,j,k,m,nselected,cadence,rc,unit,meta_unit,step,first_step,last_step
 TYPE(TEB_OPTIONS_t)::topts
 TYPE(BEM_OPTIONS_t)::bopts
-CHARACTER(LEN=16)::z0h_specs(5)
+CHARACTER(LEN=16)::z0h_specs(5),town_specs(2)
 CALL INI_CSTS
-CALL READ_OFFLINE_PARAMETERS(TRIM(cfg%param_nml),base,cfg,topts,bopts,z0h_specs)
+CALL READ_OFFLINE_PARAMETERS(TRIM(cfg%param_nml),base,cfg,topts,bopts,z0h_specs,town_specs)
 IF(cfg%test_dump .AND. STORAGE_SIZE(base%t)/=64) ERROR STOP 'Block dump requires REAL64'
 CALL validate(cfg)
 cadence=1
@@ -150,7 +150,7 @@ IF(cfg%stop_after>0) THEN
   IF(LEN_TRIM(cfg%checkpoint_file)==0) ERROR STOP 'stop_after requires checkpoint_file'
   last_step=cfg%stop_after-1
 END IF
-CALL WRITE_METADATA(prefix,cfg,blocks,ids,topts,bopts,z0h_specs)
+CALL WRITE_METADATA(prefix,cfg,blocks,ids,topts,bopts,z0h_specs,town_specs)
 CALL OPEN_OFFLINE_OUTPUT(prefix,cfg,blocks,ids,files)
 nselected=0
 IF(cfg%model_log) THEN
@@ -232,7 +232,7 @@ DO step=first_step,last_step
 END DO
 IF(cfg%test_dump) CLOSE(unit)
 IF(LEN_TRIM(cfg%checkpoint_file)>0) &
-  CALL save_checkpoint(cfg%checkpoint_file,cfg,last_step+1,blocks,ids,topts,bopts)
+  CALL save_checkpoint(cfg%checkpoint_file,cfg,last_step+1,blocks,ids,topts,bopts,town_specs)
 CALL CLOSE_OFFLINE_OUTPUT(files)
 CALL teb_finalize
 OPEN(NEWUNIT=meta_unit,FILE=prefix//'completed.txt',STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)

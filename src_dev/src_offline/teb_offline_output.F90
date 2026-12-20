@@ -194,14 +194,14 @@ DO b=1,SIZE(files%emu,2)
 END DO
 END SUBROUTINE
 
-SUBROUTINE WRITE_METADATA(prefix,cfg,blocks,ids,topts,bopts,z0h_specs)
+SUBROUTINE WRITE_METADATA(prefix,cfg,blocks,ids,topts,bopts,z0h_specs,town_specs)
 CHARACTER(LEN=*),INTENT(IN)::prefix
 TYPE(BLOCK_CONFIG),INTENT(IN)::cfg
 TYPE(TEB_BLOCK),INTENT(IN)::blocks(:)
 INTEGER,INTENT(IN)::ids(:,:)
 TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
 TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
-CHARACTER(LEN=*),INTENT(IN)::z0h_specs(5)
+CHARACTER(LEN=*),INTENT(IN)::z0h_specs(5),town_specs(2)
 INTEGER::unit,rc,b,j,k
 OPEN(NEWUNIT=unit,FILE=prefix//'cells.csv',STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
 CALL check_write(rc)
@@ -307,7 +307,7 @@ DO b=1,SIZE(blocks)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_sum;',blocks(b)%teb_rd_irrig_sum(j)
     WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_utc_hour;',blocks(b)%teb_utc_hour
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lshade;',bopts%LSHADE
-    WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';urb_z0_town;',topts%CTYPE_Z0_TOWN
+    WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';urb_z0_town;',town_specs(1)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_z0_o_z0h_rd;', &
       TRIM(z0h_specs(1))
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_z0_o_z0h_rf;', &
@@ -320,7 +320,7 @@ DO b=1,SIZE(blocks)
       TRIM(z0h_specs(5))
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_z0_town_dyncorr;', &
       TRIM(topts%CTYPE_Z0_TOWN_DYNCORR)
-    WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';urb_zd_town;',topts%CTYPE_ZD_TOWN
+    WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';urb_zd_town;',town_specs(2)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_zd_town_dyncorr;', &
       TRIM(topts%CTYPE_ZD_TOWN_DYNCORR)
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lcbs_scheme;',topts%LCBS_SCHEME

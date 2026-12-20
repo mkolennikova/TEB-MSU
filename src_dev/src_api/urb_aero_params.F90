@@ -22,162 +22,65 @@
 !!        Extract configurable urban roughness/displacement calculations,
 !!        including Macdonald (1998), from the driver into a shared module.
 !!      12/2026 -- OpenAI Codex
-!!        Reuse the town-length decoder used for offline input validation.
+!!        Apply the resolved neutral town length rules for each column.
+!!        Leave expression parsing and Macdonald aliases to the option reader.
 !!------------------------------------------------------------------------------
 USE MODD_CSTS, ONLY : XKARMAN
+USE MODD_TEB_OPTION_n, ONLY : TEB_TOWN_LENGTH_RULE_t
 !
 IMPLICIT NONE
 !
 CONTAINS
 !
-SUBROUTINE URB_AERO_PARAMS(CZ0, CZD, PBLD_HEIGHT, PBLD_FRAC, PFAI, PZ0, PZD)
-! Aerodynamic parameters of the urban surface: z0 of the town and the
-! displacement height zd. Both are defined by the namelist entries
-! (teb_ctype_z0_town, teb_ctype_zd_town), each accepting (case insensitive):
-!   0.5 | 0.5m  - value in metres
-!   0.1H        - fraction of the building height
-!   H/3         - building height divided by n
-!   <name>      - a named parameterization (see URB_AERO_SCHEME_Z0 and
-!                 URB_AERO_SCHEME_ZD: MACDONALD1998, MACDONALD1998SQ)
-! The two entries are resolved independently, so that zd can be taken from a
-! parameterization ('MACDONALD1998') while z0 is given explicitly ('0.1H'),
-! and vice versa.
-CHARACTER(LEN=*),    INTENT(IN)  :: CZ0, CZD     ! namelist entries
-REAL, DIMENSION(:),  INTENT(IN)  :: PBLD_HEIGHT  ! building height (m)
-REAL, DIMENSION(:),  INTENT(IN)  :: PBLD_FRAC    ! plan area index (-)
-REAL, DIMENSION(:,:),INTENT(IN)  :: PFAI         ! frontal area index (8 dir.)
-REAL, DIMENSION(:),  INTENT(OUT) :: PZ0, PZD     ! resulting z0 and zd (m)
+SUBROUTINE URB_AERO_PARAMS(TZ0, TZD, PBLD_HEIGHT, PBLD_FRAC, PFAI, PZ0, PZD)
+! Apply independent rules to one column. The Macdonald roughness formula
+! computes its own displacement, independently of the selected TZD rule.
+TYPE(TEB_TOWN_LENGTH_RULE_t), INTENT(IN) :: TZ0, TZD
+REAL, DIMENSION(:),   INTENT(IN)  :: PBLD_HEIGHT, PBLD_FRAC
+REAL, DIMENSION(:,:), INTENT(IN)  :: PFAI
+REAL, DIMENSION(:),   INTENT(OUT) :: PZ0, PZD
 
-LOGICAL           :: LSCHEME_Z0, LSCHEME_ZD
-INTEGER           :: KERR
-CHARACTER(LEN=16) :: CSCHEME_Z0, CSCHEME_ZD
+CHARACTER(LEN=6) :: CLAYOUT
+REAL :: ZLAMBDA_P, ZLAMBDA_F
 
-! z0: explicit value or a parameterization name
-CALL URB_AERO_ONE(CZ0, PBLD_HEIGHT, PZ0, LSCHEME_Z0, CSCHEME_Z0)
-IF (LSCHEME_Z0) THEN
-  CALL URB_AERO_SCHEME_Z0(CSCHEME_Z0, PBLD_HEIGHT, PBLD_FRAC, PFAI, PZ0, KERR)
-  IF (KERR /= 0) CALL URB_AERO_STOP('teb_ctype_z0_town', CZ0, CZD)
-ENDIF
+CALL URB_AERO_ONE(TZ0, PBLD_HEIGHT, PZ0, CLAYOUT)
+IF (CLAYOUT /= ' ') THEN
+  ! Isotropic frontal area index, averaged over the eight directions.
+  ZLAMBDA_P = SUM(PBLD_FRAC) / REAL(SIZE(PBLD_FRAC))
+  ZLAMBDA_F = SUM(PFAI) / REAL(SIZE(PFAI))
+  PZ0 = URB_Z0_MACDONALD(PBLD_HEIGHT, ZLAMBDA_P, ZLAMBDA_F, CLAYOUT)
+END IF
 
-! zd: explicit value or a parameterization name
-CALL URB_AERO_ONE(CZD, PBLD_HEIGHT, PZD, LSCHEME_ZD, CSCHEME_ZD)
-IF (LSCHEME_ZD) THEN
-  CALL URB_AERO_SCHEME_ZD(CSCHEME_ZD, PBLD_HEIGHT, PBLD_FRAC, PZD, KERR)
-  IF (KERR /= 0) CALL URB_AERO_STOP('teb_ctype_zd_town', CZ0, CZD)
-ENDIF
+CALL URB_AERO_ONE(TZD, PBLD_HEIGHT, PZD, CLAYOUT)
+IF (CLAYOUT /= ' ') THEN
+  ZLAMBDA_P = SUM(PBLD_FRAC) / REAL(SIZE(PBLD_FRAC))
+  PZD = URB_ZD_MACDONALD(PBLD_HEIGHT, ZLAMBDA_P, CLAYOUT)
+END IF
 END SUBROUTINE URB_AERO_PARAMS
 
-SUBROUTINE URB_AERO_STOP(CNAME, CZ0, CZD)
-! Stops the run with a message about an unknown value or parameterization name
-CHARACTER(LEN=*), INTENT(IN) :: CNAME     ! offending namelist entry
-CHARACTER(LEN=*), INTENT(IN) :: CZ0, CZD  ! both namelist entries
+SUBROUTINE URB_AERO_ONE(RULE, PBLD_HEIGHT, PVALUE, CLAYOUT)
+! Return the length directly or select the layout for the Macdonald formula.
+TYPE(TEB_TOWN_LENGTH_RULE_t), INTENT(IN) :: RULE
+REAL, DIMENSION(:), INTENT(IN)  :: PBLD_HEIGHT
+REAL, DIMENSION(:), INTENT(OUT) :: PVALUE
+CHARACTER(LEN=*),   INTENT(OUT) :: CLAYOUT
 
-WRITE(*,*) 'ERROR in CALL_DRIVER: cannot interpret the namelist entry '//TRIM(CNAME)
-WRITE(*,*) '   teb_ctype_z0_town = ', TRIM(CZ0)
-WRITE(*,*) '   teb_ctype_zd_town = ', TRIM(CZD)
-WRITE(*,*) '   accepted forms: <value> (m), <value>m, <value>H, H/<n>'
-WRITE(*,*) '   named parameterizations: MACDONALD1998, MACDONALD1998SQ'
-STOP 1
-END SUBROUTINE URB_AERO_STOP
-
-SUBROUTINE URB_AERO_ONE(CVALUE, PBLD_HEIGHT, PVALUE, LSCHEME, CSCHEME)
-! Parses one namelist entry of an urban aerodynamic length (see URB_AERO_PARAMS).
-! If the entry is not a number, it is returned as a parameterization name.
-USE MODD_TEB_OPTION_n, ONLY: TEB_PARSE_TOWN_LENGTH
-CHARACTER(LEN=*),    INTENT(IN)  :: CVALUE       ! namelist entry
-REAL, DIMENSION(:),  INTENT(IN)  :: PBLD_HEIGHT  ! building height (m)
-REAL, DIMENSION(:),  INTENT(OUT) :: PVALUE       ! resulting length (m)
-LOGICAL,             INTENT(OUT) :: LSCHEME      ! true if CVALUE is a scheme name
-CHARACTER(LEN=16),   INTENT(OUT) :: CSCHEME      ! scheme name (upper case)
-
-CHARACTER :: CFORM
-REAL :: ZPVAL
-
-CALL TEB_PARSE_TOWN_LENGTH(CVALUE,ZPVAL,CFORM,CSCHEME)
-LSCHEME = CFORM=='S'
-IF (LSCHEME) RETURN
-SELECT CASE (CFORM)
-CASE ('M')
-  PVALUE = ZPVAL
-CASE ('H')
-  PVALUE = ZPVAL * PBLD_HEIGHT
-CASE ('/')
-  PVALUE = PBLD_HEIGHT / ZPVAL
+CLAYOUT = ' '
+SELECT CASE (RULE%CFORM)
+CASE ('METRES')
+  PVALUE = RULE%XVALUE
+CASE ('MULTIPLY_H')
+  PVALUE = RULE%XVALUE * PBLD_HEIGHT
+CASE ('DIVIDE_H')
+  PVALUE = PBLD_HEIGHT / RULE%XVALUE
+CASE ('MAC1998')
+  CLAYOUT = 'STAG'
+CASE ('MAC1998SQ')
+  CLAYOUT = 'SQUARE'
+CASE DEFAULT
+  ERROR STOP 'URB_AERO_ONE: invalid town length rule'
 END SELECT
 END SUBROUTINE URB_AERO_ONE
-
-SUBROUTINE URB_AERO_SCHEME_Z0(CSCHEME, PBLD_HEIGHT, PBLD_FRAC, PFAI, PZ0, KERR)
-! Roughness length z0 from a named parameterization. It uses the building
-! height, the plan area index and the frontal area index. Available schemes:
-!   'MACDONALD1998'   - Macdonald et al. (1998), staggered arrays
-!   'MACDONALD1998SQ' - Macdonald et al. (1998), square arrays
-CHARACTER(LEN=*),    INTENT(IN)  :: CSCHEME
-REAL, DIMENSION(:),  INTENT(IN)  :: PBLD_HEIGHT
-REAL, DIMENSION(:),  INTENT(IN)  :: PBLD_FRAC
-REAL, DIMENSION(:,:),INTENT(IN)  :: PFAI
-REAL, DIMENSION(:),  INTENT(OUT) :: PZ0
-INTEGER,             INTENT(OUT) :: KERR
-
-REAL              :: ZLAMBDA_P, ZLAMBDA_F
-CHARACTER(LEN=16) :: CWHERE
-
-KERR = 1
-PZ0(:) = 0.
-
-! plan area index (building fraction) and frontal area index (mean over the
-! 8 wind directions, i.e. the isotropic variant)
-ZLAMBDA_P = SUM(PBLD_FRAC) / REAL(SIZE(PBLD_FRAC))
-ZLAMBDA_F = SUM(PFAI)      / REAL(SIZE(PFAI))
-
-SELECT CASE (TRIM(CSCHEME))
-CASE ('MACDONALD1998', 'MACDONALD', 'MACDONALD98')
-  CWHERE = 'STAG'
-CASE ('MACDONALD1998SQ', 'MACDONALD98SQ')
-  CWHERE = 'SQUARE'
-CASE DEFAULT
-  CWHERE = ' '
-END SELECT
-
-IF (CWHERE /= ' ') THEN
-  PZ0 = URB_Z0_MACDONALD(PBLD_HEIGHT, ZLAMBDA_P, ZLAMBDA_F, CWHERE)
-  KERR = 0
-ENDIF
-END SUBROUTINE URB_AERO_SCHEME_Z0
-
-SUBROUTINE URB_AERO_SCHEME_ZD(CSCHEME, PBLD_HEIGHT, PBLD_FRAC, PZD, KERR)
-! Displacement height zd from a named parameterization. It uses the building
-! height and the plan area index. Available schemes:
-!   'MACDONALD1998'   - Macdonald et al. (1998), staggered arrays
-!   'MACDONALD1998SQ' - Macdonald et al. (1998), square arrays
-CHARACTER(LEN=*),    INTENT(IN)  :: CSCHEME
-REAL, DIMENSION(:),  INTENT(IN)  :: PBLD_HEIGHT
-REAL, DIMENSION(:),  INTENT(IN)  :: PBLD_FRAC
-REAL, DIMENSION(:),  INTENT(OUT) :: PZD
-INTEGER,             INTENT(OUT) :: KERR
-
-REAL              :: ZLAMBDA_P
-CHARACTER(LEN=16) :: CWHERE
-
-KERR = 1
-PZD(:) = 0.
-
-! plan area index (building fraction)
-ZLAMBDA_P = SUM(PBLD_FRAC) / REAL(SIZE(PBLD_FRAC))
-
-SELECT CASE (TRIM(CSCHEME))
-CASE ('MACDONALD1998', 'MACDONALD', 'MACDONALD98')
-  CWHERE = 'STAG'
-CASE ('MACDONALD1998SQ', 'MACDONALD98SQ')
-  CWHERE = 'SQUARE'
-CASE DEFAULT
-  CWHERE = ' '
-END SELECT
-
-IF (CWHERE /= ' ') THEN
-  PZD = URB_ZD_MACDONALD(PBLD_HEIGHT, ZLAMBDA_P, CWHERE)
-  KERR = 0
-ENDIF
-END SUBROUTINE URB_AERO_SCHEME_ZD
 
 FUNCTION URB_ZD_MACDONALD(PBLD_HEIGHT, PLAMBDA_P, CWHERE) RESULT(PZD)
 ! Displacement height after Macdonald et al. (1998), eq. (23):

@@ -55,9 +55,11 @@ See the [input and migration rules](#21-input-rules).
 
 ### 1.1 tebopts
 
-In `src_dev`, the library resolves the shared physics options once at startup.
-The offline driver reads its timestep, dimensions and output controls from
-the same group. See the [public API](TEB_MSU_containers.md#3-container-layer-teb_host-module)
+Every `&tebopts` key takes one scalar shared by the block. The order of
+assignments is arbitrary. In `src_dev`, the library initializes the physics
+options once at startup. The offline driver reads and validates the timestep,
+dimensions and output switches before allocating the column arrays.
+See the [public API](TEB_MSU_containers.md#3-container-layer-teb_host-module)
 for reading `&tebopts` in a coupled host.
 
 | Variable | Type | Units / values | Default | List | Description |
@@ -434,27 +436,32 @@ those runs, omit `teb_m_sys_rat` or set it to `0.0067`.
 
 `teb_ctype_z0_town` and `teb_ctype_zd_town` in `&tebopts` set the neutral
 town momentum roughness and displacement height rules. Each takes one
-character value for the whole block. The displacement height rule defaults
-to `'H/3'` in both trees. The forms below are case-insensitive and use the
-building height `H=urb_h_bld` of each cell.
+character value for the whole block. The defaults in both trees are
+`'0.1H'` for roughness and `'H/3'` for displacement height. The forms below
+are case-insensitive and use the building height `H=urb_h_bld` of each cell.
 
 | Form | Example | Meaning |
 | --- | --- | --- |
 | Metres | `'0.5'` or `'0.5m'` | A fixed length in metres. |
 | Fraction of height | `'0.1H'` | 0.1 times the building height. |
 | Height divided by a number | `'H/3'` | One third of the building height. |
-| Staggered-array scheme | `'MACDONALD1998'` | Macdonald et al. roughness/displacement parameterization in `src_dev`. |
-| Square-array scheme | `'MACDONALD1998SQ'` | Square-array coefficients of the same parameterization in `src_dev`. |
+| Staggered-array scheme | `'MAC1998'` | Macdonald et al. roughness/displacement parameterization in `src_dev`. |
+| Square-array scheme | `'MAC1998SQ'` | Square-array coefficients of the same parameterization in `src_dev`. |
 
 The divisor in `H/n` must be nonzero. For every cell the resolved neutral
 values must satisfy `0 < z0 <= 0.5*H`, `0 <= zd < H` and
 `H - zd - z0 > SPACING(H)`. The last condition keeps the roof-level wind
 logarithm positive beyond round-off.
 
-Displacement height is measured from road level. In `src_dev`, a fixed
-length or height expression can be combined with a scheme name in the other
-entry. The town drag coefficient determines `USTAR_TOWN`, which is used by
-the Wang wind scheme.
+Displacement height is measured from road level. The town drag
+coefficient determines `USTAR_TOWN`, which is used by the Wang wind scheme.
+
+In `src_dev`, each entry independently accepts a fixed length, a height
+expression or a Macdonald scheme. Existing namelists can still use
+`'MACDONALD1998'`, `'MACDONALD98'` or `'MACDONALD'` for `'MAC1998'`, and
+`'MACDONALD1998SQ'` or `'MACDONALD98SQ'` for `'MAC1998SQ'`. The reader
+resolves these names at startup. The offline `parameters.csv` retains
+the original spelling. The named schemes are unavailable in `src_ctrl`.
 
 In `src_dev`, `teb_ctype_z0_town_dyncorr` and `teb_ctype_zd_town_dyncorr`
 in `&tebopts` independently select dynamic corrections for town roughness and

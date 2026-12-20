@@ -83,14 +83,23 @@ CALL teb_read_options('parameters.nml', topts, bopts)
 
 `teb_parse_options(text, topts, bopts)` reads the same group from a character
 string. Its optional `source` argument labels input diagnostics. Both routines
-use the usual TEB namelist checks and defaults, including for a file or text
-without `&tebopts`. An invalid setting terminates with the namelist error and
-line number. The library reads the common physics options. The offline host
-reads `dt`, `nvec`, the three layer counts, and `teb_lwrite_*` controls from
-the same group and loads column inputs from `&tebparams`.
+start with `TEB_OPTIONS_INIT` and `BEM_OPTIONS_INIT`. An empty or omitted
+`&tebopts` group keeps those defaults. The scanner records the source line
+of each assignment and checks the group, key, uniqueness and scalar count.
+The library reads the physics settings directly into the two containers
+and resolves rules that depend on the surface switches and model names.
+Invalid physics options terminate with a diagnostic identifying the input.
+
+The offline host reads and validates `dt`, `nvec`, the three layer counts
+and the four `teb_lwrite_*` switches from the same assignments before
+allocating arrays for `&tebparams`. The two public readers leave the values
+of these nine driver options to the host.
 
 `teb_interface` takes both option containers with `INTENT(IN)`. Coupled
 callers using scalar option arguments must adopt this signature and recompile.
+Hosts that set the former `CTYPE_Z0_TOWN` or `CTYPE_ZD_TOWN` fields directly
+must use the [parsed town rules](#52-topts--teb-options-teb_options_t-29-param--3-reserved)
+or initialize the options with one of the public readers.
 
 **Thermal roughness inputs.** The library resolves the five
 [namelist selectors](TEB_MSU_variables_description.md#23-urban-aerodynamics)
@@ -273,15 +282,39 @@ The block options include surface switches `LGARDEN` and `LGREENROOF`, model nam
 
 `LCCH_DOE2` is an internal logical option for exterior convection between the roof and the atmosphere and between walls and canyon air. It defaults to `.FALSE.`, which selects the configured roof exchange and the standard wall formula. `.TRUE.` selects DOE-2 for both. The flag is independent of the building energy model selected by `CBEM`. `TEB_OPTIONS_INIT` also initializes `LCANOPY` to `.FALSE.`.
 
-`CTYPE_Z0_TOWN` and `CTYPE_ZD_TOWN` store the configured town length rules. `TEB_FILL_DERIVED` applies each rule to the column geometry to obtain the neutral lengths in `TPARAMS`. The current forms and defaults are listed in the [namelist reference](TEB_MSU_variables_description.md#23-urban-aerodynamics). `LROAD_IRRIG` enables prescribed road watering. `LSNOW_CHECK` enables the trace-snow filter on bare surfaces.
+`TOPTS%TZ0_TOWN` and `TOPTS%TZD_TOWN` each hold a `TEB_TOWN_LENGTH_RULE_t`,
+exported by `sfc_teb`. The reader converts the
+[namelist expressions and aliases](TEB_MSU_variables_description.md#23-urban-aerodynamics)
+to a canonical `CFORM` and a numeric `XVALUE`. The interface validates
+these fields even when a host constructs the rules directly.
 
-The option reader parses the five selectors into `TEB_Z0H_RULE_t` values at startup. Each rule has a `CFORM` tag. Only `RATIO` uses the numeric `XRATIO` payload. `KANDA07` and `BRUT82` use local flow conditions. `EXTERNAL` obtains a ratio from `EXT`. Thermal lengths are computed within the applicable exchange paths. The exchange algorithm is selected independently.
+| `CFORM` | `XVALUE` | Application to a column with building height H |
+| --- | --- | --- |
+| `METRES` | Length in m | Use the specified length. |
+| `MULTIPLY_H` | Dimensionless factor | Multiply the factor by H. |
+| `DIVIDE_H` | Nonzero dimensionless divisor | Divide H by the divisor. |
+| `MAC1998` | Unused | Apply the staggered-array Macdonald scheme. |
+| `MAC1998SQ` | Unused | Apply the square-array Macdonald scheme. |
+
+`TEB_FILL_DERIVED` applies the two rules to each column without parsing text.
+It stores the neutral lengths in `TPARAMS`. The Macdonald roughness formula
+uses its own displacement estimate independently of `TZD_TOWN`. The
+`CTYPE_Z0_TOWN_DYNCORR` and `CTYPE_ZD_TOWN_DYNCORR` switches select subsequent
+stability corrections independently.
+
+`LROAD_IRRIG` enables prescribed road watering. `LSNOW_CHECK` enables the
+trace-snow filter on bare surfaces.
+
+The option reader parses the five thermal roughness selectors into `TEB_Z0H_RULE_t` values at startup. Each rule has a `CFORM` tag. Only `RATIO` uses the numeric `XRATIO` payload. `KANDA07` and `BRUT82` use local flow conditions. `EXTERNAL` obtains a ratio from `EXT`. Thermal lengths are computed within the applicable exchange paths. The exchange algorithm is selected independently.
 
 For an offline continuation, supply the checkpoint through `restart_file`
 in `&block_test`. The driver validates the parameter file checksum and builds
 the two option containers from that file. Checkpoint formats 4–8 retain their
-original layout. The reader consumes the saved scalar option slots and restores
-vegetation ratios from the namelist by saved column ID. Format 5 and later
+original layout. The writer preserves the two 16-character town expressions.
+Changing an alias in the parameter file changes its checksum, so use the
+same file contents for a continuation. The reader consumes the saved scalar
+option slots and restores vegetation ratios from the namelist by saved
+column ID. Format 5 and later
 preserve per-cell `1/L`. Format 4 requires both town stability options to be `'OFF'`.
 
 ### 5.3 `TPARAMS` — TEB parameters (`TEB_PARAMS_t`, 42 param + 4 flux)

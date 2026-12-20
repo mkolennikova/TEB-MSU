@@ -51,6 +51,8 @@
 !!        Keep time and layer dimensions outside the options and select
 !!        DOE-2 exterior convection with a logical flag.
 !!        Store the town length rules, road watering and trace snow settings.
+!!        Initialize the model defaults and resolve neutral town length
+!!        expressions and Macdonald aliases before entering physics.
 !             ------------
 !
 USE MODD_SURF_PAR, ONLY : XUNDEF
@@ -66,6 +68,16 @@ CHARACTER(LEN=7), PARAMETER :: CTEB_TOWN_DYNCORR_DEFAULT = 'OFF'
 
 CHARACTER(LEN=*), PARAMETER :: CTEB_Z0H_DEFAULT = '200'
 CHARACTER(LEN=*), PARAMETER :: CTEB_Z0H_VEG_DEFAULT = '4'
+
+CHARACTER(LEN=*), PARAMETER :: CTEB_Z0_TOWN_DEFAULT = '0.1H'
+CHARACTER(LEN=*), PARAMETER :: CTEB_ZD_TOWN_DEFAULT = 'H/3'
+
+! XVALUE is a length in metres, a multiplier or a divisor. Named rules
+! depend only on the geometry provided when the rule is applied.
+TYPE TEB_TOWN_LENGTH_RULE_t
+  CHARACTER(LEN=16) :: CFORM = ''
+  REAL :: XVALUE = 0.
+END TYPE TEB_TOWN_LENGTH_RULE_t
 
 ! Only a fixed RATIO carries a number. EXTERNAL obtains it from the host.
 TYPE TEB_Z0H_RULE_t
@@ -99,8 +111,8 @@ TYPE TEB_OPTIONS_t
   CHARACTER(LEN=6)               :: CEXCH_ROAD = CTEB_EXCH_DEFAULT
   CHARACTER(LEN=6)               :: CEXCH_ROOF = CTEB_EXCH_DEFAULT
   CHARACTER(LEN=6)               :: CEXCH_CANYON = CTEB_EXCH_DEFAULT
-  CHARACTER(LEN=16)              :: CTYPE_Z0_TOWN ! rule for neutral town z0
-  CHARACTER(LEN=16)              :: CTYPE_ZD_TOWN ! rule for neutral town zd
+  TYPE(TEB_TOWN_LENGTH_RULE_t)   :: TZ0_TOWN
+  TYPE(TEB_TOWN_LENGTH_RULE_t)   :: TZD_TOWN
   CHARACTER(LEN=7)               :: CTYPE_Z0_TOWN_DYNCORR = CTEB_TOWN_DYNCORR_DEFAULT
   CHARACTER(LEN=7)               :: CTYPE_ZD_TOWN_DYNCORR = CTEB_TOWN_DYNCORR_DEFAULT
   TYPE(TEB_Z0H_RULE_t)           :: TZ0H_ROAD
@@ -226,56 +238,60 @@ END SELECT
 OVALID = .TRUE.
 END SUBROUTINE TEB_PARSE_Z0H
 
-SUBROUTINE TEB_PARSE_TOWN_LENGTH(spec,value,form,scheme)
-! Return metres (M), a height multiplier (H), a height divisor (/), or a name (S).
-USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
-CHARACTER(LEN=*),INTENT(IN)::spec
-REAL,INTENT(OUT)::value
-CHARACTER,INTENT(OUT)::form
-CHARACTER(LEN=*),INTENT(OUT)::scheme
-CHARACTER(LEN=16)::token,number
-CHARACTER::numeric_form
-INTEGER::j,n,code,rc
+SUBROUTINE TEB_PARSE_TOWN_LENGTH(spec,rule,valid)
+! Resolve the namelist spelling once. Preserve H/n as division.
+CHARACTER(LEN=*), INTENT(IN) :: spec
+TYPE(TEB_TOWN_LENGTH_RULE_t), INTENT(OUT) :: rule
+LOGICAL, INTENT(OUT) :: valid
+CHARACTER(LEN=16) :: token,number
+INTEGER :: j,n,code,rc
+
+valid=.FALSE.
+IF (LEN_TRIM(ADJUSTL(spec))>LEN(token)) RETURN
 token=ADJUSTL(spec)
 n=LEN_TRIM(token)
+IF (n==0) RETURN
 DO j=1,n
   code=IACHAR(token(j:j))
-  IF(code>=IACHAR('a') .AND. code<=IACHAR('z')) token(j:j)=ACHAR(code-32)
+  IF (code>=IACHAR('a') .AND. code<=IACHAR('z')) token(j:j)=ACHAR(code-32)
 END DO
-scheme=token
-form='S'
-value=0.
-IF(n==0) RETURN
-numeric_form='M'
-number=token
-IF(token(1:2)=='H/') THEN
-  numeric_form='/'
-  number=token(3:)
-ELSE IF(token(n:n)=='H') THEN
-  numeric_form='H'
-  number=token(:n-1)
-ELSE IF(token(n:n)=='M') THEN
-  number=token(:n-1)
-END IF
-number=ADJUSTL(number)
-IF(SCAN(number,'0123456789')==0 .OR. VERIFY(TRIM(number),'0123456789+-.eEdD')/=0) RETURN
-READ(number,*,IOSTAT=rc) value
-IF(rc/=0) RETURN
-IF(.NOT.IEEE_IS_FINITE(value)) RETURN
-IF(numeric_form=='/' .AND. value==0.) RETURN
-form=numeric_form
+SELECT CASE (token)
+CASE ('MAC1998','MACDONALD1998','MACDONALD','MACDONALD98')
+  rule%CFORM='MAC1998'
+CASE ('MAC1998SQ','MACDONALD1998SQ','MACDONALD98SQ')
+  rule%CFORM='MAC1998SQ'
+CASE DEFAULT
+  rule%CFORM='METRES'
+  number=token
+  IF (token(1:2)=='H/') THEN
+    rule%CFORM='DIVIDE_H'
+    number=token(3:)
+  ELSE IF (token(n:n)=='H') THEN
+    rule%CFORM='MULTIPLY_H'
+    number=token(:n-1)
+  ELSE IF (token(n:n)=='M') THEN
+    number=token(:n-1)
+  END IF
+  number=ADJUSTL(number)
+  IF (SCAN(number,'0123456789')==0 .OR. VERIFY(TRIM(number),'0123456789+-.eEdD')/=0) RETURN
+  READ(number,*,IOSTAT=rc) rule%XVALUE
+  IF (rc/=0) RETURN
+END SELECT
+valid=TEB_TOWN_LENGTH_VALID(rule)
 END SUBROUTINE TEB_PARSE_TOWN_LENGTH
 
-LOGICAL FUNCTION TEB_TOWN_LENGTH_VALID(spec) RESULT(valid)
-CHARACTER(LEN=*),INTENT(IN)::spec
-CHARACTER(LEN=16)::scheme
-CHARACTER::form
-REAL::value
-CALL TEB_PARSE_TOWN_LENGTH(spec,value,form,scheme)
-valid=form/='S'
-SELECT CASE(scheme)
-CASE('MACDONALD1998','MACDONALD','MACDONALD98','MACDONALD1998SQ','MACDONALD98SQ')
+PURE LOGICAL FUNCTION TEB_TOWN_LENGTH_VALID(rule) RESULT(valid)
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
+TYPE(TEB_TOWN_LENGTH_RULE_t), INTENT(IN) :: rule
+
+SELECT CASE (rule%CFORM)
+CASE ('METRES','MULTIPLY_H','DIVIDE_H')
+  valid=IEEE_IS_FINITE(rule%XVALUE)
+  IF (valid .AND. rule%CFORM=='DIVIDE_H') valid=rule%XVALUE/=0.
+CASE ('MAC1998','MAC1998SQ')
   valid=.TRUE.
+CASE DEFAULT
+  valid=.FALSE.
 END SELECT
 END FUNCTION TEB_TOWN_LENGTH_VALID
 
@@ -309,26 +325,31 @@ END SUBROUTINE TEB_PARSE_TOWN_DYNCORR
 SUBROUTINE TEB_OPTIONS_INIT(YTEB_OPTIONS)
 TYPE(TEB_OPTIONS_t), INTENT(OUT) :: YTEB_OPTIONS
 REAL(KIND=JPRB) :: ZHOOK_HANDLE
+LOGICAL :: valid
 IF (LHOOK) CALL DR_HOOK("MODD_TEB_N:TEB_OPTIONS_INIT",0,ZHOOK_HANDLE)
 YTEB_OPTIONS%LCANOPY=.FALSE.
-YTEB_OPTIONS%LGARDEN=.FALSE.
-YTEB_OPTIONS%CROAD_DIR=' '
-YTEB_OPTIONS%CWALL_OPT=' '
+YTEB_OPTIONS%LGARDEN=.TRUE.
+YTEB_OPTIONS%CROAD_DIR='UNIF'
+YTEB_OPTIONS%CWALL_OPT='UNIF'
 YTEB_OPTIONS%CBLD_ATYPE=' '
 YTEB_OPTIONS%CEXCH_ROAD=CTEB_EXCH_DEFAULT
 YTEB_OPTIONS%CEXCH_ROOF=CTEB_EXCH_DEFAULT
 YTEB_OPTIONS%CEXCH_CANYON=CTEB_EXCH_DEFAULT
-YTEB_OPTIONS%CTYPE_Z0_TOWN='0.1H'
-YTEB_OPTIONS%CTYPE_ZD_TOWN='H/3'
+CALL TEB_PARSE_TOWN_LENGTH(CTEB_Z0_TOWN_DEFAULT,YTEB_OPTIONS%TZ0_TOWN,valid)
+IF (.NOT. valid) ERROR STOP 'Invalid default town roughness'
+CALL TEB_PARSE_TOWN_LENGTH(CTEB_ZD_TOWN_DEFAULT,YTEB_OPTIONS%TZD_TOWN,valid)
+IF (.NOT. valid) ERROR STOP 'Invalid default displacement height'
 YTEB_OPTIONS%CTYPE_Z0_TOWN_DYNCORR=CTEB_TOWN_DYNCORR_DEFAULT
 YTEB_OPTIONS%CTYPE_ZD_TOWN_DYNCORR=CTEB_TOWN_DYNCORR_DEFAULT
-YTEB_OPTIONS%TZ0H_ROAD=TEB_Z0H_RULE_t()
-YTEB_OPTIONS%TZ0H_ROOF=TEB_Z0H_RULE_t()
-YTEB_OPTIONS%TZ0H_TOWN=TEB_Z0H_RULE_t()
-YTEB_OPTIONS%TZ0H_GARDEN=TEB_Z0H_RULE_t()
-YTEB_OPTIONS%TZ0H_GREENROOF=TEB_Z0H_RULE_t()
+CALL TEB_PARSE_Z0H(CTEB_Z0H_DEFAULT,YTEB_OPTIONS%TZ0H_ROAD,valid)
+IF (.NOT. valid) ERROR STOP 'Invalid default dry surface z0/z0h'
+YTEB_OPTIONS%TZ0H_ROOF=YTEB_OPTIONS%TZ0H_ROAD
+YTEB_OPTIONS%TZ0H_TOWN=YTEB_OPTIONS%TZ0H_ROAD
+CALL TEB_PARSE_Z0H(CTEB_Z0H_VEG_DEFAULT,YTEB_OPTIONS%TZ0H_GARDEN,valid,'PROXY_NEW',.TRUE.)
+IF (.NOT. valid) ERROR STOP 'Invalid default vegetation z0/z0h'
+YTEB_OPTIONS%TZ0H_GREENROOF=YTEB_OPTIONS%TZ0H_GARDEN
 YTEB_OPTIONS%LCCH_DOE2=.FALSE.
-YTEB_OPTIONS%CBEM=' '
+YTEB_OPTIONS%CBEM='BEM'
 YTEB_OPTIONS%CTREE=' '
 YTEB_OPTIONS%LGREENROOF=.FALSE.
 YTEB_OPTIONS%LGREENROOF_EXT=.FALSE.
