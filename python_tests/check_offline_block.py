@@ -1369,10 +1369,23 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                       lon_teb=1.3, lat_teb=43.484, hlev_teb=28., teb_year=2004, teb_month=2, teb_day=20,
                       teb_hour=0, teb_min=0, nsteps=9, forc_step=1800.)
         write_nml(forcing, 'tebforcing', values)
+        original = forcing.read_text(encoding='utf-8')
+        invalid = {}
         for key in ('nsteps', 'forc_step'):
-            out = case / ('missing_' + key)
+            line = f' {key}={nml_value(values[key])},\n'
+            invalid['missing_' + key] = (original.replace(line, ''), f'{key}: required in &tebforcing')
+        # A list of length nvec is still invalid in the shared forcing file.
+        sections = original
+        for key, value in values.items():
+            token = nml_value(value)
+            name = key + '(:)' if key in ('lon_teb', 'lat_teb', 'hlev_teb') else key
+            sections = sections.replace(f' {key}=', f' {name}=')
+            text = original.replace(f' {key}={token},', f' {name}={token}, {token},')
+            invalid['list_' + key] = (text, f'{key}: received 2 values, expected exactly 1')
+        for label, (text, expected) in invalid.items():
+            out = case / label
             out.mkdir()
-            write_nml(out / 'forcing.nml', 'tebforcing', {k: v for k, v in values.items() if k != key})
+            (out / 'forcing.nml').write_text(text, encoding='utf-8')
             cfg = dict(nvec=2, profile='BEM', forcing_source='FILE', forcing_nml='forcing.nml', nsteps=0)
             write_physics(out / 'parameters.nml', cfg)
             write_nml(out / 'block_test.nml', 'block_test', dict(cfg, param_nml='parameters.nml'))
@@ -1380,10 +1393,20 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                 result = subprocess.run([self.exe, '-config', 'block_test.nml', '-output', '.'],
                                         cwd=out, env=self.env, stdout=log, stderr=subprocess.STDOUT)
             message = (out / 'run.log').read_text(errors='replace')
-            if result.returncode == 0 or f'{key}: required in &tebforcing' not in message or (out / 'completed.txt').exists():
-                raise AssertionError(f'Missing forcing {key} was not diagnosed: {message[-800:]}')
+            if result.returncode == 0 or expected not in message or (out / 'completed.txt').exists():
+                raise AssertionError(f'Invalid forcing {label} was not diagnosed: {message[-800:]}')
             self.runs += 1
         self.record('required_file_forcing_fields', cases=2)
+        self.record('single_file_forcing_values', cases=len(values), nvec=2)
+
+        section_file = case / 'sections.nml'
+        section_file.write_text(sections, encoding='utf-8')
+        cfg = dict(forcing_source='FILE', nsteps=0, profile='BEM', nvec=2, nblocks=2)
+        bare = self.run(**cfg, forcing_nml=str(forcing))
+        indexed = self.run(**cfg, forcing_nml=str(section_file))
+        if (indexed.directory / 'records.bin').read_bytes() != (bare.directory / 'records.bin').read_bytes():
+            raise AssertionError('Singleton coordinate sections changed the block results')
+        self.record('file_forcing_singleton_sections', nvec=2, nblocks=2)
 
         for profile in ('DEF', 'BEM', 'WANG'):
             cfg = dict(forcing_source='FILE', forcing_nml=str(forcing), nsteps=0, profile=profile, model_log=True)

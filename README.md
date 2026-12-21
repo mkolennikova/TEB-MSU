@@ -331,7 +331,9 @@ reading the forcing namelist.
 In [`&tebforcing`](docs/TEB_MSU_variables_description.md#13-tebforcing),
 both offline drivers require `forcing_path`, the five UTC start fields
 (`teb_year`, `teb_month`, `teb_day`, `teb_hour`, `teb_min`), the record count
-`nsteps` and the interval `forc_step` in seconds.
+`nsteps` and the interval `forc_step` in seconds. Each key takes one value
+for the entire run, including all cells and blocks in `src_dev`. Quote the
+forcing directory and include its trailing separator, e.g. `forcing_path='input/'`.
 Write the UTC fields, `nsteps` and `teb_utc_hour` as integers without decimal
 points. A complete run spans `nsteps - 1` forcing intervals.
 

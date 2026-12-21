@@ -256,13 +256,18 @@ supply three arrays of length `nvec`.
 
 ### 1.3 tebforcing
 
+Both offline drivers read **one value per key for the entire run**.
+All cells in every block use the same coordinates, reference height and
+forcing series. The [input rules](#21-input-rules) describe the supported
+single-element sections and path syntax.
+
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `forcing_path` | Character | path | Required | — | Directory containing the ASCII forcing files. |
+| `forcing_path` | Character | 1–512 characters | Required | — | Quoted directory of the ASCII forcing files, including its trailing separator. |
 | `lon_teb` | Real | ° east, [-360, 360] | `1.3` | — | Longitude. |
 | `lat_teb` | Real | ° north, [-90, 90] | `43.484` | — | Latitude. |
 | `hlev_teb` | Real | m, > 0 | `28` | — | Atmospheric forcing reference height above roof level. |
-| `teb_year` | Integer | 1900–2200 in `src_ctrl`, >= 1 in `src_dev` | Required | — | UTC start year. |
+| `teb_year` | Integer | >= 1 | Required | — | UTC start year. CSV timestamps reserve four digits for the year. |
 | `teb_month` | Integer | 1–12 | Required | — | UTC start month. |
 | `teb_day` | Integer | 1 to last day of month | Required | — | UTC start day. |
 | `teb_hour` | Integer | 0–23 | Required | — | UTC start hour. |
@@ -320,8 +325,8 @@ values remain subject to the parameter's physical limits.
 
 A bracket includes a range endpoint and a parenthesis excludes it. The
 drivers check each original input cell after expanding scalar values.
-Diagnostics identify the file, line, group and key. In `&tebopts` and
-`&tebparams`, an unknown key or an invalid value count points to the
+Diagnostics identify the file, line, group and key. In all three
+groups, an unknown key or an invalid value count points to the
 assignment. A malformed literal points to its own line, even after a
 comment or line break. For lists and profiles, the message includes
 the cell, layer or direction where applicable.
@@ -392,21 +397,33 @@ In `&tebforcing` both trees require `forcing_path`, all five UTC start fields
 (`teb_year`, `teb_month`, `teb_day`, `teb_hour`, `teb_min`), the number of records
 `nsteps` and their spacing `forc_step` in seconds. Write integer items
 without a decimal point (`teb_hour=0`). End the group with `/` or
-use the supported Fortran delimiters `&end` and `$end`. The reference driver accepts
-years 1900–2200, and the development driver accepts positive years. Supply at
+use the supported Fortran delimiters `&end` and `$end`. Both drivers accept
+positive years. Years above 9999 appear as `****` in CSV timestamps. Supply at
 least two forcing records and use a positive `dt` with integer `forc_step/dt`.
 The cadence, total number of model steps and duration in whole days
 (including any carry from the start time) must fit the driver's integer
-range. Each key and the forcing group may occur once. Relative forcing paths are
-resolved from the run directory.
+range. Each key and the forcing group may occur once.
 
-Each numeric assignment in `&tebforcing` supplies exactly one value.
-The optional Fortran repeat prefix `1*` is supported here, including
-`teb_min=1*0` and `hlev_teb(1)=1*28.`. The single-element arrays
-`lon_teb`, `lat_teb` and `hlev_teb` retain native subscripts such as
-`(1)`, `(:)`, `(1:1)` and `(1:1:1)`. Comments, line breaks and one
-trailing comma are accepted. Empty items such as `hlev_teb=,` or
-`forc_step=1*,` and extra values are errors.
+Write `forcing_path='input/'` or `forcing_path="input/"`. The drivers append
+file names directly and resolve relative paths from the run directory.
+Double the enclosing quote to include it in the path. Commas, spaces and
+`!` inside quotes belong to the path. The limit of 512 characters applies
+after decoding quotes and trimming trailing blanks. Use the bare key even
+when migrating a substring such as `forcing_path(1:1)`. Unquoted text,
+repeat counts and multiple strings are invalid.
+
+Each numeric assignment supplies one literal. The optional prefix `1*`
+must touch the number, as in `teb_min=1*0` and `hlev_teb(1)=1*28.`.
+Only `lon_teb`, `lat_teb` and `hlev_teb` accept an index or section selecting
+element 1. Examples include `(1)`, `(:)`, `(1:)`, `(:1)`, `(1:1)` and
+`(1:1:1)`. A stride must be nonzero. The bare and indexed forms identify
+the same key. Both `lat_teb=55.7` and `lat_teb(:)=55.7` set one shared
+latitude. Lists such as `lat_teb(:)=55.7,56.0` are rejected even for
+`nvec=2`. Empty values and repeat counts above one are errors.
+
+Comments and line breaks may separate `=` from the value. One trailing
+comma is allowed. Malformed numbers, range violations and incompatible
+forcing intervals point to the source line of the value.
 
 **Reproducing earlier defaults.** For a run that relied on an omitted
 setting, add the corresponding assignment below. Keep any explicitly

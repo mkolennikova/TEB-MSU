@@ -1,6 +1,6 @@
 # TEB-MSU change history
 
-Selected repository history through 2026-12-20.
+Selected repository history through 2026-12-21.
 
 | Commit | Date | Author | Files changed | Brief description |
 | --- | --- | --- | ---: | --- |
@@ -158,4 +158,5 @@ Selected repository history through 2026-12-20.
 | [`d8d1ba0`](https://github.com/mkolennikova/TEB-MSU/commit/d8d1ba0a7e3d1a66cb03a67529a74ee7d59612d9) | 2026-12-20 | mvarentsov | 17 | Derive omitted teb_fai from geometry in both trees, default teb_lshade to false and require nsteps and forc_step in tebforcing. Update the drivers, regression tests and migration guidance.
 | [`1bcf02c`](https://github.com/mkolennikova/TEB-MSU/commit/1bcf02c194da546b773f6fd8c70f7e52764f94c6) | 2026-12-20 | mvarentsov | 135 | Clarify how to credit AI-assisted work in MODIFICATIONS. Attribute the confirmed contributions to mvarentsov and group repeated headings by developer and period across both trees and shared sources.
 | [`cc988c3`](https://github.com/mkolennikova/TEB-MSU/commit/cc988c36176696748545a5c43ca08f6603ca1df2) | 2026-12-20 | mvarentsov | 11 | Read scalar tebopts values directly through the shared namelist module in both trees. Accept signed and leading-dot roughness rules in the control driver, report value lines and extend input tests and documentation.
-| Uncommitted | 2026-12-20 | mvarentsov | N/A | Read tebparams scalars, cell lists and profiles directly in both offline drivers. Share numeric conversion and scalar expansion, extend block and input tests, and document defaults and error locations. |
+| [`2df36a6`](https://github.com/mkolennikova/TEB-MSU/commit/2df36a60f8610c476ed3b44b0cf7fe39655ba614) (local) | 2026-12-20 | mvarentsov | 11 | Read tebparams scalars, cell lists and profiles directly in both offline drivers. Share numeric conversion and scalar expansion, extend block and input tests, and document defaults and error locations. |
+| Uncommitted | 2026-12-21 | mvarentsov | N/A | Read one value per tebforcing key in both offline drivers. Share year, path and coordinate checks, preserve scalar defaults and extend block and input tests and documentation. |

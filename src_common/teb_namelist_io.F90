@@ -12,7 +12,8 @@
 !!        input spelling of roughness rules and the source line of values.
 !!        Decode parameter scalars, cell lists and profiles once, preserving
 !!        source positions and expanding scalars to the destination shape.
-!!        Require explicit forcing record counts and intervals in both trees.
+!!        Decode one value per offline forcing key, sharing scalar reads,
+!!        path, calendar and cadence checks between the two drivers.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_IO
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
@@ -54,7 +55,7 @@ TYPE NML_ASSIGNMENT
   TYPE(NML_TOKEN), ALLOCATABLE :: tokens(:)
   INTEGER :: value_line=0
   CHARACTER(LEN=64) :: name=''
-  CHARACTER(LEN=:), ALLOCATABLE :: value, subscript
+  CHARACTER(LEN=:), ALLOCATABLE :: value
   INTEGER :: line=0, count=0
   ! A base assignment is either bare or a (:) cell list. Only (i,:) sets i.
   LOGICAL :: cell_list=.FALSE.
@@ -63,7 +64,7 @@ END TYPE NML_ASSIGNMENT
 
 TYPE FORCING_NAMELIST
   CHARACTER(LEN=:), ALLOCATABLE :: path
-  REAL :: lon, lat, height, step
+  REAL :: lon=1.3, lat=43.484, height=28., step
   INTEGER :: year, month, day, hour, minute, nsteps
   INTEGER :: step_line
 END TYPE FORCING_NAMELIST
@@ -93,10 +94,11 @@ CHARACTER(LEN=32),PARAMETER :: parameters(*)=[CHARACTER(LEN=32) :: &
   'teb_frac_gr', 'urb_z0_grf', 'urb_z0_o_z0h_grf', 'urb_alb_grf', 'urb_emis_grf', 'proxy_phu_gdn', &
   'proxy_phu_grf', 'teb_fr_panel', 'teb_rd_irrig_start_m', 'teb_rd_irrig_end_m', 'teb_rd_irrig_start_h', &
   'teb_rd_irrig_end_h', 'teb_rd_irrig_sum', 'teb_utc_hour', 'urb_z0_rd', 'urb_z0_rf', 'urb_z0_snow']
-CHARACTER(LEN=32),PARAMETER :: forcing_integers(*)=[CHARACTER(LEN=32) :: &
-  'teb_year', 'teb_month', 'teb_day', 'teb_hour', 'teb_min', 'nsteps']
+CHARACTER(LEN=32),PARAMETER :: forcing_required(*)=[CHARACTER(LEN=32) :: &
+  'forcing_path', 'teb_year', 'teb_month', 'teb_day', 'teb_hour', 'teb_min', 'nsteps', 'forc_step']
+CHARACTER(LEN=32),PARAMETER :: forcing_coordinates(*)=[CHARACTER(LEN=32) :: 'lon_teb', 'lat_teb', 'hlev_teb']
 CHARACTER(LEN=32),PARAMETER :: forcing_items(*)=[CHARACTER(LEN=32) :: &
-  'forcing_path', 'lon_teb', 'lat_teb', 'hlev_teb', 'forc_step', forcing_integers]
+  forcing_required, forcing_coordinates]
 CHARACTER(LEN=32),PARAMETER :: scalar_keys(*)=[CHARACTER(LEN=32) :: &
   'teb_utc_hour', 'proxy_phu_gdn', 'proxy_phu_grf']
 CHARACTER(LEN=32),PARAMETER :: profile_keys(*)=[CHARACTER(LEN=32) :: &
@@ -106,8 +108,6 @@ CHARACTER(LEN=32),PARAMETER :: dev_only(*)=[CHARACTER(LEN=32) :: &
   'teb_cbs_hw_thresh', 'teb_cbs_hw_width', 'teb_ctype_z0_town_dyncorr', 'teb_ctype_zd_town_dyncorr', &
   'teb_nroad_layer', 'teb_nroof_layer', 'teb_nwall_layer', 'proxy_phu_gdn', 'proxy_phu_grf', &
   'urb_z0_o_z0h_grf', 'teb_ctype_z0_o_z0h_gdn', 'teb_ctype_z0_o_z0h_grf']
-CHARACTER(LEN=32),PARAMETER :: forcing_required(*)=[CHARACTER(LEN=32) :: &
-  'forcing_path', 'teb_year', 'teb_month', 'teb_day', 'teb_hour', 'teb_min', 'nsteps', 'forc_step']
 
 CONTAINS
 
@@ -171,13 +171,29 @@ END DO
 name=lower(text(start:p-1))
 END FUNCTION
 
-FUNCTION get_value(text,p,line,path,item) RESULT(value)
+FUNCTION get_value(text,p,line,path,item,forcing) RESULT(value)
 CHARACTER(LEN=*),INTENT(IN)::text,path,item
 INTEGER,INTENT(INOUT)::p,line
+LOGICAL,INTENT(IN)::forcing
 CHARACTER(LEN=:),ALLOCATABLE::value
 CHARACTER::quote,c
-INTEGER::start
+INTEGER::start,first_line
+IF(forcing) THEN
+  IF(item=='forcing_path') THEN
+    IF(text(p:p)/="'" .AND. text(p:p)/='"') &
+      CALL fail(path,item,line,"expected one quoted path, e.g. forcing_path='input/'")
+  ELSE IF(p<LEN(text)) THEN
+    ! Only a numeric forcing value may have the attached repeat count 1.
+    IF(text(p:p+1)=='1*') THEN
+      p=p+2
+      IF(p>LEN(text)) CALL fail(path,item,line,'missing value after 1*')
+      IF(INDEX(' ,/!&$'//ACHAR(9)//ACHAR(10)//ACHAR(13),text(p:p))>0) &
+        CALL fail(path,item,line,'expected a numeric literal immediately after 1*')
+    END IF
+  END IF
+END IF
 start=p
+first_line=line
 quote=text(p:p)
 IF(quote=="'" .OR. quote=='"') THEN
   p=p+1
@@ -197,10 +213,12 @@ IF(quote=="'" .OR. quote=='"') THEN
     END IF
     p=p+1
   END DO
-  CALL fail(path,item,line,'unterminated quoted value')
+  CALL fail(path,item,first_line,'unterminated quoted value')
 ELSE
   DO WHILE(p<=LEN(text))
     c=text(p:p)
+    IF(forcing .AND. c=='$') EXIT
+    IF(forcing .AND. c=='*') CALL fail(path,item,line,'expected exactly 1 value, only the prefix 1* is allowed')
     IF(INDEX(' ,/=*&()!'//ACHAR(9)//ACHAR(10)//ACHAR(13),c)>0) EXIT
     p=p+1
   END DO
@@ -217,16 +235,16 @@ LOGICAL,INTENT(IN)::reference
 TYPE(NML_ASSIGNMENT)::entry
 CHARACTER(LEN=:),ALLOCATABLE::name,value,probe
 INTEGER::p,line,q,ql,j,start,end_length,token_line
-LOGICAL::comma,match,native_values
+LOGICAL::comma,match,forcing
 ALLOCATE(a(0))
 found=.FALSE.
-native_values=group=='tebforcing'
+forcing=group=='tebforcing'
 p=1
 line=1
 DO
   CALL skip_space(text,p,line)
   IF(p>LEN(text)) EXIT
-  IF(text(p:p)/='&' .AND. .NOT.(native_values .AND. text(p:p)=='$')) &
+  IF(text(p:p)/='&' .AND. .NOT.(forcing .AND. text(p:p)=='$')) &
     CALL fail(path,group,line,'expected a namelist group')
   p=p+1
   name=get_name(text,p)
@@ -243,7 +261,7 @@ DO
   DO
     CALL skip_space(text,p,line)
     IF(p>LEN(text)) CALL fail(path,name,line,'missing terminating slash')
-    end_length=namelist_end_length(text,p,native_values)
+    end_length=namelist_end_length(text,p,forcing)
     IF(end_length>0) THEN
       ! A fraction such as 1/2 must be diagnosed by the reader of the
       ! owning group, even when scanning past &tebparams for &tebopts.
@@ -268,7 +286,7 @@ DO
     IF(.NOT.match) THEN
       ! Skip other groups with quote-aware handling of paths and H/3.
       IF(text(p:p)=="'" .OR. text(p:p)=='"') THEN
-        value=get_value(text,p,line,path,name)
+        value=get_value(text,p,line,path,name,.FALSE.)
       ELSE
         p=p+1
       END IF
@@ -300,16 +318,9 @@ DO
     IF(p>LEN(text)) CALL fail(path,entry%name,line,'missing equals sign')
     entry%profile_cell=0
     entry%cell_list=.FALSE.
-    entry%subscript=''
     IF(text(p:p)=='(') THEN
-      IF(native_values) THEN
-        ! Preserve native subscripts on the forcing reader's size-one arrays.
-        start=p
-        q=INDEX(text(p:),')')
-        IF(q==0) CALL fail(path,entry%name,entry%line,'unclosed subscript')
-        p=p+q
-        entry%subscript=text(start:p-1)
-        CALL skip_space(text,p,line)
+      IF(forcing) THEN
+        CALL read_forcing_selector(text,p,line,path,entry)
       ELSE IF(group=='tebparams') THEN
         CALL read_parameter_selector(text,p,line,path,entry,reference)
       END IF
@@ -325,11 +336,6 @@ DO
     END DO
     p=p+1
     entry%value_line=line
-    IF(native_values) THEN
-      CALL read_native_rhs(text,p,line,path,entry)
-      a=[a,entry]
-      CYCLE
-    END IF
     entry%value=''
     entry%tokens=[NML_TOKEN ::]
     entry%count=0
@@ -337,7 +343,7 @@ DO
     DO
       CALL skip_space(text,p,line)
       IF(p>LEN(text)) CALL fail(path,entry%name,line,'missing terminating slash')
-      IF(text(p:p)=='/') EXIT
+      IF(namelist_end_length(text,p,forcing)>0) EXIT
       IF(text(p:p)==',') THEN
         IF(comma .OR. entry%count==0) CALL fail(path,entry%name,line,'null values are unsupported')
         comma=.TRUE.
@@ -355,7 +361,7 @@ DO
       END IF
       token_line=line
       IF(entry%count==0) entry%value_line=line
-      value=get_value(text,p,line,path,entry%name)
+      value=get_value(text,p,line,path,entry%name,forcing)
       IF(entry%count>0) entry%value=entry%value//', '
       start=LEN(entry%value)+1
       entry%value=entry%value//value
@@ -422,10 +428,10 @@ p=p+1
 CALL skip_space(text,p,line)
 END SUBROUTINE read_parameter_selector
 
-INTEGER FUNCTION namelist_end_length(text,p,native_values) RESULT(length)
+INTEGER FUNCTION namelist_end_length(text,p,forcing) RESULT(length)
 CHARACTER(LEN=*),INTENT(IN)::text
 INTEGER,INTENT(IN)::p
-LOGICAL,INTENT(IN)::native_values
+LOGICAL,INTENT(IN)::forcing
 CHARACTER(LEN=4)::token
 length=0
 IF(text(p:p)=='/') THEN
@@ -433,7 +439,7 @@ IF(text(p:p)=='/') THEN
   RETURN
 END IF
 ! The former native forcing reads also accepted &end and $end.
-IF(.NOT.native_values .OR. p+3>LEN(text)) RETURN
+IF(.NOT.forcing .OR. p+3>LEN(text)) RETURN
 token=lower(text(p:p+3))
 IF(token/='&end' .AND. token/='$end') RETURN
 IF(p+4<=LEN(text)) THEN
@@ -442,37 +448,47 @@ END IF
 length=4
 END FUNCTION namelist_end_length
 
-SUBROUTINE read_native_rhs(text,p,line,path,entry)
-CHARACTER(LEN=*),INTENT(IN)::text,path
-INTEGER,INTENT(INOUT)::p,line
-TYPE(NML_ASSIGNMENT),INTENT(INOUT)::entry
-INTEGER::start,q,ql
-CHARACTER(LEN=:),ALLOCATABLE::word
-start=p
-DO
+SUBROUTINE read_forcing_selector(text,p,line,path,entry)
+! The three coordinates used to be arrays of size one. A section is
+! synonymous with the bare key, even when the offline block has many cells.
+CHARACTER(LEN=*), INTENT(IN) :: text,path
+INTEGER, INTENT(INOUT) :: p,line
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: entry
+INTEGER :: field,start,number,status
+CHARACTER(LEN=*), PARAMETER :: expected='expected index 1 or a section selecting only element 1'
+
+IF (entry%name=='forcing_path') &
+  CALL fail(path,entry%name,entry%line,"substrings are unsupported. Use forcing_path='input/'")
+IF (.NOT.ANY(entry%name==forcing_coordinates)) &
+  CALL fail(path,entry%name,entry%line,'scalar only. Remove the indices.')
+p=p+1
+DO field=1,3
   CALL skip_space(text,p,line)
-  IF(p>LEN(text)) CALL fail(path,entry%name,entry%line,'missing terminating slash')
-  IF(namelist_end_length(text,p,.TRUE.)>0) EXIT
-  IF(text(p:p)=="'" .OR. text(p:p)=='"') THEN
-    word=get_value(text,p,line,path,entry%name)
-    CYCLE
-  END IF
-  q=p
-  ql=line
-  word=get_name(text,q)
-  IF(LEN(word)>0) THEN
-    CALL skip_space(text,q,ql)
-    IF(q<=LEN(text)) THEN
-      IF(text(q:q)=='=' .OR. text(q:q)=='(') EXIT
-    END IF
-    p=p+LEN(word)
-  ELSE
+  start=p
+  DO WHILE (p<=LEN(text))
+    IF (INDEX('+-0123456789',text(p:p))==0) EXIT
     p=p+1
+  END DO
+  IF (p>LEN(text)) CALL fail(path,entry%name,entry%line,'unclosed subscript')
+  IF (p>start) THEN
+    CALL parse_integer_literal(text(start:p-1),number,status)
+    IF (status/=literal_ok) CALL fail(path,entry%name,entry%line,expected)
+    IF (field<3 .AND. number/=1) CALL fail(path,entry%name,entry%line,expected)
+    IF (field==3 .AND. number==0) CALL fail(path,entry%name,entry%line,'section stride must be nonzero')
+  ELSE
+    ! Allow (:), (1:) and (:1). An explicit stride needs an upper bound.
+    IF (.NOT.((field==1 .AND. text(p:p)==':') .OR. (field==2 .AND. text(p:p)==')'))) &
+      CALL fail(path,entry%name,entry%line,expected)
   END IF
+  IF (text(p:p)/=':' .OR. field==3) EXIT
+  p=p+1
 END DO
-entry%value=text(start:p-1)
-IF(LEN_TRIM(entry%value)==0) CALL fail(path,entry%name,entry%line,'missing value')
-END SUBROUTINE read_native_rhs
+CALL skip_space(text,p,line)
+IF (p>LEN(text)) CALL fail(path,entry%name,entry%line,'unclosed subscript')
+IF (text(p:p)/=')') CALL fail(path,entry%name,entry%line,expected)
+p=p+1
+CALL skip_space(text,p,line)
+END SUBROUTINE read_forcing_selector
 
 LOGICAL FUNCTION supplied(a,name)
 TYPE(NML_ASSIGNMENT),INTENT(IN)::a(:)
@@ -488,8 +504,8 @@ INTEGER::j
 line=0
 DO j=1,SIZE(a)
   IF(a(j)%name/=name) CYCLE
-  ! Structural errors refer to the key. Option checks refer to its value.
-  IF (ANY(name==options)) THEN
+  ! Structural checks use the key line directly. Scalar ranges use the value.
+  IF (ANY(name==options) .OR. ANY(name==forcing_items)) THEN
     line=a(j)%value_line
     RETURN
   END IF
@@ -599,7 +615,7 @@ DO j=1,SIZE(a)
   IF(reference .AND. ANY(a(j)%name==dev_only)) &
     CALL fail(path,a(j)%name,a(j)%line,'supported only in src_dev')
   IF(a(j)%count==1) CYCLE
-  IF(group=='tebopts') &
+  IF(group=='tebopts' .OR. group=='tebforcing') &
     CALL fail(path,a(j)%name,a(j)%line,'received '//int_text(a(j)%count)//' values, expected exactly 1')
   IF(group=='tebparams' .AND. .NOT.is_profile(a(j)%name)) THEN
     IF(reference .OR. ANY(a(j)%name==scalar_keys)) &
@@ -1088,123 +1104,64 @@ DO i=1,SIZE(qi)
 END DO
 END SUBROUTINE check_humidity
 
-FUNCTION assignment_text(group,a) RESULT(text)
-CHARACTER(LEN=*),INTENT(IN)::group
-TYPE(NML_ASSIGNMENT),INTENT(IN)::a
-CHARACTER(LEN=:),ALLOCATABLE::text
-text='&'//group//ACHAR(10)//TRIM(a%name)//a%subscript//'='//a%value//ACHAR(10)//'/'//ACHAR(10)
-END FUNCTION assignment_text
-
-SUBROUTINE check_forcing_value(a,path)
-! Keep the native single-element array subscripts and path handling. For
-! numeric assignments accept one literal, optionally prefixed with 1*.
+SUBROUTINE read_forcing_path(a,path,directory)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: a
 CHARACTER(LEN=*), INTENT(IN) :: path
-TYPE(NML_ASSIGNMENT) :: scalar
-INTEGER :: p,line,n,number
-REAL :: x
+CHARACTER(LEN=:), ALLOCATABLE, INTENT(OUT) :: directory
+CHARACTER(LEN=LEN(a%value)) :: decoded
+INTEGER :: rc
 
-IF (a%name=='forcing_path') RETURN
-scalar%name=a%name
-p=1
-line=a%value_line
-ASSOCIATE (rhs=>a%value)
-  n=LEN(rhs)
-  CALL skip_space(rhs,p,line)
-  IF (p<n) THEN
-    IF (rhs(p:p+1)=='1*') p=p+2
-  END IF
-  IF (p>n) CALL fail(path,a%name,line,'missing numeric value (input='//TRIM(rhs)//')')
-  IF (INDEX(' ,!'//ACHAR(9)//ACHAR(10)//ACHAR(13),rhs(p:p))>0) &
-    CALL fail(path,a%name,line,'missing numeric value (input='//TRIM(rhs)//')')
-  scalar%value_line=line
-  scalar%value=get_value(rhs,p,line,path,a%name)
-  CALL skip_space(rhs,p,line)
-  IF (p<=n) THEN
-    IF (rhs(p:p)==',') p=p+1
-    CALL skip_space(rhs,p,line)
-  END IF
-  IF (p<=n) CALL fail(path,a%name,line,'expected one numeric value (input='//TRIM(rhs)//')')
-END ASSOCIATE
-IF (ANY(a%name==forcing_integers)) THEN
-  CALL read_scalar(scalar,path,number)
-ELSE
-  CALL read_scalar(scalar,path,x)
-END IF
-END SUBROUTINE check_forcing_value
+! The scanner has isolated one quoted string. Decode doubled quotes before
+! testing the trimmed length, without truncating the input to the limit.
+READ(a%value,*,IOSTAT=rc) decoded
+IF (rc/=0) CALL fail(path,a%name,a%value_line,'invalid quoted path')
+IF (LEN_TRIM(decoded)==0) CALL fail(path,a%name,a%value_line,'expected a nonempty path')
+IF (LEN_TRIM(decoded)>512) CALL fail(path,a%name,a%value_line,'path is too long (maximum 512 characters)')
+directory=TRIM(decoded)
+END SUBROUTINE read_forcing_path
 
 SUBROUTINE read_forcing_namelist(path,reference,forcing)
-CHARACTER(LEN=*),INTENT(IN)::path
-LOGICAL,INTENT(IN)::reference
-TYPE(FORCING_NAMELIST),INTENT(OUT)::forcing
-TYPE(NML_ASSIGNMENT),ALLOCATABLE::a(:)
-CHARACTER(LEN=:),ALLOCATABLE::text,body,forcing_path
-CHARACTER(LEN=512)::message
-REAL::lon_teb(1),lat_teb(1),hlev_teb(1),forc_step
-INTEGER::teb_year,teb_month,teb_day,teb_hour,teb_min,nsteps,j,rc,path_limit,last_day
-LOGICAL::found
-NAMELIST /tebforcing/ forcing_path,lon_teb,lat_teb,hlev_teb,teb_year,teb_month,teb_day,teb_hour,teb_min, &
-  nsteps,forc_step
+CHARACTER(LEN=*), INTENT(IN) :: path
+LOGICAL, INTENT(IN) :: reference
+TYPE(FORCING_NAMELIST), INTENT(OUT) :: forcing
+TYPE(NML_ASSIGNMENT), ALLOCATABLE :: a(:)
+CHARACTER(LEN=:), ALLOCATABLE :: text
+INTEGER :: j,last_day
+LOGICAL :: found
 
 CALL read_text(path,text)
 CALL scan_group(text,'tebforcing',a,found,path,reference)
-IF(.NOT.found) CALL fail(path,'&tebforcing',0,'missing namelist group')
+IF (.NOT.found) CALL fail(path,'&tebforcing',0,'missing namelist group')
 CALL check_items(a,path,'tebforcing',reference)
 DO j=1,SIZE(forcing_required)
-  IF(.NOT.supplied(a,forcing_required(j))) &
+  IF (.NOT.supplied(a,forcing_required(j))) &
     CALL fail(path,forcing_required(j),0,'required in &tebforcing')
 END DO
 
-ALLOCATE(CHARACTER(LEN=LEN(text))::forcing_path)
-forcing_path(:)=' '
-lon_teb=1.3
-lat_teb=43.484
-hlev_teb=28.
-teb_year=0
-teb_month=0
-teb_day=0
-teb_hour=-1
-teb_min=-1
-nsteps=0
-forc_step=0.
-path_limit=MERGE(100,512,reference)
-
-DO j=1,SIZE(a)
-  CALL check_forcing_value(a(j),path)
-  body=assignment_text('tebforcing',a(j))
-  READ(body,NML=tebforcing,IOSTAT=rc,IOMSG=message)
-  IF(rc/=0) CALL fail_read(path,a(j),message)
-END DO
-IF(LEN_TRIM(forcing_path)==0) CALL fail(path,'forcing_path',line_of(a,'forcing_path'),'expected a nonempty path')
-IF(LEN_TRIM(forcing_path)>path_limit) CALL fail(path,'forcing_path',line_of(a,'forcing_path'),'path is too long')
-IF(reference) THEN
-  CALL check_integer_range(path,a,'teb_year',teb_year,1900,'expected 1900..2200',2200)
-ELSE
-  CALL check_integer_range(path,a,'teb_year',teb_year,1,'expected a positive year')
-END IF
-CALL check_integer_range(path,a,'teb_month',teb_month,1,'expected 1..12',12)
-last_day=days_in_month(teb_year,teb_month)
-CALL check_integer_range(path,a,'teb_day',teb_day,1,'invalid day of forcing month, expected 1..'//int_text(last_day),last_day)
-CALL check_integer_range(path,a,'teb_hour',teb_hour,0,'expected 0..23',23)
-CALL check_integer_range(path,a,'teb_min',teb_min,0,'expected 0..59',59)
-CALL check_integer_range(path,a,'nsteps',nsteps,2,'expected at least two forcing records')
-CALL check_values(path,a,'lon_teb',lon_teb,'expected -360..360 degrees',-360.,360.,axis='')
-CALL check_values(path,a,'lat_teb',lat_teb,'expected -90..90 degrees',-90.,90.,axis='')
-CALL check_values(path,a,'hlev_teb',hlev_teb,'expected a finite positive value',0.,open_lo=.TRUE.,axis='')
-CALL check_values(path,a,'forc_step',[forc_step],'expected a finite positive value',0.,open_lo=.TRUE.,axis='')
-
-forcing%path=TRIM(forcing_path)
-forcing%lon=lon_teb(1)
-forcing%lat=lat_teb(1)
-forcing%height=hlev_teb(1)
-forcing%year=teb_year
-forcing%month=teb_month
-forcing%day=teb_day
-forcing%hour=teb_hour
-forcing%minute=teb_min
-forcing%nsteps=nsteps
-forcing%step=forc_step
+CALL read_forcing_path(a(assignment_index(a,'forcing_path')),path,forcing%path)
+CALL get_real(a,path,'lon_teb',forcing%lon)
+CALL get_real(a,path,'lat_teb',forcing%lat)
+CALL get_real(a,path,'hlev_teb',forcing%height)
+CALL get_integer(a,path,'teb_year',forcing%year)
+CALL get_integer(a,path,'teb_month',forcing%month)
+CALL get_integer(a,path,'teb_day',forcing%day)
+CALL get_integer(a,path,'teb_hour',forcing%hour)
+CALL get_integer(a,path,'teb_min',forcing%minute)
+CALL get_integer(a,path,'nsteps',forcing%nsteps)
+CALL get_real(a,path,'forc_step',forcing%step)
 forcing%step_line=line_of(a,'forc_step')
+
+CALL check_integer_range(path,a,'teb_year',forcing%year,1,'expected a positive year')
+CALL check_integer_range(path,a,'teb_month',forcing%month,1,'expected 1..12',12)
+last_day=days_in_month(forcing%year,forcing%month)
+CALL check_integer_range(path,a,'teb_day',forcing%day,1,'invalid day of forcing month, expected 1..'//int_text(last_day),last_day)
+CALL check_integer_range(path,a,'teb_hour',forcing%hour,0,'expected 0..23',23)
+CALL check_integer_range(path,a,'teb_min',forcing%minute,0,'expected 0..59',59)
+CALL check_integer_range(path,a,'nsteps',forcing%nsteps,2,'expected at least two forcing records')
+CALL check_values(path,a,'lon_teb',[forcing%lon],'expected -360..360 degrees',-360.,360.,axis='')
+CALL check_values(path,a,'lat_teb',[forcing%lat],'expected -90..90 degrees',-90.,90.,axis='')
+CALL check_values(path,a,'hlev_teb',[forcing%height],'expected a finite positive value',0.,open_lo=.TRUE.,axis='')
+CALL check_values(path,a,'forc_step',[forcing%step],'expected a finite positive value',0.,open_lo=.TRUE.,axis='')
 END SUBROUTINE read_forcing_namelist
 
 INTEGER FUNCTION forcing_cadence(path,forcing,dt) RESULT(cadence)

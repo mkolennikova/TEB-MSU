@@ -131,6 +131,15 @@ Both drivers use `read_profile_values` for material layers and FAI. In
 overrides and computes the checkpoint signature from the original text.
 See the [input forms](TEB_MSU_variables_description.md#21-input-rules).
 
+**Offline forcing.** Both drivers call `read_forcing_namelist` in
+`TEB_NAMELIST_IO`. The shared scanner and scalar readers fill one
+`FORCING_NAMELIST` from [`&tebforcing`](TEB_MSU_variables_description.md#13-tebforcing).
+The reader records the interval's source line for `forcing_cadence`,
+which also needs `dt` from the model options. In `src_dev` the offline
+driver copies one longitude, latitude and height to all columns of all
+blocks. Hosts calling `teb_interface` directly may supply distinct
+`lon_teb`, `lat_teb` and `hlev_teb` arrays of length `nvec`.
+
 **Thermal roughness inputs.** The library resolves the five
 [namelist selectors](TEB_MSU_variables_description.md#23-urban-aerodynamics)
 into the rules in `TOPTS` before the first step.

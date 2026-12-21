@@ -37,9 +37,14 @@ preserved and bounds checks are enabled; ignored Make recipe errors also count
 as failure.
 
 Before comparing model outputs, the bench checks the same namelist cases in
-both drivers. These cover the five mandatory UTC start fields, required
-`nsteps` and `forc_step`, duplicate assignments, dates, timestep compatibility
-and invalid scheme names. The [literal checks](../../docs/TEB_MSU_variables_description.md#21-input-rules)
+both drivers. These cover all eight mandatory forcing fields, duplicate
+assignments, positive years outside 1900–2200, timestep compatibility
+and invalid scheme names. Each forcing key is tested with a two-value
+list. The drivers must reject lists, path substrings, unquoted paths and
+overlong directory names. A comment after `=` may precede the value on
+the next line. Tests verify the source line for invalid forcing values
+and check that omitted coordinates and height reproduce their defaults.
+The [literal checks](../../docs/TEB_MSU_variables_description.md#21-input-rules)
 compare equivalent spellings with the baseline output in each tree. They
 cover the eight logical forms, decimal exponents, forcing subscripts and
 the single repeat prefix. Each driver must produce identical output

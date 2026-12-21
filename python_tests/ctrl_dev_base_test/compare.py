@@ -293,9 +293,10 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     forcing = apply_namelist_overrides(read_template(paths["smoke"]), "tebforcing", {
         "teb_year": "2004", "teb_month": "2", "teb_day": "29", "teb_hour": "0",
         "teb_min": "0", "nsteps": "2", "forc_step": "1800", "hlev_teb": "28.",
+        "lon_teb": "1.3", "lat_teb": "43.484",
     })
     cases = {"leap_day_without_final_newline": (params, forcing.rstrip("\r\n"), None)}
-    for key in ("teb_year", "teb_month", "teb_day", "teb_hour", "teb_min", "nsteps", "forc_step"):
+    for key in ("forcing_path", "teb_year", "teb_month", "teb_day", "teb_hour", "teb_min", "nsteps", "forc_step"):
         missing = upstream.remove_namelist_items(forcing, "tebforcing", [key])
         cases["missing_" + key] = (params, missing, f"{key}: required in &tebforcing")
     for tag, overrides, error in (
@@ -306,6 +307,14 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         ("excessive_cadence", {"forc_step": "1.e30"}, "forcing cadence exceeds integer range"),
         ("excessive_steps", {"nsteps": "500000000"}, "total model step count"),
         ("nonfinite_step", {"forc_step": "Inf"}, "&tebforcing forc_step:"),
+        ("year_zero", {"teb_year": "0"}, "teb_year: expected a positive year"),
+        ("early_year", {"teb_year": "1899", "teb_day": "28"}, None),
+        ("late_year", {"teb_year": "2201", "teb_day": "28"}, None),
+        ("empty_path", {"forcing_path": "'   '"}, "forcing_path: expected a nonempty path"),
+        ("long_path", {"forcing_path": "'" + "x" * 512 + "/'"}, "forcing_path: path is too long"),
+        ("bare_path", {"forcing_path": "123"}, "forcing_path: expected one quoted path"),
+        ("repeat_path", {"forcing_path": "1*'input/'"}, "forcing_path: expected one quoted path"),
+        ("repeat_space", {"nsteps": "1* 2"}, "immediately after 1*"),
         ("bad_calendar_date", {"teb_year": "1900"}, "invalid day of forcing month"),
         ("bad_time", {"teb_min": "60"}, "teb_min: expected 0..59"),
         ("fractional_hour", {"teb_hour": "0.5"}, "teb_hour:"),
@@ -314,6 +323,34 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     ):
         cases[tag] = (params, apply_namelist_overrides(forcing, "tebforcing", overrides), error)
     newline = "\r\n" if "\r\n" in forcing else "\n"
+    # Every offline forcing key is shared, even when written as a section.
+    fields = group_values(forcing, "tebforcing")
+    for key, value in fields.items():
+        double = apply_namelist_overrides(forcing, "tebforcing", {key: f"{value}, {value}"})
+        cases["forcing_list_" + key] = (params, double, f"{key}: received 2 values, expected exactly 1")
+    for index, (key, selector, message) in enumerate((
+        ("forcing_path", "(1:1)", "Use forcing_path='input/'"),
+        ("forcing_path", "(:)", "Use forcing_path='input/'"),
+        ("teb_year", "(1)", "scalar only"),
+        ("lon_teb", "(2)", "expected index 1"),
+        ("lat_teb", "(1:2)", "expected index 1"),
+        ("hlev_teb", "(1:1:0)", "stride must be nonzero"),
+    )):
+        base = upstream.remove_namelist_items(forcing, "tebforcing", [key])
+        indexed = apply_namelist_overrides(base, "tebforcing", {key + selector: fields[key]})
+        cases[f"forcing_index_{key}_{index}"] = (params, indexed, (f"&tebforcing {key}:", message))
+    duplicate = apply_namelist_overrides(forcing, "tebforcing", {"lat_teb(:)": "43.484"})
+    cases["forcing_duplicate_section"] = (params, duplicate, "lat_teb: duplicate parameter")
+    for key, token, message in (
+        ("teb_hour", "1.5", "expected an integer"),
+        ("lat_teb", "91.", "expected -90..90"),
+        ("teb_min", "60", "expected 0..59"),
+        ("forc_step", "1801.", "must be divisible by dt"),
+        ("forcing_path", "''", "expected a nonempty path"),
+    ):
+        base = upstream.remove_namelist_items(forcing, "tebforcing", [key])
+        text = f"&tebforcing\n {key} = ! continued\n {token},\n" + base.split("&tebforcing", 1)[1]
+        cases["forcing_line_" + key] = (params, text, (f"forcing.nml:3: &tebforcing {key}:", message))
     duplicate = forcing.replace("&tebforcing" + newline, "&tebforcing" + newline + " nsteps=3," + newline, 1)
     cases["duplicate_forcing_key"] = (params, duplicate, "nsteps: duplicate parameter")
     cases["duplicate_forcing_group"] = (params, forcing + forcing, "duplicate namelist group")
@@ -535,7 +572,14 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
                                     {"ctrl": "expected one scalar", "dev_bugs": "require urb_h_bld(:)"})
 
     # All accepted spellings below must reproduce the same physical inputs.
-    equivalent_literals = []
+    base = upstream.remove_namelist_items(forcing, "tebforcing", ["lon_teb", "lat_teb", "hlev_teb"])
+    continued = apply_namelist_overrides(base, "tebforcing", {
+        "lon_teb(1:)": "1*1.3", "lat_teb(:1)": "43.484", "hlev_teb(1:1:-1)": "28.",
+        "forcing_path": "! directory\n " + fields["forcing_path"].replace("'", '"'),
+        "nsteps": "! records\n 1*2", "forc_step": "! seconds\n 1.8d3"})
+    cases["forcing_continued"] = (params, continued, None)
+    cases["forcing_defaults"] = (params, base, None)
+    equivalent_literals = ["forcing_continued", "forcing_defaults"]
     for index, (yes, no) in enumerate(((".True.", ".FALSE."), (".t.", ".F."),
                                         ("TRUE", "FaLsE"), ("T", "f"))):
         values = {"teb_lbem_ac": yes, "teb_lgarden": no, "teb_lwrite_output": yes,
