@@ -77,6 +77,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IHOUR, IMIN, ISEC, &
 !        Pass read-only options and use the timestamp in the forcing.
 !        Diagnose speed and direction from the wind components and apply
 !        the calm threshold before the canyon profile and surface exchange.
+!        Recover town humidity using the wind that normalizes PCH_TWN.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -201,7 +202,8 @@ REAL,DIMENSION(1)  :: ZU_CAN_PED      ! hor. wind at pedestrian height (1.1 m) d
 REAL,DIMENSION(1)  :: ZU_CAN_10M      ! hor. wind at 10 m height due to Wang
 REAL,DIMENSION(3)  :: ZUTCI           ! street width, sun, shade (degC)
 
-REAL,DIMENSION(1)  :: ZVMOD_TS  ! Wind speed at forcing level limited with wind_threshold (m/s)
+REAL,DIMENSION(1)  :: ZVMOD_TS  ! Wind used to normalize PCH_TWN (m/s)
+REAL,DIMENSION(1)  :: ZQ_DENOM  ! Town conductance times air density and latent heat (W/m2)
 ! Urban variables    
 REAL,DIMENSION(1)  :: ZPEW_A_COEF         ! implicit coefficients                        
 REAL,DIMENSION(1)  :: ZPEW_B_COEF         ! for wind coupling                            
@@ -702,8 +704,13 @@ TSTATE%TSNOW_ROAD%TS(icell)      = TSTATE%TSNOW_ROAD%TS(icell)
 
 !* XTSTOWN_S_NOW is initialized after TEB_GARDEN by teb_interface at ntstep == 0
 
-DMT%XQSTOWN_S(1:1) = FORC%XQA(1:1) * FORC%XEXNS(1:1) / FORC%XEXNA(1:1) &
-                   + DMT%XLE_TOWN(1) / (FORC%XRHOA(1:1) * XLVTT * DMT%XTCH_TOWN(1) * DMT%XWIND_FORC(1:1))
+! Use the same wind and reference height as the PCH_TWN calculation in TEB.
+! Otherwise a weak wind amplifies the surface humidity increment.
+ZVMOD_TS = WIND_THRESHOLD(DMT%XWIND_FORC, FORC%XUREF)
+ZQ_DENOM = FORC%XRHOA * XLVTT * DMT%XTCH_TOWN * ZVMOD_TS
+IF (.NOT. IEEE_IS_FINITE(ZQ_DENOM(1))) ERROR STOP 'CALL_DRIVER: nonfinite denominator for teb_qstown_s'
+IF (ZQ_DENOM(1) <= 0.) ERROR STOP 'CALL_DRIVER: nonpositive denominator for teb_qstown_s'
+DMT%XQSTOWN_S = FORC%XQA * FORC%XEXNS / FORC%XEXNA + DMT%XLE_TOWN / ZQ_DENOM
 
 DMT%XWSTOWN(1:1)      = (TSTATE%XWS_ROOF(icell) * TPARAMS%XBLD(icell:icell) + TSTATE%XWS_ROAD(icell:icell) * TPARAMS%XROAD(icell:icell)) * 0.001
 !DMT%XRUNOFF_TOWN(1:1)  = DMT%XRUNOFF_TOWN(1) * dt

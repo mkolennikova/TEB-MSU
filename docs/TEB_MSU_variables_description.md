@@ -651,7 +651,10 @@ undefined at or above roof level.
 vector is strictly below 0.1 m/s. The scalar speed used for the profile
 and exchange is then 0.1 m/s. The host receives zero `teb_ucanyon` and
 `teb_vcanyon`, while `teb_wind_canyon` (`U_CANYON`) retains the scalar
-profile speed. At exactly 0.1 m/s the wind has a direction.
+profile speed. At exactly 0.1 m/s the wind has a direction. This fixed
+threshold is independent of the [exchange speed](schemes/TEB_MSU_wind.md#3-town-surface-specific-humidity)
+used to recover the API output `teb_qstown_s` (town surface specific
+humidity, kg/kg). This output is absent from the main CSV.
 
 **Frontal area index (FAI).** A scalar `teb_fai` applies to all eight
 directions. Eight bare values give a common directional profile in both

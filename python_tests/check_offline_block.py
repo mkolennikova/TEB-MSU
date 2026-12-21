@@ -1514,6 +1514,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                         raise AssertionError(f'{profile}: wrong calm profile at {rec.meta}')
                 elif not math.isclose(math.hypot(uc, vc), rec.data[canyon], rel_tol=1.e-12):
                     raise AssertionError(f'{profile}: missing directional transport at {rec.meta}')
+                self.check_surface_humidity(run, rec, speed)
             # Interleave calm and moving air in one block and compare each
             # column against a separate process, including after permutation.
             mixed = dict(cfg, nvec=3, scenario='SINGLE', parameter='u', perturb_column=2,
@@ -1522,6 +1523,20 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             refs = self.refs(mixed, [2])
             self.comparisons += compare_reference(block, {1: run, 2: refs[2], 3: run})
             self.record('calm_wind', profile=profile, substeps=len(run.after), nvec=3)
+
+    @staticmethod
+    def check_surface_humidity(run, rec, speed):
+        # Reconstruct the host pressure and Exner ratio from the input packet.
+        # The same speed normalizes the conductance and recovers surface q.
+        t, qv, ps, z, ch, le, qs = (rec.data[run.field(k)] for k in
+                                   ('t', 'qv', 'ps', 'hlev_teb', 'teb_tch_town', 'teb_lhfl', 'teb_qstown_s'))
+        rd, rv, g = 287.05, 6.0221367e23 * 1.380658e-23 / 18.0153e-3, 9.80665
+        rho = ps / (t * rd * (1. + (rv / rd - 1.) * qv) + z * g)
+        qa = qv * (ps / (ps - rho * g * z))**(rd / 1005.)
+        exchange_wind = max(speed, .1, .1 * min(10., z))
+        expected = qa + le / (rho * 2.5008e6 * ch * exchange_wind)
+        if not math.isclose(qs, expected, rel_tol=1.e-12, abs_tol=1.e-15):
+            raise AssertionError(f'Wrong surface humidity at {rec.meta}: {qs} != {expected}')
 
 
 def main():

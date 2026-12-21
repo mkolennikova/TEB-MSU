@@ -50,12 +50,42 @@ Wall heat flux uses the conductance `PAC_WALL`. The dimensionless diagnostic
 speed. Otherwise `URBAN_DRAG` reports `XUNDEF` for this coefficient and
 retains the conductance.
 
-## 3. Verification
+## 3. Town surface specific humidity
+
+`TEB` normalizes the area-weighted town conductance by a speed $V_e$
+from `WIND_THRESHOLD`. For the current `LALDTHRES=.FALSE.` setting and
+wind reference height $z_u$ in metres, the speeds in m/s satisfy
+
+$$
+V_e = \max(V_f, 0.1\min(10,z_u)), \qquad
+C_{H,\mathrm{town}} V_e =
+f_\mathrm{bld}\,G_\mathrm{roof} + (1-f_\mathrm{bld})\,G_\mathrm{top}.
+$$
+
+Here $f_\mathrm{bld}$ is building fraction. $G_\mathrm{roof}$ and
+$G_\mathrm{top}$ are the roof and canyon-top conductances in m/s.
+`CALL_DRIVER` uses the same function and wind reference height to recover
+surface specific humidity (`teb_qstown_s`, kg/kg) from the latent heat flux.
+
+$$
+q_s = q_a \frac{\Pi_s}{\Pi_a} +
+\frac{LE_\mathrm{town}}{\rho_a L_v C_{H,\mathrm{town}} V_e}.
+$$
+
+$q_a$ is forcing specific humidity, $\Pi_s$ and $\Pi_a$ are the surface
+and atmospheric Exner functions, $\rho_a$ is the model air density and
+$L_v$ is `XLVTT`. The driver stops if the denominator is nonfinite or
+nonpositive. At a height of 28 m with $V=0.5$ m/s the direction is
+defined, the profile uses 0.5 m/s and the humidity calculation uses 1 m/s.
+The exchange threshold has no role in selecting `CALM`.
+
+## 4. Verification
 
 The [offline block suite](../../python_tests/check_offline_block.py)
 checks both schemes with zero wind, speeds on either side of the threshold,
 exact equality and cancellation during vector interpolation. It compares
-mixed blocks against isolated columns after permutation and checks the mean
-FAI against an isotropic profile.
+mixed blocks against isolated columns after permutation, checks the mean
+FAI against an isotropic profile, and reconstructs $q_s$ from the API
+fields with relative tolerance `1e-12` and absolute tolerance `1e-15` kg/kg.
 The zero previous friction velocity case exercises the Wang calculation
 after the initial substep.

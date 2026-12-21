@@ -85,6 +85,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !        Write the applied layers with the shared material profile writer.
 !        Diagnose speed and direction from the wind components and apply
 !        the calm threshold before the canyon profile and surface exchange.
+!        Recover town humidity using the wind that normalizes PCH_TWN.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -92,6 +93,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 USE MODD_CSTS,     ONLY : XCPD, XSTEFAN, XPI, XDAY, XKARMAN,   &
                           XLVTT, XLSTT, XLMTT, XRV, XRD, XG, XP00
 USE MODD_SURF_ATM, ONLY: XCISMIN, XVMODMIN, LALDTHRES, XRIMAX
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY : IEEE_IS_FINITE
 USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_TYPE_DATE_SURF
 USE MODE_THERMOS
@@ -429,7 +431,8 @@ REAL               :: ZDIR             ! Wind from true north (degrees clockwise
 LOGICAL            :: LCALM            ! No directional transport below XVMIN_FORC
 REAL,DIMENSION(1:9):: ZU_CANYON_WANG  ! hor. wind in canyon due to Wang
 
-REAL,DIMENSION(1)  :: ZVMOD_TS  ! Wind speed at forcing level limited with wind_threshold (m/s)
+REAL,DIMENSION(1)  :: ZVMOD_TS  ! Wind used to normalize PCH_TWN (m/s)
+REAL,DIMENSION(1)  :: ZQ_DENOM  ! Town conductance times air density and latent heat (W/m2)
 ! Urban variables    
 REAL,DIMENSION(1)  :: ZQA_KGKG            ! air humidity at forcing level (kg/kg)                                                                 
 REAL,DIMENSION(1)  :: ZU_CANYON           ! hor. wind in canyon                                          
@@ -1432,7 +1435,13 @@ IF (ntstep == 0) THEN
   ZTS_TOWN_S_NOW = ZTS_TOWN
 END IF
 
-ZQS_TOWN_S    = ZQA_KGKG * ZEXNS / ZEXNA + ZLE_TOWN / (XRHOA * XLVTT * ZCH_TOWN * ZVMOD)
+! Use the same wind and reference height as the PCH_TWN calculation in TEB.
+! Otherwise a weak wind amplifies the surface humidity increment.
+ZVMOD_TS = WIND_THRESHOLD(ZVMOD, XUREF)
+ZQ_DENOM = XRHOA * XLVTT * ZCH_TOWN * ZVMOD_TS
+IF (.NOT. IEEE_IS_FINITE(ZQ_DENOM(1))) ERROR STOP 'CALL_DRIVER: nonfinite denominator for teb_qstown_s'
+IF (ZQ_DENOM(1) <= 0.) ERROR STOP 'CALL_DRIVER: nonpositive denominator for teb_qstown_s'
+ZQS_TOWN_S = ZQA_KGKG * ZEXNS / ZEXNA + ZLE_TOWN / ZQ_DENOM
 
 ZWS_TOWN      = (ZWS_ROOF * ZBLD + ZWS_ROAD * ZROAD) * 0.001
 !ZRUNOFF_TOWN  = ZRUNOFF_TOWN * dt
