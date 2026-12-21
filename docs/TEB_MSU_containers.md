@@ -18,7 +18,7 @@ Related documents:
 
 **Problem.** TEB-MSU physics handles five kinds of quantities:
 
-* **Static data** (configuration, geometry, materials): specified once from the namelist and unchanged during a run.
+* **Static data** include shared options, column inputs and the parameters derived from them. The host loads each active column before calling physics.
 * **State** (prognostic temperatures, humidity, snow): carried between substeps and forcing steps.
 * **Diagnostics** (fluxes, absorption, town aggregates): computed by physics for the host/output; two `DMT` fields also feed the next substep (§3).
 * **Substep forcing** (host meteorological inputs and derivatives): updated every substep and read-only to physics.
@@ -51,6 +51,23 @@ Previously all five kinds used flat arguments: physics signatures grew to hundre
 | `EXT` | `TEB_EXT_SURF_t` | `src_struct/modd_teb_ext_surfn.F90` | 20 work | Host-computed external garden/greenroof state and fluxes: momentum roughness, external ratios, albedo, emissivity, temperature, humidity, fluxes, evaporation, runoff |
 
 The eleven containers hold **464 fields**. The 247 fields in `DMT` are checked by `python_tests/check_diag_container.py`. The other 217 fields are classified by `python_tests/container_fields_inventory.py` as `param`, `flux`, `state`, `work` or `reserved`.
+
+The two full parameter types use Fortran `EXTENDS`. Each parent declares
+the inputs for one column. Its extension adds the model's internal fields.
+Each inherited field is counted once in the full container.
+
+| Physics argument | Full type | Input parent | Inherited fields | Additional fields | Total |
+| --- | --- | --- | ---: | ---: | ---: |
+| `TPARAMS` | `TEB_PARAMS_t` | `TEB_PARAMS_INP_t` | 33 | 13 | 46 |
+| `BPARAMS` | `BEM_PARAMS_t` | `BEM_PARAMS_INP_t` | 7 | 32 | 39 |
+
+For example, `TPARAMS%XBLD` and `TPARAMS%TEB_PARAMS_INP_t%XBLD` refer to
+the same building fraction. Physics reads it alongside `TPARAMS%XROAD`,
+which is calculated for that column. The public `teb_interface` still
+accepts individual parameter arguments and optional material profiles.
+The input types introduce no additional arguments or namelist keys.
+Rebuild the library and any Fortran code that uses the changed types
+together because inheritance changes the layout of the full objects.
 
 ---
 
@@ -182,7 +199,7 @@ Layer procedures:
 | --- | --- |
 | `TEB_HOST_ENSURE(KNVEC, KROOF, KROAD, KWALL, KFLOOR)` | Allocate the per-thread workspace on demand. Recreate it when layer counts change. |
 | `TEB_FILL_PARAMS(KSTART, KEND, …)` | Load `TPARAMS`, `BPARAMS`, `TPN` and `TIR` for `KSTART:KEND`. |
-| `TEB_FILL_DERIVED(KSTART, KEND, TOPTS, …)` | Apply the town rules to the column geometry and derive sky-view factors, BEM morphology and window optics |
+| `TEB_FILL_DERIVED(KSTART, KEND, TOPTS, …)` | Load material properties, FAI and traffic heat, set internal coefficients and derive neutral town lengths, sky-view factors, BEM morphology and window optics. |
 | `TEB_FILL_FORCING(KSTART, KEND, …)` | Load the UTC timestamp and atmospheric inputs and compute derived quantities in `FORC`. |
 | `TEB_FILL_EXT(KSTART, KEND, PDT, …)` | Load garden and greenroof state, fluxes and external ratios into `EXT`. Convert runoff to a rate (`/PDT`). |
 | `TEB_BIND_STATE(KSTART, KEND, …)` | Copy host state into the `TSTATE`/`BSTATE` window |
@@ -191,6 +208,20 @@ Layer procedures:
 | `TEB_HOST_FINAL` | Release the workspace at run end. |
 
 **Allocation.** `TEB_HOST_ENSURE` calls `ALLOC_TEB_STRUCT` for `TSTATE`, `BSTATE`, `TPN` and `TIR`. Dedicated procedures allocate `TPARAMS`, `BPARAMS`, `DMT`, `FORC` and `EXT`. The layer counts from the public API determine the workspace array shapes. The floor requires five layers.
+
+`ALLOC_TEB_PARAMS` and `ALLOC_BEM_PARAMS` first call `ALLOC_TEB_PARAMS_INP`
+and `ALLOC_BEM_PARAMS_INP` on their respective parent components, then
+allocate the additional arrays. The matching `DEALLOC_*` procedures release
+the extension arrays first and the inherited arrays last. A standalone
+input object uses only its own `ALLOC_*_PARAMS_INP` and
+`DEALLOC_*_PARAMS_INP` pair. Each allocator creates one column.
+
+The parameter arrays are Fortran pointers. Whole-object assignment copies
+pointer associations and can make two objects share the same storage.
+Release each allocation through its owner exactly once. The `*_INIT`
+procedures reset pointers for fresh or released objects. The BEM morphology
+and window helpers use `BEM_PARAMS_INIT` before allocating and releasing
+only the fields needed in their local workspaces.
 
 **Population.** `teb_interface` validates the resolved exchange and roughness rules, checks the active-column mask and prepares the workspace. `TEB_FILL_PARAMS` and `TEB_FILL_DERIVED` populate physical parameters for each active column. `CALL_DRIVER` and all physics routines receive the options with `INTENT(IN)`.
 
@@ -406,7 +437,21 @@ preserve per-cell `1/L`. Format 4 requires both town stability options to be `'O
 
 ### 5.3 `TPARAMS` — TEB parameters (`TEB_PARAMS_t`, 42 param + 4 flux)
 
-Static geometry/materials: fractions (`XBLD`, `XROAD`, `XGARDEN`, `XGREENROOF`), `XCAN_HW_RATIO`, `XBLD_HEIGHT`, roof/road/wall albedo, emissivity, heat capacity, conductivity, sky-view factors, `XZ0_TOWN`/`XZD_TOWN`, building use (`XRESIDENTIAL`, `XDT_RES/OFF`). The four `flux` fields are `XH_TRAFFIC_MEAN`, `XLE_TRAFFIC`, `XH_INDUSTRY` and `XLE_INDUSTRY`. `INTENT(IN)` throughout physics. `TPARAMS%XZ0_TOWN` and `TPARAMS%XZD_TOWN` hold neutral values; each substep `URBAN_DRAG` receives effective roughness/displacement as separate arguments.
+`TEB_PARAMS_INP_t` holds 29 parameters and four anthropogenic flux inputs.
+Its parameters cover building and vegetation fractions, canyon geometry,
+FAI, surface albedos and emissivities, nominal roughness lengths, layer
+profiles, building use and the traffic UTC offset. `XDT_RES` and `XDT_OFF`
+are scalars for the active column. The host supplies `XH_TRAFFIC_MEAN` and
+`XH_INDUSTRY`. The input allocator initializes `XLE_TRAFFIC` and
+`XLE_INDUSTRY` to zero. `TEB_FILL_DERIVED` sets both to zero for every
+active column. The current interface has no latent heat flux arguments.
+
+`TEB_PARAMS_t` adds nine geometric quantities (`XROAD`, `XWALL_O_HOR`,
+`XROAD_O_GRND`, `XGARDEN_O_GRND`, `XWALL_O_GRND`, `XWALL_O_BLD` and the
+three `XSVF_*` fields), two neutral town lengths and two DOE-2 coefficients.
+`TPARAMS%XZ0_TOWN` and `TPARAMS%XZD_TOWN` hold the neutral lengths.
+`URBAN_DRAG` receives the effective roughness and displacement as separate
+arguments on each substep.
 
 The offline drivers use `TEB_DEFAULT_FAI` from `src_common/teb_geometry.F90`
 for [missing frontal area indices](TEB_MSU_variables_description.md#24-cbs-and-canopy-wind).
@@ -436,7 +481,22 @@ with `teb_lshade=.TRUE.` or by setting `BOPTS%LSHADE` directly.
 
 ### 5.6 `BPARAMS` — BEM parameters (`BEM_PARAMS_t`, 39 param)
 
-Building static data: floor materials (`XHC_FLOOR`, `XTC_FLOOR`, `XD_FLOOR`), HVAC setpoints (`XTCOOL_TARGET`, `XTHEAT_TARGET`, `XCAP_SYS_HEAT`, `XCOP_RAT`), ventilation/infiltration (`XV_VENT`, `XINF`), windows (`XU_WIN`, `XTRAN_WIN`, `XALB_WIN`, `XABS_WIN`, `XSHGC_WIN`), internal geometry and view factors. `INTENT(INOUT)` in physics: BEM still recalculates window optics and autosizing; this can be removed by moving one-time calculations into initialization.
+`BEM_PARAMS_INP_t` holds the heating and cooling setpoints (`XTHEAT_TARGET`,
+`XTCOOL_TARGET`), glazing fraction (`XGR`), infiltration and ventilation
+rates (`XINF`, `XV_VENT`), heating capacity (`XCAP_SYS_HEAT`) and rated
+cooling coefficient of performance (`XCOP_RAT`).
+
+`BEM_PARAMS_t` adds 32 fields.
+
+* `BEM_MORPHO` computes `XN_FLOOR`, `XGLAZ_O_BLD`, `XMASS_O_BLD`,
+  `XFLOOR_HW_RATIO` and 14 indoor view factors.
+* `TEB_FILL_DERIVED` supplies three floor material profiles and nine
+  coefficients for indoor gains, glazing and HVAC.
+* `XFLOOR_HEIGHT` and `XU_WIN` are used in the local workspaces of
+  `BEM_MORPHO_STRUCT` and `WINDOW_DATA_STRUCT`, respectively. The main
+  column workspace allocates these two fields but leaves them unset.
+  Window properties `XALB_WIN`, `XABS_WIN`, `XTRAN_WIN` and `XUGG_WIN`
+  reside in `BSTATE`.
 
 ### 5.7 `BSTATE` — BEM state (`BEM_t`, 8 state + 8 work + 2 reserved)
 
@@ -530,7 +590,7 @@ Five `TEB_GARDEN` flags/strings (`OGREENROOF_EXT`, `HIMPLICIT_WIND`, `PBEM_AC`, 
 | --- | --- |
 | `python_tests/check_diag_container.py` | Four matching lists (`DMT`, `NULLIFY`, `ALLOCATE`, `DEALLOCATE`) of 247 fields, including `TEB_CBS_BRANCH_t` components for both instances (`CAN`, `ATM`) |
 | `python_tests/check_diag_producers.py` | Producer for each flat/two-level `DMT` field (`CAN%…`/`ATM%…`): direct assignment or `INTENT(OUT/INOUT)` dummy (legacy `!OUT`); `= XUNDEF` is not a producer; `XIRRIG_GARDEN` is `reserved` |
-| `python_tests/container_fields_inventory.py` | Classifies the 217 fields across ten types, including 22 in `FORC` and 20 in `EXT`. `--strict` rejects unused fields outside the reserved category. `--enforce-param` checks the ownership rules for parameters and fluxes. |
+| `python_tests/container_fields_inventory.py` | Classifies 217 fields across ten containers. Checks the parameter type hierarchy and the fields declared in each parent and extension. The CSV columns `type` and `declared_in` identify the full container type and the declaring type. `--strict` rejects unused fields outside the reserved category. `--enforce-param` checks the ownership rules for parameters and fluxes. |
 | `python_tests/call_signature_inventory.py` | `CALL_DRIVER` signature classes `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 24`) |
 | `python_tests/container_ab_compare.py` | Two binaries on `tests/CAPITOUL`: bitwise field-by-field CSV comparison, header, row count and SHA-256 |
 | `python_tests/container_ab_matrix.py` | Same across configurations; `--set`: `base` — 13 namelist configurations (BEM, garden/roof modes, panels, CBS); `ext` — 13 container-coverage configurations (3/50 m forcing heights, roof `EXT_NEU`, both external surfaces, CBS at `urb_h_bld` 10/40 and `urb_h2w` 0.1/0.3/0.5/0.75, external garden + CBS); `opt` — 3; `all` — 29. Physics compared by column name, `RUNOFF_*` and `EMU_*` against separate candidate files; summaries `summary_matrix.csv` / `summary_matrix_<set>.csv` |

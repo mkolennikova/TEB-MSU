@@ -1,14 +1,13 @@
 #!/usr/bin/env python
 """Inventory of the namelist / state containers of the dev tree: what each field is.
 
-Step 0 of the namelist-container plan, still the contract of the containers.
-The containers of the offline driver carry five different kinds of data, and
-the types do not always say which:
+The inventory counts inherited fields once under the full physics type.
+The declaring type distinguishes a column input from an internal parameter.
 
   * `param` - configuration and static parameters (namelist keys, geometry,
-    material properties, BEM parameters). Written once per run by the driver;
-  * `flux`  - anthropogenic fluxes derived from the namelist (`ahf_traffic`,
-    `ahf_industry`); written once per run, read every sub-step;
+    material properties, BEM parameters).
+  * `flux`  - the four anthropogenic heat flux inputs, including the two
+    latent heat fluxes that the host currently sets to zero.
   * `state` - prognostic state carried across sub-steps (layer temperatures,
     water and snow reservoirs, canyon air, indoor air);
   * `work`  - clock and per-step workspace (date, time step, autosize helpers,
@@ -20,6 +19,7 @@ the types do not always say which:
 The category of every live field is listed in `CATEGORY` below (the contract);
 the script verifies that
 
+  * the TEB and BEM parameter types inherit the expected input fields,
   * every declared field is either categorised or reported as `dead`, and
   * no categorised field has become `dead` (otherwise the table is stale).
 
@@ -47,8 +47,7 @@ MODEL_DIR = HERE.parent
 #: bookkeeping files of every type: a reference there does not count as a use
 BOOKKEEPING = {'alloc_teb_struct.F90', 'dealloc_teb_struct.F90'}
 
-#: the owners of the param / flux fields: the driver fills them once, the
-#: container layer (teb_host) and the host interface fill them per window
+#: The driver and host populate parameter and flux fields for the active column.
 OWNERS = {'run_teb_offline.F90', 'call_driver.F90', 'teb_host.F90',
           # these four fill their own local scratch container (morphology, window optics)
           'bem_morpho_struct.F90', 'bem_morpho.F90',
@@ -74,7 +73,14 @@ TYPES = [
     ('TEB_EXT_SURF_t', 'src_struct/modd_teb_ext_surfn.F90', 'EXT'),
 ]
 
-#: the contract: category of every live field (dead fields must NOT be listed)
+#: Each pair of parameter types is declared in a single module. Both parts
+#: are used through the same TPARAMS or BPARAMS argument in the physics.
+PARENTS = {
+    'TEB_PARAMS_t': 'TEB_PARAMS_INP_t',
+    'BEM_PARAMS_t': 'BEM_PARAMS_INP_t',
+}
+
+#: Classify live fields at their declaration site, including inherited inputs.
 CATEGORY = {
     'TEB_OPTIONS_t': {
         'param': {
@@ -99,18 +105,22 @@ CATEGORY = {
         'reserved': {'TSNOW_GARDEN'},
         'link': {'P'},
     },
-    'TEB_PARAMS_t': {
+    'TEB_PARAMS_INP_t': {
         'param': {
-            'XROAD_DIR', 'XGARDEN', 'XGREENROOF', 'XBLD', 'XROAD', 'XCAN_HW_RATIO',
-            'XBLD_HEIGHT', 'XWALL_O_HOR', 'XROAD_O_GRND', 'XGARDEN_O_GRND',
-            'XWALL_O_GRND', 'XWALL_O_BLD', 'XZ0_TOWN', 'XZD_TOWN', 'XZ0_SNOW',
-            'XSVF_ROAD', 'XSVF_GARDEN', 'XSVF_WALL',
-            'XALB_ROOF', 'XEMIS_ROOF', 'XZ0_ROOF', 'XHC_ROOF', 'XTC_ROOF', 'XD_ROOF', 'XROUGH_DOE_ROOF',
+            'XROAD_DIR', 'XGARDEN', 'XGREENROOF', 'XBLD', 'XCAN_HW_RATIO', 'XBLD_HEIGHT',
+            'XALB_ROOF', 'XEMIS_ROOF', 'XZ0_ROOF', 'XHC_ROOF', 'XTC_ROOF', 'XD_ROOF',
             'XALB_ROAD', 'XEMIS_ROAD', 'XZ0_ROAD', 'XHC_ROAD', 'XTC_ROAD', 'XD_ROAD',
-            'XALB_WALL', 'XEMIS_WALL', 'XHC_WALL', 'XTC_WALL', 'XD_WALL', 'XROUGH_DOE_WALL',
+            'XALB_WALL', 'XEMIS_WALL', 'XHC_WALL', 'XTC_WALL', 'XD_WALL', 'XZ0_SNOW',
             'XRESIDENTIAL', 'XDT_RES', 'XDT_OFF', 'NUTC_HOUR', 'XFAI',
         },
         'flux': {'XLE_TRAFFIC', 'XH_INDUSTRY', 'XLE_INDUSTRY', 'XH_TRAFFIC_MEAN'},
+    },
+    'TEB_PARAMS_t': {
+        'param': {
+            'XROAD', 'XWALL_O_HOR', 'XROAD_O_GRND', 'XGARDEN_O_GRND', 'XWALL_O_GRND',
+            'XWALL_O_BLD', 'XSVF_ROAD', 'XSVF_GARDEN', 'XSVF_WALL', 'XZ0_TOWN', 'XZD_TOWN',
+            'XROUGH_DOE_ROOF', 'XROUGH_DOE_WALL',
+        },
     },
     'BEM_OPTIONS_t': {
         'param': {'CCOOL_COIL', 'CHEAT_COIL', 'LAUTOSIZE', 'LBEM_AC', 'CNATVENT', 'LSHADE'},
@@ -127,13 +137,16 @@ CATEGORY = {
         'reserved': {'XSHADE', 'XNATVENT'},
         'link': {'P'},
     },
+    'BEM_PARAMS_INP_t': {
+        'param': {
+            'XTCOOL_TARGET', 'XTHEAT_TARGET', 'XGR', 'XINF', 'XV_VENT', 'XCAP_SYS_HEAT', 'XCOP_RAT',
+        },
+    },
     'BEM_PARAMS_t': {
         'param': {
             'XHC_FLOOR', 'XTC_FLOOR', 'XD_FLOOR',
-            'XTCOOL_TARGET', 'XTHEAT_TARGET', 'XF_WASTE_CAN', 'XEFF_HEAT',
-            'XQIN', 'XQIN_FRAD', 'XSHGC', 'XSHGC_SH', 'XU_WIN', 'XGR',
-            'XFLOOR_HEIGHT', 'XINF', 'XF_WATER_COND', 'XQIN_FLAT', 'XHR_TARGET',
-            'XV_VENT', 'XCAP_SYS_HEAT', 'XCOP_RAT',
+            'XF_WASTE_CAN', 'XEFF_HEAT', 'XQIN', 'XQIN_FRAD', 'XSHGC', 'XSHGC_SH',
+            'XU_WIN', 'XFLOOR_HEIGHT', 'XF_WATER_COND', 'XQIN_FLAT', 'XHR_TARGET',
             'XN_FLOOR', 'XGLAZ_O_BLD', 'XMASS_O_BLD', 'XFLOOR_HW_RATIO',
             'XF_FLOOR_MASS', 'XF_FLOOR_WALL', 'XF_FLOOR_WIN', 'XF_FLOOR_ROOF',
             'XF_WALL_FLOOR', 'XF_WALL_MASS', 'XF_WALL_WIN',
@@ -176,22 +189,40 @@ CATEGORY = {
     },
 }
 
-DECL = re.compile(r'::\s*([A-Z][A-Z0-9_]*)')
+DECL = re.compile(r'::\s*([A-Z][A-Z0-9_]*)', re.I)
 
 
 def type_fields(path: Path, typ: str) -> list:
-    """(field, declaration comment) of the TYPE block of the module."""
+    """Return (declaring type, field, comment) for the complete container."""
     text = path.read_text(encoding='utf-8', errors='replace')
-    start = text.find('TYPE ' + typ)
-    if start < 0:
-        sys.exit(f'{typ}: type block not found in {path}')
-    end = text.find('END TYPE ' + typ, start)
     fields = []
-    for line in text[start:end].splitlines():
-        m = DECL.search(line)
-        if m:
-            comment = line.split('!', 1)[1].strip() if '!' in line else ''
-            fields.append((m.group(1), comment))
+    seen = set()
+    owners = (PARENTS[typ], typ) if typ in PARENTS else (typ,)
+    for owner in owners:
+        block = re.search(
+            rf'^\s*TYPE\b(?:\s*,\s*EXTENDS\s*\(\s*(\w+)\s*\))?\s*(?:::)?\s*{owner}\b'
+            rf'(.*?)^\s*END\s+TYPE\s+{owner}\b', text, re.I | re.M | re.S)
+        if not block:
+            sys.exit(f'{owner}: type block not found in {path}')
+        parent = PARENTS.get(owner, '')
+        if (block[1] or '').upper() != parent.upper():
+            sys.exit(f'{owner}: expected parent {parent or "none"}, found {block[1] or "none"}')
+        declared = set()
+        for line in block[2].splitlines():
+            code, _, comment = line.partition('!')
+            m = DECL.search(code)
+            if not m:
+                continue
+            field = m[1].upper()
+            if field in seen:
+                sys.exit(f'{typ}: duplicate component {field} in {path}')
+            seen.add(field)
+            declared.add(field)
+            fields.append((owner, field, comment.strip()))
+        if typ in PARENTS:
+            missing = set().union(*CATEGORY[owner].values()) - declared
+            if missing:
+                sys.exit(f'{owner}: missing components {", ".join(sorted(missing))}')
     return fields
 
 
@@ -204,10 +235,13 @@ def sources(tree: Path) -> dict:
     return out
 
 
-def scan(field: str, prefix: str, src: dict, own_module: str) -> tuple:
+def scan(field: str, prefix: str, src: dict, own_module: str, parent: str = '') -> tuple:
     """(references outside the bookkeeping, files that assign to the field)."""
-    use = re.compile(r'\b' + prefix + r'%' + field + r'\b')
-    write = re.compile(r'\b' + prefix + r'%' + field + r'\b\s*(\([^)]*\))?\s*=[^=]')
+    # TPARAMS%XBLD and TPARAMS%TEB_PARAMS_INP_t%XBLD refer to the same field.
+    component = rf'(?i:{parent}%)?' if parent else ''
+    pattern = rf'\b{prefix}%{component}{field}\b'
+    use = re.compile(pattern)
+    write = re.compile(pattern + r'\s*(\([^)]*\))?\s*=[^=]')
     refs, writers = 0, []
     for name, text in src.items():
         if name == own_module or name in BOOKKEEPING:
@@ -223,8 +257,8 @@ def scan(field: str, prefix: str, src: dict, own_module: str) -> tuple:
 
 
 LEGEND = {
-    'param': 'configuration / static parameter, written once by the driver',
-    'flux': 'anthropogenic flux from the namelist, written once per run',
+    'param': 'configuration or static column parameter',
+    'flux': 'anthropogenic heat flux supplied or defaulted by the host',
     'state': 'prognostic state carried across sub-steps',
     'work': 'clock and per-step workspace',
     'reserved': 'unused in TEB-MSU, kept as a SURFEX feature placeholder',
@@ -259,10 +293,9 @@ def main() -> int:
         if not module.is_file():
             sys.exit(f'{typ}: no module {module}')
         counts[typ] = {}
-        known = {f: cat for cat, fields in CATEGORY.get(typ, {}).items() for f in fields}
-        for field, comment in type_fields(module, typ):
-            refs, writers = scan(field, prefix, src, module.name)
-            cat = known.get(field)
+        for owner, field, comment in type_fields(module, typ):
+            refs, writers = scan(field, prefix, src, module.name, owner if owner != typ else '')
+            cat = next((c for c, names in CATEGORY[owner].items() if field in names), None)
             if refs == 0:
                 if cat == 'reserved':
                     cat = 'reserved'
@@ -274,7 +307,7 @@ def main() -> int:
             elif cat is None:
                 unclassified.append((typ, field))
                 cat = 'UNCLASSIFIED'
-            rows.append((typ, field, cat, refs, ','.join(sorted(set(writers))), comment))
+            rows.append((typ, field, cat, refs, ','.join(sorted(set(writers))), comment, owner))
             counts[typ][cat] = counts[typ].get(cat, 0) + 1
             if cat in ('param', 'flux'):
                 stray = sorted({w for w in writers
@@ -284,13 +317,13 @@ def main() -> int:
 
     out_root = Path(args.out_root)
     out_root.mkdir(parents=True, exist_ok=True)
-    lines = ['type;field;category;refs;writers;declaration']
+    lines = ['type;field;category;refs;writers;declaration;declared_in']
     lines += [';'.join(str(v).replace(';', ',') for v in r) for r in rows]
     (out_root / 'container_fields.csv').write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
     out = [f'# Container fields inventory ({args.tree})', '',
-           'Generated by `python_tests/container_fields_inventory.py` (read-only analysis of the'
-           ' dev sources): the working table of the namelist-container plan.', '',
+           'Generated by `python_tests/container_fields_inventory.py`. Inherited fields count'
+           ' once under the full type. The CSV column `declared_in` identifies the declaring type.', '',
            '## Fields by category', '',
            '| type | category | count | meaning |', '| --- | --- | --- | --- |']
     for typ, _rel, _prefix in TYPES:
@@ -304,16 +337,13 @@ def main() -> int:
             continue
         out += ['', f'## {title} ({len(sel)})', '',
                 '| type | field | refs | written by |', '| --- | --- | --- | --- |']
-        for typ, field, _c, refs, writers, _cmt in sel:
+        for typ, field, _c, refs, writers, _cmt, _owner in sel:
             out.append(f'| `{typ}` | `{field}` | {refs} | {writers or "-"} |')
     out += ['', '## Contract: assignments outside the owner', '',
-            '`param` and `flux` fields are written once by the driver (`run_teb_offline`'
-            ' and its per-column routine `call_driver`, which derives the geometry, the'
-            ' morphology and the window optics) or by the container layer (`teb_host`,'
-            ' `TEB_FILL_PARAMS`/`TEB_FILL_DERIVED`); an assignment elsewhere is a leftover'
-            ' of the copy block of the physics. The library reader builds `TOPTS` and `BOPTS`'
-            ' before the first step. `work` fields are recomputed every step by'
-            ' definition and are not checked.', '']
+            'The host loads column parameters and fluxes before each physics call.'
+            ' The BEM morphology and window routines also fill local workspaces.'
+            ' The library reader builds `TOPTS` and `BOPTS` before the first step.'
+            ' The ownership check applies to `param` and `flux` fields.', '']
     if violations:
         out += ['| type | field | category | assigned by |', '| --- | --- | --- | --- |']
         out += [f'| `{t}` | `{f}` | {c} | {w} |' for t, f, c, w in violations]

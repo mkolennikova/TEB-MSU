@@ -10,22 +10,14 @@
 !!
 !!    PURPOSE
 !!    -------
-!!    Static parameters of the building energy model, split out of BEM_t so
-!!    that BEM_t keeps the indoor state, the workspace and the ventilation /
-!!    shading flags only:
-!!
-!!      * floor material (heat capacity, conductivity, layer depths);
-!!      * HVAC setpoints, capacities, flows, COP and the autosize helpers that
-!!        come from the namelist;
-!!      * windows: U-factor, transmittance, albedo, absorptance, SHGC;
-!!      * indoor geometry and the view factors of the building cavity.
-!!
-!!    The fields are written once per run by the driver (category `param`) and
-!!    are reached as the component `P` of BEM_t (`BPARAMS%XU_WIN`).
+!!    BEM_PARAMS_INP_t holds the building inputs supplied for one column.
+!!    BEM_PARAMS_t adds the internal material and HVAC coefficients, helper
+!!    fields, geometry and indoor view factors. Physics accesses both sets
+!!    of components through BPARAMS. Indoor state remains in BEM_t.
 !!
 !!    REFERENCE
 !!    ---------
-!!    TEB-MSU: TEB_MSU_containers.md, section 2 (the contract)
+!!    TEB_MSU_containers.md, section 5.6
 !!
 !!    MODIFICATIONS
 !!    -------------
@@ -35,6 +27,7 @@
 !!        routines, separate from prognostic state.
 !!      12/2026 -- mvarentsov
 !!        Move the ventilation mode to the shared building options.
+!!        Separate inherited column inputs from internal BEM parameters.
 !!------------------------------------------------------------------------------
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
 USE PARKIND1  ,ONLY : JPRB
@@ -42,94 +35,107 @@ USE PARKIND1  ,ONLY : JPRB
 IMPLICIT NONE
 !--------------------------------------------------------------------------
 
-TYPE BEM_PARAMS_t
-!* CONTRACT (checked by python_tests/container_fields_inventory.py):
-!*   param - static parameters of the building, set once by the driver
+TYPE BEM_PARAMS_INP_t
 !
-! Floor parameters
+! Setpoints, glazing and air exchange
 !
-  REAL, POINTER, DIMENSION(:,:) :: XHC_FLOOR  ! floor layers heat capacity        (J/K/m3)
-  REAL, POINTER, DIMENSION(:,:) :: XTC_FLOOR  ! floor layers thermal conductivity (W/K/m)
-  REAL, POINTER, DIMENSION(:,:) :: XD_FLOOR   ! depth of floor layers             (m)
+  REAL, POINTER, DIMENSION(:)      :: XTCOOL_TARGET   ! Indoor cooling setpoint (K)
+  REAL, POINTER, DIMENSION(:)      :: XTHEAT_TARGET   ! Indoor heating setpoint (K)
+  REAL, POINTER, DIMENSION(:)      :: XGR             ! Glazed fraction of the facade (-)
+  REAL, POINTER, DIMENSION(:)      :: XINF            ! Infiltration rate (air changes per hour)
+  REAL, POINTER, DIMENSION(:)      :: XV_VENT         ! Ventilation rate (air changes per hour)
+  REAL, POINTER, DIMENSION(:)      :: XCAP_SYS_HEAT   ! Heating capacity per unit building footprint (W m-2)
+  REAL, POINTER, DIMENSION(:)      :: XCOP_RAT        ! Rated coefficient of performance for cooling (-)
 !
-! HVAC parameters
+END TYPE BEM_PARAMS_INP_t
+
+TYPE, EXTENDS(BEM_PARAMS_INP_t) :: BEM_PARAMS_t
 !
-  REAL, POINTER, DIMENSION(:)   :: XTCOOL_TARGET  ! cooling setpoint of indoor air
-  REAL, POINTER, DIMENSION(:)   :: XTHEAT_TARGET  ! heating setpoint of indoor air
-  REAL, POINTER, DIMENSION(:)   :: XF_WASTE_CAN   ! fraction of waste heat released into the canyon
-  REAL, POINTER, DIMENSION(:)   :: XEFF_HEAT      ! efficiency of the heating system
+! Fixed floor and internal mass material profiles
 !
-! Indoor parameters
+  REAL, POINTER, DIMENSION(:,:)    :: XHC_FLOOR       ! Volumetric heat capacity of floor layers (J m-3 K-1)
+  REAL, POINTER, DIMENSION(:,:)    :: XTC_FLOOR       ! Thermal conductivity of floor layers (W m-1 K-1)
+  REAL, POINTER, DIMENSION(:,:)    :: XD_FLOOR        ! Thickness of floor layers (m)
 !
-  REAL, POINTER, DIMENSION(:)   :: XQIN           ! base internal heat gains [W m-2(floor)]
-  REAL, POINTER, DIMENSION(:)   :: XQIN_FRAD      ! radiant fraction of internal heat gains
-  REAL, POINTER, DIMENSION(:)   :: XSHGC          ! solar heat gain coef. of windows
-  REAL, POINTER, DIMENSION(:)   :: XSHGC_SH       ! solar heat gain coef. of windows + shading
-  REAL, POINTER, DIMENSION(:)   :: XU_WIN         ! window U-factor [K m W-2]
-  REAL, POINTER, DIMENSION(:)   :: XGR            ! glazing ratio
-  REAL, POINTER, DIMENSION(:)   :: XFLOOR_HEIGHT  ! building floor height [m]
-  REAL, POINTER, DIMENSION(:)   :: XINF           ! infiltration/ventilation flow rate [AC/H]
+! Internal heat gains, glazing and HVAC coefficients
 !
-! New parameters
+  REAL, POINTER, DIMENSION(:)      :: XQIN            ! Base internal heat gains per unit floor area (W m-2)
+  REAL, POINTER, DIMENSION(:)      :: XQIN_FRAD       ! Radiant fraction of internal heat gains (-)
+  REAL, POINTER, DIMENSION(:)      :: XQIN_FLAT       ! Latent fraction of internal heat gains (-)
+  REAL, POINTER, DIMENSION(:)      :: XSHGC           ! Solar heat gain coefficient of windows (-)
+  REAL, POINTER, DIMENSION(:)      :: XSHGC_SH        ! Solar heat gain coefficient with shading (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_WASTE_CAN    ! Fraction of waste heat released into the canyon (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_WATER_COND   ! Evaporative fraction for cooling condensers (-)
+  REAL, POINTER, DIMENSION(:)      :: XEFF_HEAT       ! Heating system efficiency (-)
+  REAL, POINTER, DIMENSION(:)      :: XHR_TARGET      ! Indoor relative humidity setpoint (-)
 !
-  REAL, POINTER, DIMENSION(:)   :: XF_WATER_COND  ! fraction of evaporation for condensers (cooling system)
-  REAL, POINTER, DIMENSION(:)   :: XQIN_FLAT      ! Latent franction of internal heat gains
-  REAL, POINTER, DIMENSION(:)   :: XHR_TARGET     ! Relative humidity setpoint
-  REAL, POINTER, DIMENSION(:)   :: XV_VENT        ! Ventilation flow rate [AC/H]
-  REAL, POINTER, DIMENSION(:)   :: XCAP_SYS_HEAT  ! Capacity of the heating system
-!                                                  ! [W m-2(bld)]
-  REAL, POINTER, DIMENSION(:)   :: XCOP_RAT            ! Rated COP of the cooling system
+! Inputs to local BEM_MORPHO_STRUCT and WINDOW_DATA_STRUCT workspaces
 !
-  !indoor relative surfaces and view factors
-  REAL, POINTER, DIMENSION(:) :: XN_FLOOR         ! Number of floors
-  REAL, POINTER, DIMENSION(:) :: XGLAZ_O_BLD      ! Window area [m2_win/m2_bld]
-  REAL, POINTER, DIMENSION(:) :: XMASS_O_BLD      ! Mass area [m2_mass/m2_bld]
-  REAL, POINTER, DIMENSION(:) :: XFLOOR_HW_RATIO  ! H/W ratio of 1 floor level
-  REAL, POINTER, DIMENSION(:) :: XF_FLOOR_MASS    ! View factor floor-mass
-  REAL, POINTER, DIMENSION(:) :: XF_FLOOR_WALL    ! View factor floor-wall
-  REAL, POINTER, DIMENSION(:) :: XF_FLOOR_WIN     ! View factor floor-window
-  REAL, POINTER, DIMENSION(:) :: XF_FLOOR_ROOF    ! View factor floor-roof
-  REAL, POINTER, DIMENSION(:) :: XF_WALL_FLOOR    ! View factor wall-floor
-  REAL, POINTER, DIMENSION(:) :: XF_WALL_MASS     ! View factor wall-mass
-  REAL, POINTER, DIMENSION(:) :: XF_WALL_WIN      ! View factor wall-win
-  REAL, POINTER, DIMENSION(:) :: XF_WIN_FLOOR     ! View factor win-floor
-  REAL, POINTER, DIMENSION(:) :: XF_WIN_MASS      ! View factor win-mass
-  REAL, POINTER, DIMENSION(:) :: XF_WIN_WALL      ! View factor win-wall
-  REAL, POINTER, DIMENSION(:) :: XF_WIN_WIN       ! indoor View factor win-win
-  REAL, POINTER, DIMENSION(:) :: XF_MASS_FLOOR    ! View factor mass-floor
-  REAL, POINTER, DIMENSION(:) :: XF_MASS_WALL     ! View factor mass-wall
-  REAL, POINTER, DIMENSION(:) :: XF_MASS_WIN      ! View factor mass-window
+  REAL, POINTER, DIMENSION(:)      :: XFLOOR_HEIGHT   ! Floor height (m)
+  REAL, POINTER, DIMENSION(:)      :: XU_WIN          ! Window U-factor (W m-2 K-1)
+!
+! Indoor geometry and view factors computed by BEM_MORPHO
+!
+  REAL, POINTER, DIMENSION(:)      :: XN_FLOOR        ! Number of floors (-)
+  REAL, POINTER, DIMENSION(:)      :: XGLAZ_O_BLD     ! Window area per unit building footprint (-)
+  REAL, POINTER, DIMENSION(:)      :: XMASS_O_BLD     ! Internal mass area per unit building footprint (-)
+  REAL, POINTER, DIMENSION(:)      :: XFLOOR_HW_RATIO ! Height-to-width ratio of one storey (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_FLOOR_MASS   ! Floor to internal mass (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_FLOOR_WALL   ! Floor to wall (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_FLOOR_WIN    ! Floor to window (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_FLOOR_ROOF   ! Floor to roof (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_WALL_FLOOR   ! Wall to floor (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_WALL_MASS    ! Wall to internal mass (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_WALL_WIN     ! Wall to window (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_WIN_FLOOR    ! Window to floor (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_WIN_MASS     ! Window to internal mass (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_WIN_WALL     ! Window to wall (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_WIN_WIN      ! Window to window (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_MASS_FLOOR   ! Internal mass to floor (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_MASS_WALL    ! Internal mass to wall (-)
+  REAL, POINTER, DIMENSION(:)      :: XF_MASS_WIN     ! Internal mass to window (-)
 !
 END TYPE BEM_PARAMS_t
 
 CONTAINS
-!----------------------------------------------------------------------------
+!------------------------------------------------------------------------------
+!*      1.   INITIALIZE UNALLOCATED CONTAINERS
+!------------------------------------------------------------------------------
+! Use INIT before allocating selected components of a local workspace.
+! The full allocator below supplies storage for every pointer component.
 
-SUBROUTINE BEM_PARAMS_INIT(YBEM_PARAMS)
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: YBEM_PARAMS
-REAL(KIND=JPRB) :: ZHOOK_HANDLE
-IF (LHOOK) CALL DR_HOOK("MODD_BEM_PARAMS_n:BEM_PARAMS_INIT",0,ZHOOK_HANDLE)
-NULLIFY(YBEM_PARAMS%XHC_FLOOR)
-NULLIFY(YBEM_PARAMS%XTC_FLOOR)
-NULLIFY(YBEM_PARAMS%XD_FLOOR)
+SUBROUTINE BEM_PARAMS_INP_INIT(YBEM_PARAMS)
+TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: YBEM_PARAMS  ! Column inputs
+!
 NULLIFY(YBEM_PARAMS%XTCOOL_TARGET)
 NULLIFY(YBEM_PARAMS%XTHEAT_TARGET)
-NULLIFY(YBEM_PARAMS%XF_WASTE_CAN)
-NULLIFY(YBEM_PARAMS%XEFF_HEAT)
-NULLIFY(YBEM_PARAMS%XQIN)
-NULLIFY(YBEM_PARAMS%XQIN_FRAD)
-NULLIFY(YBEM_PARAMS%XSHGC)
-NULLIFY(YBEM_PARAMS%XSHGC_SH)
-NULLIFY(YBEM_PARAMS%XU_WIN)
 NULLIFY(YBEM_PARAMS%XGR)
-NULLIFY(YBEM_PARAMS%XFLOOR_HEIGHT)
 NULLIFY(YBEM_PARAMS%XINF)
-NULLIFY(YBEM_PARAMS%XF_WATER_COND)
-NULLIFY(YBEM_PARAMS%XQIN_FLAT)
-NULLIFY(YBEM_PARAMS%XHR_TARGET)
 NULLIFY(YBEM_PARAMS%XV_VENT)
 NULLIFY(YBEM_PARAMS%XCAP_SYS_HEAT)
 NULLIFY(YBEM_PARAMS%XCOP_RAT)
+END SUBROUTINE BEM_PARAMS_INP_INIT
+
+SUBROUTINE BEM_PARAMS_INIT(YBEM_PARAMS)
+TYPE(BEM_PARAMS_t), INTENT(INOUT) :: YBEM_PARAMS   ! Full column parameters
+REAL(KIND=JPRB)                   :: ZHOOK_HANDLE  ! Profiling handle
+!
+IF (LHOOK) CALL DR_HOOK("MODD_BEM_PARAMS_n:BEM_PARAMS_INIT",0,ZHOOK_HANDLE)
+CALL BEM_PARAMS_INP_INIT(YBEM_PARAMS%BEM_PARAMS_INP_t)
+NULLIFY(YBEM_PARAMS%XHC_FLOOR)
+NULLIFY(YBEM_PARAMS%XTC_FLOOR)
+NULLIFY(YBEM_PARAMS%XD_FLOOR)
+NULLIFY(YBEM_PARAMS%XQIN)
+NULLIFY(YBEM_PARAMS%XQIN_FRAD)
+NULLIFY(YBEM_PARAMS%XQIN_FLAT)
+NULLIFY(YBEM_PARAMS%XSHGC)
+NULLIFY(YBEM_PARAMS%XSHGC_SH)
+NULLIFY(YBEM_PARAMS%XF_WASTE_CAN)
+NULLIFY(YBEM_PARAMS%XF_WATER_COND)
+NULLIFY(YBEM_PARAMS%XEFF_HEAT)
+NULLIFY(YBEM_PARAMS%XHR_TARGET)
+NULLIFY(YBEM_PARAMS%XFLOOR_HEIGHT)
+NULLIFY(YBEM_PARAMS%XU_WIN)
 NULLIFY(YBEM_PARAMS%XN_FLOOR)
 NULLIFY(YBEM_PARAMS%XGLAZ_O_BLD)
 NULLIFY(YBEM_PARAMS%XMASS_O_BLD)
@@ -151,93 +157,114 @@ NULLIFY(YBEM_PARAMS%XF_MASS_WIN)
 IF (LHOOK) CALL DR_HOOK("MODD_BEM_PARAMS_n:BEM_PARAMS_INIT",1,ZHOOK_HANDLE)
 END SUBROUTINE BEM_PARAMS_INIT
 
+!------------------------------------------------------------------------------
+!*      2.   ALLOCATE INPUTS OR A COMPLETE PHYSICS COLUMN
+!------------------------------------------------------------------------------
+
+SUBROUTINE ALLOC_BEM_PARAMS_INP(YBEM_PARAMS)
+TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: YBEM_PARAMS  ! Column inputs
+!
+CALL BEM_PARAMS_INP_INIT(YBEM_PARAMS)
+ALLOCATE(YBEM_PARAMS%XTCOOL_TARGET(1))
+ALLOCATE(YBEM_PARAMS%XTHEAT_TARGET(1))
+ALLOCATE(YBEM_PARAMS%XGR(1))
+ALLOCATE(YBEM_PARAMS%XINF(1))
+ALLOCATE(YBEM_PARAMS%XV_VENT(1))
+ALLOCATE(YBEM_PARAMS%XCAP_SYS_HEAT(1))
+ALLOCATE(YBEM_PARAMS%XCOP_RAT(1))
+END SUBROUTINE ALLOC_BEM_PARAMS_INP
+
 SUBROUTINE ALLOC_BEM_PARAMS(YBEM_PARAMS, KFLOOR_LAYER)
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: YBEM_PARAMS
-INTEGER, INTENT(IN) :: KFLOOR_LAYER
-CALL BEM_PARAMS_INIT(YBEM_PARAMS)
-ALLOCATE(YBEM_PARAMS%XHC_FLOOR(1,KFLOOR_LAYER))  ! floor layers heat capacity        (J/K/m3)
-ALLOCATE(YBEM_PARAMS%XTC_FLOOR(1,KFLOOR_LAYER))  ! floor layers thermal conductivity (W/K/m)
-ALLOCATE(YBEM_PARAMS%XD_FLOOR (1,KFLOOR_LAYER))  ! depth of floor layers             (m)
-ALLOCATE(YBEM_PARAMS%XTCOOL_TARGET(1))  ! cooling setpoint of indoor air
-ALLOCATE(YBEM_PARAMS%XTHEAT_TARGET(1))  ! heating setpoint of indoor air
-ALLOCATE(YBEM_PARAMS%XF_WASTE_CAN (1))  ! fraction of waste heat released into the canyon
-ALLOCATE(YBEM_PARAMS%XEFF_HEAT    (1))  ! efficiency of the heating system
-ALLOCATE(YBEM_PARAMS%XQIN(1))           ! internal heat gains [W m-2(floor)]
-ALLOCATE(YBEM_PARAMS%XQIN_FRAD(1))      ! radiant fraction of internal heat gains
-ALLOCATE(YBEM_PARAMS%XSHGC(1))          ! solar heat gain coef. of windows
-ALLOCATE(YBEM_PARAMS%XSHGC_SH(1))       ! solar heat gain coef. of windows + shading
-ALLOCATE(YBEM_PARAMS%XU_WIN(1))         ! window U-factor [K m W-2]
-ALLOCATE(YBEM_PARAMS%XGR(1))            ! glazing ratio
-ALLOCATE(YBEM_PARAMS%XFLOOR_HEIGHT(1))  ! building floor height [m]
-ALLOCATE(YBEM_PARAMS%XINF(1))           ! infiltration/ventilation flow rate [AC/H]
-ALLOCATE(YBEM_PARAMS%XF_WATER_COND(1))  ! fraction of evaporation for condensers (cooling system)
-ALLOCATE(YBEM_PARAMS%XQIN_FLAT(1))     ! Latent franction of internal heat gains
-ALLOCATE(YBEM_PARAMS%XHR_TARGET(1))    ! Relative humidity setpoint
-ALLOCATE(YBEM_PARAMS%XV_VENT(1))       ! Ventilation flow rate [AC/H]
-ALLOCATE(YBEM_PARAMS%XCAP_SYS_HEAT(1))  ! Capacity of the heating system
-ALLOCATE(YBEM_PARAMS%XCOP_RAT(1))      ! Rated COP of the cooling system
-ALLOCATE(YBEM_PARAMS%XN_FLOOR(1))        ! Number of floors
-ALLOCATE(YBEM_PARAMS%XGLAZ_O_BLD(1))     ! Window area [m2_win/m2_bld]
-ALLOCATE(YBEM_PARAMS%XMASS_O_BLD(1))     ! Mass area [m2_mass/m2_bld]
-ALLOCATE(YBEM_PARAMS%XFLOOR_HW_RATIO(1))  ! H/W ratio of 1 floor level
-ALLOCATE(YBEM_PARAMS%XF_FLOOR_MASS(1))   ! View factor floor-mass
-ALLOCATE(YBEM_PARAMS%XF_FLOOR_WALL(1))   ! View factor floor-wall
-ALLOCATE(YBEM_PARAMS%XF_FLOOR_WIN(1))    ! View factor floor-window
-ALLOCATE(YBEM_PARAMS%XF_FLOOR_ROOF(1))   ! View factor floor-roof
-ALLOCATE(YBEM_PARAMS%XF_WALL_FLOOR(1))   ! View factor wall-floor
-ALLOCATE(YBEM_PARAMS%XF_WALL_MASS(1))    ! View factor wall-mass
-ALLOCATE(YBEM_PARAMS%XF_WALL_WIN(1))     ! View factor wall-win
-ALLOCATE(YBEM_PARAMS%XF_WIN_FLOOR(1))    ! View factor win-floor
-ALLOCATE(YBEM_PARAMS%XF_WIN_MASS(1))     ! View factor win-mass
-ALLOCATE(YBEM_PARAMS%XF_WIN_WALL(1))     ! View factor win-wall
-ALLOCATE(YBEM_PARAMS%XF_WIN_WIN(1))      ! indoor View factor win-win
-ALLOCATE(YBEM_PARAMS%XF_MASS_FLOOR(1))   ! View factor mass-floor
-ALLOCATE(YBEM_PARAMS%XF_MASS_WALL(1))    ! View factor mass-wall
-ALLOCATE(YBEM_PARAMS%XF_MASS_WIN(1))     ! View factor mass-window
+TYPE(BEM_PARAMS_t), INTENT(INOUT) :: YBEM_PARAMS   ! Full column parameters
+INTEGER, INTENT(IN)               :: KFLOOR_LAYER  ! Number of floor and internal mass layers
+!
+CALL ALLOC_BEM_PARAMS_INP(YBEM_PARAMS%BEM_PARAMS_INP_t)
+ALLOCATE(YBEM_PARAMS%XHC_FLOOR(1,KFLOOR_LAYER))
+ALLOCATE(YBEM_PARAMS%XTC_FLOOR(1,KFLOOR_LAYER))
+ALLOCATE(YBEM_PARAMS%XD_FLOOR(1,KFLOOR_LAYER))
+ALLOCATE(YBEM_PARAMS%XQIN(1))
+ALLOCATE(YBEM_PARAMS%XQIN_FRAD(1))
+ALLOCATE(YBEM_PARAMS%XQIN_FLAT(1))
+ALLOCATE(YBEM_PARAMS%XSHGC(1))
+ALLOCATE(YBEM_PARAMS%XSHGC_SH(1))
+ALLOCATE(YBEM_PARAMS%XF_WASTE_CAN(1))
+ALLOCATE(YBEM_PARAMS%XF_WATER_COND(1))
+ALLOCATE(YBEM_PARAMS%XEFF_HEAT(1))
+ALLOCATE(YBEM_PARAMS%XHR_TARGET(1))
+ALLOCATE(YBEM_PARAMS%XFLOOR_HEIGHT(1))
+ALLOCATE(YBEM_PARAMS%XU_WIN(1))
+ALLOCATE(YBEM_PARAMS%XN_FLOOR(1))
+ALLOCATE(YBEM_PARAMS%XGLAZ_O_BLD(1))
+ALLOCATE(YBEM_PARAMS%XMASS_O_BLD(1))
+ALLOCATE(YBEM_PARAMS%XFLOOR_HW_RATIO(1))
+ALLOCATE(YBEM_PARAMS%XF_FLOOR_MASS(1))
+ALLOCATE(YBEM_PARAMS%XF_FLOOR_WALL(1))
+ALLOCATE(YBEM_PARAMS%XF_FLOOR_WIN(1))
+ALLOCATE(YBEM_PARAMS%XF_FLOOR_ROOF(1))
+ALLOCATE(YBEM_PARAMS%XF_WALL_FLOOR(1))
+ALLOCATE(YBEM_PARAMS%XF_WALL_MASS(1))
+ALLOCATE(YBEM_PARAMS%XF_WALL_WIN(1))
+ALLOCATE(YBEM_PARAMS%XF_WIN_FLOOR(1))
+ALLOCATE(YBEM_PARAMS%XF_WIN_MASS(1))
+ALLOCATE(YBEM_PARAMS%XF_WIN_WALL(1))
+ALLOCATE(YBEM_PARAMS%XF_WIN_WIN(1))
+ALLOCATE(YBEM_PARAMS%XF_MASS_FLOOR(1))
+ALLOCATE(YBEM_PARAMS%XF_MASS_WALL(1))
+ALLOCATE(YBEM_PARAMS%XF_MASS_WIN(1))
 END SUBROUTINE ALLOC_BEM_PARAMS
 
+!------------------------------------------------------------------------------
+!*      3.   RELEASE THE STORAGE OWNED BY EACH TYPE
+!------------------------------------------------------------------------------
+
+SUBROUTINE DEALLOC_BEM_PARAMS_INP(YBEM_PARAMS)
+TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: YBEM_PARAMS  ! Column inputs
+!
+DEALLOCATE(YBEM_PARAMS%XTCOOL_TARGET)
+DEALLOCATE(YBEM_PARAMS%XTHEAT_TARGET)
+DEALLOCATE(YBEM_PARAMS%XGR)
+DEALLOCATE(YBEM_PARAMS%XINF)
+DEALLOCATE(YBEM_PARAMS%XV_VENT)
+DEALLOCATE(YBEM_PARAMS%XCAP_SYS_HEAT)
+DEALLOCATE(YBEM_PARAMS%XCOP_RAT)
+END SUBROUTINE DEALLOC_BEM_PARAMS_INP
+
 SUBROUTINE DEALLOC_BEM_PARAMS(YBEM_PARAMS)
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: YBEM_PARAMS
-DEALLOCATE(YBEM_PARAMS%XHC_FLOOR)  ! floor layers heat capacity        (J/K/m3)
-DEALLOCATE(YBEM_PARAMS%XTC_FLOOR)  ! floor layers thermal conductivity (W/K/m)
-DEALLOCATE(YBEM_PARAMS%XD_FLOOR )  ! depth of floor layers             (m)
-DEALLOCATE(YBEM_PARAMS%XTCOOL_TARGET)  ! cooling setpoint of indoor air
-DEALLOCATE(YBEM_PARAMS%XTHEAT_TARGET)  ! heating setpoint of indoor air
-DEALLOCATE(YBEM_PARAMS%XF_WASTE_CAN )  ! fraction of waste heat released into the canyon
-DEALLOCATE(YBEM_PARAMS%XEFF_HEAT    )  ! efficiency of the heating system
-DEALLOCATE(YBEM_PARAMS%XQIN)           ! internal heat gains [W m-2(floor)]
-DEALLOCATE(YBEM_PARAMS%XQIN_FRAD)      ! radiant fraction of internal heat gains
-DEALLOCATE(YBEM_PARAMS%XSHGC)          ! solar heat gain coef. of windows
-DEALLOCATE(YBEM_PARAMS%XSHGC_SH)       ! solar heat gain coef. of windows + shading
-DEALLOCATE(YBEM_PARAMS%XU_WIN)         ! window U-factor [K m W-2]
-DEALLOCATE(YBEM_PARAMS%XGR)            ! glazing ratio
-DEALLOCATE(YBEM_PARAMS%XFLOOR_HEIGHT)  ! building floor height [m]
-DEALLOCATE(YBEM_PARAMS%XINF)           ! infiltration/ventilation flow rate [AC/H]
-DEALLOCATE(YBEM_PARAMS%XF_WATER_COND)  ! fraction of evaporation for condensers (cooling system)
-DEALLOCATE(YBEM_PARAMS%XQIN_FLAT)     ! Latent franction of internal heat gains
-DEALLOCATE(YBEM_PARAMS%XHR_TARGET)    ! Relative humidity setpoint
-DEALLOCATE(YBEM_PARAMS%XV_VENT)       ! Ventilation flow rate [AC/H]
-DEALLOCATE(YBEM_PARAMS%XCAP_SYS_HEAT)  ! Capacity of the heating system
-DEALLOCATE(YBEM_PARAMS%XCOP_RAT)      ! Rated COP of the cooling system
-DEALLOCATE(YBEM_PARAMS%XN_FLOOR)        ! Number of floors
-DEALLOCATE(YBEM_PARAMS%XGLAZ_O_BLD)     ! Window area [m2_win/m2_bld]
-DEALLOCATE(YBEM_PARAMS%XMASS_O_BLD)     ! Mass area [m2_mass/m2_bld]
-DEALLOCATE(YBEM_PARAMS%XFLOOR_HW_RATIO)  ! H/W ratio of 1 floor level
-DEALLOCATE(YBEM_PARAMS%XF_FLOOR_MASS)   ! View factor floor-mass
-DEALLOCATE(YBEM_PARAMS%XF_FLOOR_WALL)   ! View factor floor-wall
-DEALLOCATE(YBEM_PARAMS%XF_FLOOR_WIN)    ! View factor floor-window
-DEALLOCATE(YBEM_PARAMS%XF_FLOOR_ROOF)   ! View factor floor-roof
-DEALLOCATE(YBEM_PARAMS%XF_WALL_FLOOR)   ! View factor wall-floor
-DEALLOCATE(YBEM_PARAMS%XF_WALL_MASS)    ! View factor wall-mass
-DEALLOCATE(YBEM_PARAMS%XF_WALL_WIN)     ! View factor wall-win
-DEALLOCATE(YBEM_PARAMS%XF_WIN_FLOOR)    ! View factor win-floor
-DEALLOCATE(YBEM_PARAMS%XF_WIN_MASS)     ! View factor win-mass
-DEALLOCATE(YBEM_PARAMS%XF_WIN_WALL)     ! View factor win-wall
-DEALLOCATE(YBEM_PARAMS%XF_WIN_WIN)      ! indoor View factor win-win
-DEALLOCATE(YBEM_PARAMS%XF_MASS_FLOOR)   ! View factor mass-floor
-DEALLOCATE(YBEM_PARAMS%XF_MASS_WALL)    ! View factor mass-wall
-DEALLOCATE(YBEM_PARAMS%XF_MASS_WIN)     ! View factor mass-window
+TYPE(BEM_PARAMS_t), INTENT(INOUT) :: YBEM_PARAMS  ! Full column parameters
+!
+DEALLOCATE(YBEM_PARAMS%XHC_FLOOR)
+DEALLOCATE(YBEM_PARAMS%XTC_FLOOR)
+DEALLOCATE(YBEM_PARAMS%XD_FLOOR)
+DEALLOCATE(YBEM_PARAMS%XQIN)
+DEALLOCATE(YBEM_PARAMS%XQIN_FRAD)
+DEALLOCATE(YBEM_PARAMS%XQIN_FLAT)
+DEALLOCATE(YBEM_PARAMS%XSHGC)
+DEALLOCATE(YBEM_PARAMS%XSHGC_SH)
+DEALLOCATE(YBEM_PARAMS%XF_WASTE_CAN)
+DEALLOCATE(YBEM_PARAMS%XF_WATER_COND)
+DEALLOCATE(YBEM_PARAMS%XEFF_HEAT)
+DEALLOCATE(YBEM_PARAMS%XHR_TARGET)
+DEALLOCATE(YBEM_PARAMS%XFLOOR_HEIGHT)
+DEALLOCATE(YBEM_PARAMS%XU_WIN)
+DEALLOCATE(YBEM_PARAMS%XN_FLOOR)
+DEALLOCATE(YBEM_PARAMS%XGLAZ_O_BLD)
+DEALLOCATE(YBEM_PARAMS%XMASS_O_BLD)
+DEALLOCATE(YBEM_PARAMS%XFLOOR_HW_RATIO)
+DEALLOCATE(YBEM_PARAMS%XF_FLOOR_MASS)
+DEALLOCATE(YBEM_PARAMS%XF_FLOOR_WALL)
+DEALLOCATE(YBEM_PARAMS%XF_FLOOR_WIN)
+DEALLOCATE(YBEM_PARAMS%XF_FLOOR_ROOF)
+DEALLOCATE(YBEM_PARAMS%XF_WALL_FLOOR)
+DEALLOCATE(YBEM_PARAMS%XF_WALL_MASS)
+DEALLOCATE(YBEM_PARAMS%XF_WALL_WIN)
+DEALLOCATE(YBEM_PARAMS%XF_WIN_FLOOR)
+DEALLOCATE(YBEM_PARAMS%XF_WIN_MASS)
+DEALLOCATE(YBEM_PARAMS%XF_WIN_WALL)
+DEALLOCATE(YBEM_PARAMS%XF_WIN_WIN)
+DEALLOCATE(YBEM_PARAMS%XF_MASS_FLOOR)
+DEALLOCATE(YBEM_PARAMS%XF_MASS_WALL)
+DEALLOCATE(YBEM_PARAMS%XF_MASS_WIN)
+CALL DEALLOC_BEM_PARAMS_INP(YBEM_PARAMS%BEM_PARAMS_INP_t)
 END SUBROUTINE DEALLOC_BEM_PARAMS
 
 END MODULE MODD_BEM_PARAMS_n
-
