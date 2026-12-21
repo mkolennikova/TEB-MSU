@@ -85,6 +85,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !        Write the applied layers with the shared material profile writer.
 !        Diagnose speed and direction from the wind components and apply
 !        the calm threshold before the canyon profile and surface exchange.
+!        Report roof-level wind for both DEF and Wang.
 !        Recover town humidity using the wind that normalizes PCH_TWN.
 ! ---------------------------------------------------------------
 ! Modules
@@ -1255,7 +1256,19 @@ IF (LCALM) THEN
 ELSE
   ZDIR = MODULO(180. + 180. / XPI * ATAN2(XU(1), XV(1)), 360.)
 END IF
+
+! Both schemes report roof-level wind. Wang also uses it in the profile.
+#ifdef TEB_UPSTREAM_CONS
+! D7: the upstream profile uses a fixed displacement of H/3.
+ZU_TOP = ZVMOD * LOG((2.*ZBLD_HEIGHT/3.) / ZZ0U) &
+  / LOG((ZZREF + 2.*ZBLD_HEIGHT/3.) / ZZ0U)
+#else
+ZU_TOP = ZVMOD * LOG((ZBLD_HEIGHT - XZD_TOWN) / ZZ0U) &
+  / LOG((ZZREF + ZBLD_HEIGHT - XZD_TOWN) / ZZ0U)
+#endif
+
 IF (ITYPE_WIND(1) == 0) THEN
+  ! Keep the original evaluation order for ZU_CANYON to preserve rounding.
   ZWAKE = 1. + (2./XPI-1.) * 2. * (ZCAN_HW_RATIO-0.5)
   ZWAKE = MAX(MIN(ZWAKE,1.),2./XPI)
 #ifdef TEB_UPSTREAM_CONS
@@ -1271,14 +1284,6 @@ IF (ITYPE_WIND(1) == 0) THEN
   ZU_CAN_PED = ZU_CANYON
   ZU_CAN_10M = ZU_CANYON
 ELSEIF (ITYPE_WIND(1) == 1) THEN
-#ifdef TEB_UPSTREAM_CONS
-  ! D7: the upstream profile uses a fixed displacement of H/3.
-  ZU_TOP = ZVMOD * LOG( (   2.* ZBLD_HEIGHT/3.) / ZZ0U)   &
-    / LOG( (ZZREF + 2.* ZBLD_HEIGHT/3.) / ZZ0U)
-#else
-  ZU_TOP = ZVMOD * LOG( (   ZBLD_HEIGHT-XZD_TOWN) / ZZ0U)   &
-    / LOG( (ZZREF + ZBLD_HEIGHT-XZD_TOWN) / ZZ0U)
-#endif
   CALL WIND_CALCULATION_WANG(icell, iblock, ZBLD_HEIGHT, ZUSTAR_TOWN, ZU_TOP, ZDIR, ZFAI, &
                              ZU_CANYON_WANG, ZU_CAN_PED, ZU_CAN_10M)
   ZU_CANYON = ZU_CANYON_WANG(5)

@@ -943,7 +943,8 @@ Undefined values are marked `XUNDEF`; coefficients of disabled paths can be zero
 | `T_ROOF1`, `T_ROAD1`, `T_WALLA1`, `T_WALLB1` | K | Surface temperatures of roof, road and both walls. |
 | `TI_BLD` | K | Indoor air temperature. |
 | `H_TOWN`, `LE_TOWN`, `RN_TOWN` | W/m² | Town sensible/latent heat flux and net radiation. |
-| `WIND_TOP`, `USTAR_TOWN` | m/s | Canopy-top wind diagnostic and town friction velocity. |
+| `WIND_TOP` | m/s | [Roof-level wind speed](schemes/TEB_MSU_wind.md#2-canopy-profile-and-wall-exchange) before canyon attenuation, reported for both `DEF` and `WANG` in both trees. |
+| `USTAR_TOWN` | m/s | Town friction velocity. |
 | `ALB_TOWN`, `EMIS_TOWN` | 1 | Effective town shortwave albedo and emissivity. |
 | `Z0_TOWN` | m | Town momentum roughness supplied to the wind and exchange calculations for the reported substep. |
 | `Z0_TOWN_NEUTRAL` | m | Neutral town momentum roughness resolved from `teb_ctype_z0_town` (`src_dev`). |

@@ -51,7 +51,6 @@ FORCING_COLUMNS = (
 CSV_TAIL = SOLAR_COLUMNS + FORCING_COLUMNS
 CTRL_HEADER = ("time",) + CTRL_DIAGNOSTICS + CSV_TAIL
 EXCLUDED_CTRL_COLUMNS = {
-    "WIND_TOP": "different diagnostic meaning at teb_ctype_wind='DEF'",
     "SOLAR_PROD": "dev omits the column when solar panels are off",
 }
 
@@ -703,8 +702,6 @@ def checked_header(reader: csv.DictReader, path: Path) -> list[str]:
 def compare_outputs(dev_csv: Path, ctrl_csv: Path, expected_rows: int,
                     case: str = "base") -> dict:
     excluded = dict(EXCLUDED_CTRL_COLUMNS)
-    if case == "wang_zd":
-        excluded.pop("WIND_TOP")
     ctrl_zero = ("HVAC_COOL", "HVAC_HEAT", "H_WASTE") if case == "no_bem" else ()
     if case == "no_bem":
         excluded.update({"HVAC_COOL": "dev omits HVAC without BEM",
@@ -727,9 +724,7 @@ def compare_outputs(dev_csv: Path, ctrl_csv: Path, expected_rows: int,
             raise ValueError(f"unexpected ctrl columns or order: {chead}")
         if dhead[0] != "time" or tuple(dhead[-len(CSV_TAIL):]) != CSV_TAIL:
             raise ValueError(f"unexpected dev time, solar or forcing column order: {dhead}")
-        # WIND_TOP remains in both headers even when its meaning differs.
-        omitted = excluded.keys() - {"WIND_TOP"}
-        expected = tuple(key for key in CTRL_HEADER if key not in omitted)
+        expected = tuple(key for key in CTRL_HEADER if key not in excluded)
         shared = tuple(key for key in dhead if key in CTRL_HEADER)
         if shared != expected:
             raise ValueError(f"unexpected shared columns or order in dev: {shared}, expected {expected}")

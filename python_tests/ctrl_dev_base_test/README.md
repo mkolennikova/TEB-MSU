@@ -183,9 +183,11 @@ Nonfinite values, a missing required column, an incorrect row count or mismatche
 forcing cause failure. Differences in numeric text within tolerance are shown
 in the report and do not by themselves violate the criterion.
 
+All cases compare [roof-level wind speed](../../docs/schemes/TEB_MSU_wind.md#2-canopy-profile-and-wall-exchange)
+(`WIND_TOP`), including `DEF` and the `wang_zd` case with `WANG`.
+
 `SOLAR_PROD` is written by `src_ctrl` but absent from `src_dev` when panels are
-disabled. `WIND_TOP` has a different meaning with `teb_ctype_wind = 'DEF'`, so it
-is excluded for these cases; it is compared in `wang_zd`. In `no_bem`, the test
+disabled. In `no_bem`, the test
 compares `H_WASTE` and requires `HVAC_COOL`, `HVAC_HEAT` and `H_WASTE` in
 `src_ctrl` to be zero. Only `src_ctrl` writes the two `HVAC_*` columns in this
 mode.

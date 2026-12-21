@@ -33,6 +33,21 @@ floor does not impose a lower bound of 0.1 m/s on `U_CANYON`.
 
 ## 2. Canopy profile and wall exchange
 
+Both trees report the roof-level speed `WIND_TOP` (`teb_wind_top`, m/s)
+for `DEF` and `WANG`. The logarithmic profile uses the effective forcing
+speed $V_f$, building height $H$, town displacement height $z_d$, momentum
+roughness length $z_0$ and forcing height $z_\mathrm{ref}$ above the roof.
+
+$$
+U_\mathrm{top} = V_f
+\frac{\ln((H-z_d)/z_0)}{\ln((z_\mathrm{ref}+H-z_d)/z_0)}.
+$$
+
+In `src_ctrl` with `TEB_UPSTREAM_CONS`, the wind profile uses $2H/3$
+for $H-z_d$ in both logarithms. In either control build, `DEF` evaluates
+the canyon speed separately to preserve the order of multiplication and
+division in the reference calculation.
+
 `DEF` attenuates roof-level wind using the canyon aspect ratio and wake
 factor. `WANG` uses the selected FAI to calculate a vertical profile.
 The upper edge of each 22.5° sector belongs to that sector. For example,
