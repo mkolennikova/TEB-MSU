@@ -641,8 +641,10 @@ In `src_dev`, set `teb_lcbs_scheme`, `teb_cbs_hw_thresh` and
 scalars shared by the block. Both allow zero and negative values. The API and the metadata in `parameters.csv`
 use the `teb_tau_hw_*` names. See the [CBS scheme description](schemes/TEB_MSU_CBS_scheme_T_CAN_reformulation.md).
 
-`DEF` selects the basic canopy wind scheme. `WANG` selects the Wang (2012)
-profile. The expanded `teb_ctype_wind` selector in `src_dev` appears in
+In both trees, `DEF` applies [canyon attenuation](schemes/TEB_MSU_wind.md#2-canopy-profile-and-wall-exchange)
+to `WIND_TOP` to obtain `U_CANYON`. The same speed is reported as
+`U_CAN_PED` and `U_CAN_10M`. `WANG` selects the Wang (2012) profile.
+The expanded `teb_ctype_wind` selector in `src_dev` appears in
 `parameters.csv`. The Wang profile evaluates `U_CANYON` at half building height and `U_CAN_PED` /
 `U_CAN_10M` at 1.1 m / 10 m above the road. These height-specific outputs are
 undefined at or above roof level.

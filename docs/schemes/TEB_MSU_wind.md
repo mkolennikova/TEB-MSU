@@ -44,12 +44,23 @@ U_\mathrm{top} = V_f
 $$
 
 In `src_ctrl` with `TEB_UPSTREAM_CONS`, the wind profile uses $2H/3$
-for $H-z_d$ in both logarithms. In either control build, `DEF` evaluates
-the canyon speed separately to preserve the order of multiplication and
-division in the reference calculation.
+for $H-z_d$ in both logarithms.
 
-`DEF` attenuates roof-level wind using the canyon aspect ratio and wake
-factor. `WANG` uses the selected FAI to calculate a vertical profile.
+For `DEF`, let $r=H/W$ denote the canyon aspect ratio (`urb_h2w`).
+The wake factor and canyon speed are
+
+$$
+f_\mathrm{wake} = \max\left(2/\pi,\min\left(1,1+2(2/\pi-1)(r-0.5)\right)\right),
+\qquad
+U_\mathrm{canyon} = \left(f_\mathrm{wake}\exp(-r/4)\right) U_\mathrm{top}.
+$$
+
+Both trees first evaluate and store $U_\mathrm{top}$, then multiply the
+attenuation factor by that stored speed. This order also applies to
+`TEB_UPSTREAM_CONS`. Applying the attenuation before the logarithmic
+profile can change rounding and affect subsequent heat and water fluxes.
+
+`WANG` uses the selected FAI to calculate a vertical profile.
 The upper edge of each 22.5° sector belongs to that sector. For example,
 11.25° selects the first sector and 168.75° selects the eighth.
 Directions above 168.75° and below 180° wrap to the first sector.
@@ -95,6 +106,12 @@ defined, the profile uses 0.5 m/s and the humidity calculation uses 1 m/s.
 The exchange threshold has no role in selecting `CALM`.
 
 ## 4. Verification
+
+The [control/development comparison](../../python_tests/ctrl_dev_base_test/README.md)
+checks `WIND_TOP`, `U_CANYON`, `U_CAN_PED` and `U_CAN_10M` in both trees.
+For `DEF`, the three canopy speeds must equal the same attenuated
+`WIND_TOP` at each output time. The full `irrigation` case also exercises
+the effect of wind on heat exchange over a wet road.
 
 The [offline block suite](../../python_tests/check_offline_block.py)
 checks both schemes with zero wind, speeds on either side of the threshold,
