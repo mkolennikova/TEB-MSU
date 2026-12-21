@@ -227,7 +227,8 @@ The suite checks `nvec=1,2,7,16,31`, explicit parameter lists, the window
 shading default, mandatory file-forcing fields, cell lists and profiles
 with `nvec=8` for FAI and `nvec=5` for materials,
 independent reference processes, masks, permutations, all three CSV streams and
-restart inside a runoff interval. Instrumented external API copies check both
+restart inside a runoff interval. Wind tests cover the four cardinal directions
+and interpolation across north. Instrumented external API copies check both
 inter-step memory loads and their deliberate removal. `--quick` reduces the
 main size matrix; `--exe` uses an existing matching build, and
 `--skip-memory-probe` omits instrumentation. All generated files stay below
@@ -346,7 +347,7 @@ forcing. The `src_dev` driver writes emulator and runoff data separately.
 
 | File | Written by | Contents |
 | --- | --- | --- |
-| `TEB_output.csv` | `src_ctrl` driver | Main time series for one cell, with 40 columns including `time`. |
+| `TEB_output.csv` | `src_ctrl` driver | Main time series for one cell, with 41 columns including `time`. |
 | `TEB_output_b<block>_c<cell>.csv` | `src_dev` library (`TEB_LOG`) | Main time series for each selected cell. Options determine the columns. |
 | `TEB_emu.csv` | `src_dev` driver | External garden and green roof emulator diagnostics (`EMU_*`). |
 | `TEB_runoff.csv` | `src_dev` driver | Mean road and roof runoff rates over each forcing interval. |
@@ -354,8 +355,10 @@ forcing. The `src_dev` driver writes emulator and runoff data separately.
 
 Time series use a semicolon separator and start with `time`, the end of
 the forcing interval in UTC (e.g. `2004-02-20 00:30:00`). Both trees write
-the main CSV header with the first sample. The emulator and runoff names
-above apply to one block with one cell. See the
+the main CSV header with the first sample. Shared columns have the same
+relative order. Both main files report `Forc_WIND` and the meteorological
+wind direction `Forc_DIR` immediately after `Forc_V`. The emulator and
+runoff names above apply to one block with one cell. See the
 [output reference](docs/TEB_MSU_variables_description.md#31-files-and-time-sampling)
 for block suffixes, optional streams and metadata.
 

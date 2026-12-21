@@ -15,6 +15,7 @@
 !!      12/2026 -- mvarentsov
 !!        Share CSV column and timestamp formatting with the offline drivers.
 !!        Build a header on the first sample and track columns per file.
+!!        Use the shared solar and forcing output for all hosts.
 !!------------------------------------------------------------------------------
 !     ###################
       MODULE TEB_LOG
@@ -41,12 +42,13 @@ USE MODD_TEB_n,          ONLY : TEB_t
 USE MODD_BEM_n,          ONLY : BEM_t
 USE MODD_TEB_OPTION_n,   ONLY : TEB_OPTIONS_t
 USE TEB_CSV,             ONLY : CSV_ROW_t, CSV_BEGIN, CSV_ADD, CSV_WRITE, CSV_APPEND, &
-                                CSV_TIMESTAMP, out_sep => CSV_SEPARATOR
+                                CSV_TIMESTAMP, out_sep => CSV_SEPARATOR, CSV_ADD_SOLAR, CSV_ADD_FORCING
 !
 IMPLICIT NONE
 ! Keep the existing CSV helpers and separator available through TEB_LOG.
 PUBLIC :: CSV_ADD, CSV_APPEND, out_sep
 PRIVATE :: CSV_ROW_t, CSV_BEGIN, CSV_WRITE, CSV_TIMESTAMP, TEB_LOG_DIAGNOSTICS, TEB_LOG_LABELS
+PRIVATE :: CSV_ADD_SOLAR, CSV_ADD_FORCING
 !
 !*       0.   MODULE DATA
 !             -----------
@@ -60,7 +62,6 @@ INTEGER, SAVE :: NTEB_LOG_ID_BLOCK = 0
 INTEGER, SAVE, ALLOCATABLE :: TEB_LOG_UNITS(:)    ! one unit per selected pair
 INTEGER, SAVE, ALLOCATABLE :: NTEB_LOG_COLS(:)    ! numeric columns per file (0 new, -1 time only)
 LOGICAL, SAVE, PRIVATE :: LTEB_LOG_EMITTED = .FALSE.  ! column list printed for this run
-LOGICAL, SAVE, PRIVATE :: LTEB_LOG_WIND_FROM = .FALSE.
 !
 !*       0.1  CONSOLE POLICY
 !             --------------
@@ -84,19 +85,16 @@ NTEB_LOG_ID_BLOCK = KBLOCK
 TEB_LOG_POINT_IDS = KIDS
 END SUBROUTINE TEB_LOG_SET_POINT_IDS
 !
-SUBROUTINE TEB_LOG_INIT (CPATH_PREFIX, KCADENCE, KRC, LWIND_FROM)
+SUBROUTINE TEB_LOG_INIT (CPATH_PREFIX, KCADENCE, KRC)
 !
 CHARACTER(LEN=*), INTENT(IN)  :: CPATH_PREFIX  ! files: <prefix>_b<B>_c<C>.csv
 INTEGER,          INTENT(IN)  :: KCADENCE      ! model calls per output row
 INTEGER,          INTENT(OUT) :: KRC           ! status (0 = ok)
-LOGICAL, OPTIONAL, INTENT(IN) :: LWIND_FROM    ! report wind-from azimuth
 !
 CTEB_LOG_PREFIX   = CPATH_PREFIX
 NTEB_LOG_CADENCE  = MAX(KCADENCE, 1)
 NTEB_LOG_NSUB     = 0
 LTEB_LOG_CFG_DONE = .FALSE.      ! a new run prints its configuration once more
-LTEB_LOG_WIND_FROM = .FALSE.
-IF (PRESENT(LWIND_FROM)) LTEB_LOG_WIND_FROM = LWIND_FROM
 KRC               = 0
 !
 END SUBROUTINE TEB_LOG_INIT
@@ -278,7 +276,6 @@ NTEB_LOG_CADENCE = 0
 NTEB_LOG_NSUB = 0
 LTEB_LOG_VERBOSE = .FALSE.
 LTEB_LOG_CFG_DONE = .FALSE.
-LTEB_LOG_WIND_FROM = .FALSE.
 LTEB_LOG_EMITTED = .FALSE.
 !
 END SUBROUTINE TEB_LOG_FINAL
@@ -520,8 +517,6 @@ TYPE(CSV_ROW_t) :: ROW          ! Scratch space reused across selected files
 INTEGER         :: J            ! File slot in the block and point filter
 INTEGER         :: KDATA_CELL   ! Index in the active model window
 INTEGER         :: KFILE_CELL   ! Stable cell ID after any host permutation
-REAL            :: ZFORC_WIND   ! Wind speed (m/s)
-REAL            :: ZFORC_DIR    ! Selected wind azimuth (degrees) or XUNDEF
 !
 !* 1. Match the host cell to a file before accessing the model arrays.
 IF (.NOT. ALLOCATED(TEB_LOG_UNITS)) RETURN
@@ -542,33 +537,9 @@ DO J = 1, SIZE(TEB_LOG_BLOCK)
   !* 2. Append solar geometry and forcing after the model diagnostics.
   CALL CSV_BEGIN(ROW, CSV_TIMESTAMP(teb_year, teb_month, teb_day, teb_hour_seconds(1)), NTEB_LOG_COLS(J))
   CALL TEB_LOG_DIAGNOSTICS(DMT, TOPTS, TSTATE, BSTATE, FORC, KDATA_CELL, ROW)
-  CALL CSV_ADD(ROW, 'SOLAR_ZENITH', FORC%XZENITH(1) * 180. / XPI)
-  CALL CSV_ADD(ROW, 'SOLAR_ELEV', 90. - FORC%XZENITH(1) * 180. / XPI)
-  CALL CSV_ADD(ROW, 'SOLAR_AZIM', MOD(FORC%XAZIM(1) * 180. / XPI + 360., 360.))
-  ZFORC_WIND = SQRT(U(1)**2 + V(1)**2)
-  IF (LTEB_LOG_WIND_FROM) THEN
-    IF (U(1) == 0. .AND. V(1) == 0.) THEN
-      ZFORC_DIR = XUNDEF
-    ELSE
-      ZFORC_DIR = MODULO(180. + ATAN2(U(1), V(1))*180./XPI, 360.)
-    END IF
-  ELSE
-    ZFORC_DIR = MOD(ATAN2(U(1), V(1))*180./XPI + 360., 360.)
-  END IF
-  CALL CSV_ADD(ROW, 'Forc_TA', T(1))
-  CALL CSV_ADD(ROW, 'Forc_QA', QV(1)*RHO(1))
-  CALL CSV_ADD(ROW, 'Forc_QV', QV(1))
-  CALL CSV_ADD(ROW, 'Forc_U', U(1))
-  CALL CSV_ADD(ROW, 'Forc_V', V(1))
-  CALL CSV_ADD(ROW, 'Forc_WIND', ZFORC_WIND)
-  CALL CSV_ADD(ROW, 'Forc_DIR', ZFORC_DIR)
-  CALL CSV_ADD(ROW, 'Forc_PS', PS(1))
-  CALL CSV_ADD(ROW, 'Forc_RHOA', RHO(1))
-  CALL CSV_ADD(ROW, 'Forc_RAIN', PRR_CON(1))
-  CALL CSV_ADD(ROW, 'Forc_SNOW', PRS_CON(1))
-  CALL CSV_ADD(ROW, 'Forc_LW', LWD_S(1))
-  CALL CSV_ADD(ROW, 'Forc_DIR_SW', SWDIR_S(1))
-  CALL CSV_ADD(ROW, 'Forc_SCA_SW', SWDIFD_S(1))
+  CALL CSV_ADD_SOLAR(ROW, FORC%XZENITH(1), FORC%XAZIM(1), XPI)
+  CALL CSV_ADD_FORCING(ROW, t(1), qv(1), u(1), v(1), ps(1), rho(1), prr_con(1), prs_con(1), &
+                       lwd_s(1), swdir_s(1), swdifd_s(1), XPI, XUNDEF)
   !
   !* 3. The file slot is already known, including its header state.
   CALL CSV_WRITE(TEB_LOG_UNITS(J), ROW, NTEB_LOG_COLS(J))

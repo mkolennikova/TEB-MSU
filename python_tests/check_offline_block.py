@@ -1437,6 +1437,32 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             self.record('file_forcing_ordinary_identical', profile=profile, model_steps=48, csv_rows=8,
                         sha256=hashlib.sha256(before.read_bytes()).hexdigest())
 
+        # With two substeps the last forcing sample is the midpoint of
+        # each pair. Check the convention independently of the CSV writer.
+        wind = case / 'wind'
+        shutil.copytree(case / 'input', wind, ignore=shutil.ignore_patterns('Forc_WIND.txt', 'Forc_DIR.txt'))
+        angles = (0, 0, 90, 90, 180, 180, 270, 270, 350, 10)
+        for key, series in (('DIR', angles), ('WIND', (5.,) * len(angles))):
+            (wind / f'Forc_{key}.txt').write_text(''.join(f'{x:20.5f}\n' for x in series), encoding='ascii')
+        wind_nml = case / 'wind.nml'
+        write_nml(wind_nml, 'tebforcing', dict(values, forcing_path=wind.as_posix() + '/',
+                                               nsteps=len(angles), forc_step=600.))
+        sample = self.run(forcing_source='FILE', forcing_nml=str(wind_nml), nsteps=0, dt=300., model_log=True)
+        with (sample.directory / 'TEB_output_b1_c1.csv').open(encoding='utf-8') as stream:
+            rows = list(csv.DictReader(stream, delimiter=';'))
+        if len(rows) != len(angles) - 1:
+            raise AssertionError(f'Unexpected number of wind samples: {len(rows)}')
+        # Repeated directions give cardinal winds. The last pair straddles
+        # north and reduces speed because the components are interpolated.
+        for index, direction in ((0, 0.), (2, 90.), (4, 180.), (6, 270.), (8, 0.)):
+            row = rows[index]
+            speed, angle = float(row['Forc_WIND']), float(row['Forc_DIR'])
+            expected = 5. * math.cos(math.radians(10.)) if index == 8 else 5.
+            if (not math.isclose(speed, expected, rel_tol=1.e-12) or not 0. <= angle < 360.
+                    or abs(math.remainder(angle - direction, 360.)) > 1.e-10):
+                raise AssertionError(f'Wind sample {index+1}: expected {expected}, {direction}, got {speed}, {angle}')
+        self.record('file_forcing_wind', cardinal=4, north_crossing=True)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

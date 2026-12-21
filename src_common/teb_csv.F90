@@ -13,11 +13,13 @@
 !!      12/2026 -- mvarentsov
 !!        Share CSV timestamps, numeric columns and material profile output.
 !!        Build each main header once and check row widths before writing.
+!!        Share solar and forcing columns with meteorological wind direction.
 !-------------------------------------------------------------------------------
 MODULE TEB_CSV
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: CSV_TIMESTAMP, CSV_BEGIN, CSV_ADD, CSV_WRITE, CSV_APPEND, WRITE_MATERIAL_PROFILE
+PUBLIC :: CSV_ADD_SOLAR, CSV_ADD_FORCING
 
 CHARACTER, PARAMETER, PUBLIC        :: CSV_SEPARATOR = ';'  ! Time series field separator
 CHARACTER(LEN=*), PARAMETER, PUBLIC :: CSV_MATERIAL_HEADER = &
@@ -84,6 +86,70 @@ IF (row%lheader) CALL CSV_APPEND_NAME(row%header, name)
 CALL CSV_PUT_REAL(row%line, row%nused, value)
 row%ncol = row%ncol + 1
 END SUBROUTINE CSV_ADD_ROW
+
+!-------------------------------------------------------------------------------
+SUBROUTINE CSV_ADD_SOLAR(row, zenith, azimuth, pi)
+! Convert the model solar angles to degrees for the main time series.
+!
+TYPE(CSV_ROW_t), INTENT(INOUT) :: row      ! Append three angles after the model diagnostics
+REAL, INTENT(IN)               :: zenith   ! Solar zenith angle (rad)
+REAL, INTENT(IN)               :: azimuth  ! Solar azimuth clockwise from north (rad)
+REAL, INTENT(IN)               :: pi       ! Model value of pi
+
+CALL CSV_ADD(row, 'SOLAR_ZENITH', zenith * 180. / pi)
+CALL CSV_ADD(row, 'SOLAR_ELEV',   90. - zenith * 180. / pi)
+CALL CSV_ADD(row, 'SOLAR_AZIM',   MOD(azimuth * 180. / pi + 360., 360.))
+END SUBROUTINE CSV_ADD_SOLAR
+
+!-------------------------------------------------------------------------------
+SUBROUTINE CSV_ADD_FORCING(row, t, qv, u, v, ps, rho, rain, snow, lw, swdir, swdif, pi, undef)
+! Append the atmospheric inputs used at the last substep of the interval.
+! Diagnose speed and direction from the same components written to the CSV.
+!
+!* 0.1 Arguments
+TYPE(CSV_ROW_t), INTENT(INOUT) :: row    ! Append fourteen forcing fields after the solar angles
+REAL, INTENT(IN)               :: t      ! Air temperature at forcing height (K)
+REAL, INTENT(IN)               :: qv     ! Specific humidity at forcing height (kg/kg)
+REAL, INTENT(IN)               :: u      ! Eastward wind component (m/s)
+REAL, INTENT(IN)               :: v      ! Northward wind component (m/s)
+REAL, INTENT(IN)               :: ps     ! Pressure supplied by the host (Pa)
+REAL, INTENT(IN)               :: rho    ! Air density at forcing height (kg/m3)
+REAL, INTENT(IN)               :: rain   ! Rain rate supplied in PRR_CON (kg/m2/s)
+REAL, INTENT(IN)               :: snow   ! Snow rate supplied in PRS_CON (kg/m2/s)
+REAL, INTENT(IN)               :: lw     ! Downward longwave irradiance (W/m2)
+REAL, INTENT(IN)               :: swdir  ! Direct shortwave irradiance (W/m2)
+REAL, INTENT(IN)               :: swdif  ! Diffuse shortwave irradiance (W/m2)
+REAL, INTENT(IN)               :: pi     ! Model value of pi
+REAL, INTENT(IN)               :: undef  ! Model missing value for direction in calm air
+!
+!* 0.2 Local variables
+REAL :: wind      ! Wind speed (m/s)
+REAL :: wind_dir  ! Direction from which the wind blows, clockwise from north (degrees)
+
+!* 1. Avoid ATAN2 at the origin and preserve the offline wind convention.
+wind = SQRT(u**2 + v**2)
+IF (u == 0. .AND. v == 0.) THEN
+  wind_dir = undef
+ELSE
+  wind_dir = MODULO(180. + ATAN2(u, v)*180./pi, 360.)
+END IF
+
+!* 2. Keep the same field order for all hosts.
+CALL CSV_ADD(row, 'Forc_TA',     t)
+CALL CSV_ADD(row, 'Forc_QA',     qv*rho)
+CALL CSV_ADD(row, 'Forc_QV',     qv)
+CALL CSV_ADD(row, 'Forc_U',      u)
+CALL CSV_ADD(row, 'Forc_V',      v)
+CALL CSV_ADD(row, 'Forc_WIND',   wind)
+CALL CSV_ADD(row, 'Forc_DIR',    wind_dir)
+CALL CSV_ADD(row, 'Forc_PS',     ps)
+CALL CSV_ADD(row, 'Forc_RHOA',   rho)
+CALL CSV_ADD(row, 'Forc_RAIN',   rain)
+CALL CSV_ADD(row, 'Forc_SNOW',   snow)
+CALL CSV_ADD(row, 'Forc_LW',     lw)
+CALL CSV_ADD(row, 'Forc_DIR_SW', swdir)
+CALL CSV_ADD(row, 'Forc_SCA_SW', swdif)
+END SUBROUTINE CSV_ADD_FORCING
 
 !-------------------------------------------------------------------------------
 SUBROUTINE CSV_WRITE(unit, row, expected_ncol)

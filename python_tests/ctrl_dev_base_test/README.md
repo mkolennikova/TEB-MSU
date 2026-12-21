@@ -94,7 +94,7 @@ tree's `materials.csv` against the upstream input. The output comparison
 uses the same tolerances as the other cases, which apply the shared
 CAPITOUL scalar values uniformly through the exterior layers.
 
-Ordinary `src_ctrl` reads one column and writes a merged `TEB_output.csv`.
+Ordinary `src_ctrl` reads one cell and writes the main series to `TEB_output.csv`.
 `nvec>1`, CBS and block dumps are explicitly rejected. Use the compatible
 output settings in `&tebopts` with the three CSV switches set to `.TRUE.` and
 `teb_lwrite_test_dump=.FALSE.`.
@@ -169,9 +169,15 @@ stop.
 
 ## Criterion
 
-Time and the 13 shared forcing columns, including the meteorological
-direction `Forc_DIR`, must match exactly. Numerical fields are compared
-against a predefined list with tolerance
+The test checks all 41 control columns in order and the relative order
+of shared columns in the development file, accounting for the optional
+HVAC and solar production fields. Both files must end with the same three
+solar angles and fourteen forcing columns in the
+[documented order](../../docs/TEB_MSU_variables_description.md#31-files-and-time-sampling).
+
+Time and all 14 forcing fields, including speed `Forc_WIND` and
+meteorological direction `Forc_DIR`, must match exactly as text. The
+predefined model diagnostics and solar angles are compared with tolerance
 `abs(dev-ctrl) <= 1e-10 + 1e-10 * max(abs(dev), abs(ctrl))`.
 Nonfinite values, a missing required column, an incorrect row count or mismatched
 forcing cause failure. Differences in numeric text within tolerance are shown

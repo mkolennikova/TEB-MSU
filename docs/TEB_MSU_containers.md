@@ -244,7 +244,10 @@ across files. Each open main file has its own numeric column count.
    count. It appends the label only for the first sample. A single call
    fixes the relative position of the name and its value, including
    columns enabled by BEM and solar panels.
-3. `CSV_WRITE` writes the first header and records the numeric column count,
+3. `CSV_ADD_SOLAR` and `CSV_ADD_FORCING` append the same 17 fields in both
+   trees. The caller selects the current cell and supplies scalar inputs,
+   including the model constants `XPI` and `XUNDEF`.
+4. `CSV_WRITE` writes the first header and records the numeric column count,
    excluding `time`. It checks each subsequent row against that count
    before writing. The count check cannot detect reordered fields.
 
@@ -257,6 +260,14 @@ Changing the selection or starting a new output segment creates fresh
 files with zero counts. `TEB_OFFLINE_OUTPUT` owns the separate emulator
 and runoff files and the host metadata. See the
 [output reference](TEB_MSU_variables_description.md#31-files-and-time-sampling).
+
+**Wind direction in the library.** Use
+`CALL TEB_LOG_INIT(CPATH_PREFIX, KCADENCE, KRC)`. Remove the former optional
+fourth argument `LWIND_FROM` from existing calls and rebuild the caller.
+All hosts now report the [meteorological wind direction](TEB_MSU_variables_description.md#37-atmospheric-forcing).
+For nonzero wind, callers that previously omitted the argument or passed
+`.FALSE.` will see a 180° change in `Forc_DIR`. At zero speed the direction
+is `XUNDEF`. The wind components passed to the physics are unchanged.
 
 **Cold start.** `TEB_INIT_STATE(KSTART, KEND)` fills window state on the first model step. It is called inside the `teb_interface` urban loop under `ntstep == 0`, before that column's `CALL_DRIVER`. Offline passes `(nstep-1)*INB_ATM + (JSURF_STEP-1)`; a coupled host supplies its own zero-based step number. On restart with `nstart > 0`, initialization is not called. `teb_interface` calls `INI_CSTS` before parameter/forcing preparation at every step, including a first call with urban points and nonzero step number. After that column's `CALL_DRIVER` at `ntstep == 0`, it synchronizes `DMT%XTSTOWN_S_NOW` with post-`TEB_GARDEN` `DMT%XTSTOWN_S`. Initial roof/wall profiles, internal-window temperature and `XT_FLOOR`/`XT_MASS` are anchored to `XTI_BLD` (initial `teb_ti_bld_init`, falling back to `XTCOOL_TARGET`); `XUNDEF` is resolved for `XTI_BLD`/`XQI_BLD` before state is filled. `src_ctrl` implements the same order in `CALL_DRIVER` under `IF (ntstep == 0)`.
 

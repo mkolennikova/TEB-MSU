@@ -34,19 +34,22 @@ DEFAULT_OUT = WORK_ROOT / "TEB-Ru" / "ctrl_dev_base_test" / datetime.now().strft
 ATOL = 1e-10
 RTOL = 1e-10
 
-# This is an explicit contract, not the accidental intersection of CSV headers.
-MODEL_COLUMNS = (
+# Check the control header in file order even for fields excluded from
+# numerical comparison. The dev writer inserts additional diagnostics.
+CTRL_DIAGNOSTICS = (
     "T_ROOF1", "T_CANYON", "T_ROAD1", "T_WALLA1", "T_WALLB1", "TI_BLD",
     "Q_CANYON", "P_CANYON", "U_CANYON", "U_CAN_PED", "U_CAN_10M",
     "H_TOWN", "LE_TOWN", "RN_TOWN", "HVAC_COOL", "HVAC_HEAT",
-    "USTAR_TOWN", "ALB_TOWN", "AHF_TRAFFIC", "GFLUX_TOWN", "H_WASTE",
-    "SOLAR_ZENITH", "SOLAR_ELEV", "SOLAR_AZIM",
+    "SOLAR_PROD", "WIND_TOP", "USTAR_TOWN", "ALB_TOWN", "AHF_TRAFFIC",
+    "H_WASTE", "GFLUX_TOWN",
 )
+SOLAR_COLUMNS = ("SOLAR_ZENITH", "SOLAR_ELEV", "SOLAR_AZIM")
 FORCING_COLUMNS = (
-    "Forc_TA", "Forc_QA", "Forc_QV", "Forc_U", "Forc_V", "Forc_PS",
-    "Forc_RHOA", "Forc_RAIN", "Forc_SNOW", "Forc_LW", "Forc_DIR_SW",
-    "Forc_SCA_SW", "Forc_DIR",
+    "Forc_TA", "Forc_QA", "Forc_QV", "Forc_U", "Forc_V", "Forc_WIND", "Forc_DIR",
+    "Forc_PS", "Forc_RHOA", "Forc_RAIN", "Forc_SNOW", "Forc_LW", "Forc_DIR_SW", "Forc_SCA_SW",
 )
+CSV_TAIL = SOLAR_COLUMNS + FORCING_COLUMNS
+CTRL_HEADER = ("time",) + CTRL_DIAGNOSTICS + CSV_TAIL
 EXCLUDED_CTRL_COLUMNS = {
     "WIND_TOP": "different diagnostic meaning at teb_ctype_wind='DEF'",
     "SOLAR_PROD": "dev omits the column when solar panels are off",
@@ -692,7 +695,7 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
 
 def checked_header(reader: csv.DictReader, path: Path) -> list[str]:
     header = reader.fieldnames
-    if header is None or len(header) != len(set(header)):
+    if not header or len(header) != len(set(header)):
         raise ValueError(f"missing or duplicate CSV columns: {path}")
     return header
 
@@ -706,10 +709,7 @@ def compare_outputs(dev_csv: Path, ctrl_csv: Path, expected_rows: int,
     if case == "no_bem":
         excluded.update({"HVAC_COOL": "dev omits HVAC without BEM",
                          "HVAC_HEAT": "dev omits HVAC without BEM"})
-    model_columns = tuple(key for key in MODEL_COLUMNS if key not in excluded)
-    if case == "wang_zd":
-        model_columns += ("WIND_TOP",)
-    expected_columns = ("time",) + model_columns + FORCING_COLUMNS
+    model_columns = tuple(key for key in CTRL_DIAGNOSTICS + SOLAR_COLUMNS if key not in excluded)
     stats = {key: {"text_differences": 0, "failures": 0,
                    "max_abs": 0.0, "max_rel": 0.0,
                    "first_difference": None, "first_failure": None}
@@ -723,21 +723,19 @@ def compare_outputs(dev_csv: Path, ctrl_csv: Path, expected_rows: int,
          ctrl_csv.open("r", encoding="utf-8", newline="") as cstream:
         dev, ctrl = csv.DictReader(dstream, delimiter=";"), csv.DictReader(cstream, delimiter=";")
         dhead, chead = checked_header(dev, dev_csv), checked_header(ctrl, ctrl_csv)
-        for key in expected_columns:
-            if key not in dhead or key not in chead:
-                raise ValueError(f"required shared column {key} is missing")
+        if tuple(chead) != CTRL_HEADER:
+            raise ValueError(f"unexpected ctrl columns or order: {chead}")
+        if dhead[0] != "time" or tuple(dhead[-len(CSV_TAIL):]) != CSV_TAIL:
+            raise ValueError(f"unexpected dev time, solar or forcing column order: {dhead}")
+        # WIND_TOP remains in both headers even when its meaning differs.
+        omitted = excluded.keys() - {"WIND_TOP"}
+        expected = tuple(key for key in CTRL_HEADER if key not in omitted)
+        shared = tuple(key for key in dhead if key in CTRL_HEADER)
+        if shared != expected:
+            raise ValueError(f"unexpected shared columns or order in dev: {shared}, expected {expected}")
         for key in ("PDN_RD", "PDN_RF"):
             if key not in dhead:
                 raise ValueError(f"coverage diagnostic {key} is missing from dev")
-        if not set(excluded).issubset(chead):
-            raise ValueError("a documented excluded ctrl column is missing")
-        if "SOLAR_PROD" in dhead:
-            raise ValueError("dev unexpectedly writes SOLAR_PROD with panels off")
-        if case == "no_bem" and ("HVAC_COOL" in dhead or "HVAC_HEAT" in dhead):
-            raise ValueError("dev unexpectedly writes HVAC without BEM")
-        unexpected = set(chead) - set(expected_columns) - set(excluded)
-        if unexpected:
-            raise ValueError(f"unclassified ctrl columns: {sorted(unexpected)}")
         for row_number, pair in enumerate(zip_longest(dev, ctrl), start=1):
             drow, crow = pair
             if drow is None or crow is None:

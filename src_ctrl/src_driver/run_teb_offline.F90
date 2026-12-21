@@ -29,6 +29,7 @@
 !!        control driver through the shared namelist readers.
 !!        Use shared CSV formatting for the main file and material header.
 !!        Pair each main diagnostic with its label at the first sample.
+!!        Align common columns and include forcing wind speed in the CSV.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
@@ -36,6 +37,7 @@ USE sfc_teb,        ONLY : teb_interface
 USE MODD_TEB_n,     ONLY : TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
 USE TEB_CSV, ONLY: CSV_ROW_t, CSV_BEGIN, CSV_ADD, CSV_WRITE, CSV_TIMESTAMP, CSV_MATERIAL_HEADER
+USE TEB_CSV, ONLY: CSV_ADD_SOLAR, CSV_ADD_FORCING
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, &
                           days_in_month, line_of, supplied, fail, check_values, check_geometry, &
@@ -386,7 +388,6 @@ CHARACTER(LEN=256)                :: output_csv
 INTEGER, PARAMETER                :: fu_out = 13
 TYPE(CSV_ROW_t)                   :: out_row        ! One sample of the control time series
 INTEGER                           :: expected_ncol  ! Numeric columns in the first sample, zero until written
-REAL                              :: forc_dir       ! Wind-from azimuth (degrees) or XUNDEF in calm air
 ! -----------------------------------------------------------
 ! Namelist groups of the run and their paths
 ! -----------------------------------------------------------
@@ -1079,35 +1080,16 @@ DO ntstep = 1, nsteps - 1
   CALL CSV_ADD(out_row, 'RN_TOWN',       teb_rn_town(1))
   CALL CSV_ADD(out_row, 'HVAC_COOL',     teb_hvac_cool(1))
   CALL CSV_ADD(out_row, 'HVAC_HEAT',     teb_hvac_heat(1))
+  CALL CSV_ADD(out_row, 'SOLAR_PROD',    teb_solar_prod(1))
   CALL CSV_ADD(out_row, 'WIND_TOP',      teb_wind_top(1))
   CALL CSV_ADD(out_row, 'USTAR_TOWN',    teb_ustar_town(1))
   CALL CSV_ADD(out_row, 'ALB_TOWN',      teb_alb_so(1))
-  CALL CSV_ADD(out_row, 'SOLAR_PROD',    teb_solar_prod(1))
   CALL CSV_ADD(out_row, 'AHF_TRAFFIC',   ahf_traffic_now(1))
-  CALL CSV_ADD(out_row, 'GFLUX_TOWN',    teb_gflux(1))
   CALL CSV_ADD(out_row, 'H_WASTE',       teb_hwaste(1))
-  CALL CSV_ADD(out_row, 'SOLAR_ZENITH',  XZENITH(1) * 180. / XPI)
-  CALL CSV_ADD(out_row, 'SOLAR_ELEV',    90. - XZENITH(1) * 180. / XPI)
-  CALL CSV_ADD(out_row, 'SOLAR_AZIM',    MOD(XAZIM(1) * 180. / XPI + 360., 360.))
-  CALL CSV_ADD(out_row, 'Forc_TA',       t(1))
-  CALL CSV_ADD(out_row, 'Forc_QA',       qv(1)*rho(1))
-  CALL CSV_ADD(out_row, 'Forc_QV',       qv(1))
-  CALL CSV_ADD(out_row, 'Forc_U',        u(1))
-  CALL CSV_ADD(out_row, 'Forc_V',        v(1))
-  CALL CSV_ADD(out_row, 'Forc_PS',       ps(1))
-  CALL CSV_ADD(out_row, 'Forc_RHOA',     rho(1))
-  CALL CSV_ADD(out_row, 'Forc_RAIN',     prr_con(1))
-  CALL CSV_ADD(out_row, 'Forc_SNOW',     prs_con(1))
-  CALL CSV_ADD(out_row, 'Forc_LW',       lwd_s(1))
-  CALL CSV_ADD(out_row, 'Forc_DIR_SW',   swdir_s(1))
-  CALL CSV_ADD(out_row, 'Forc_SCA_SW',   swdifd_s(1))
-  ! Diagnose the wind-from azimuth from the interpolated forcing vector.
-  IF (u(1) == 0. .AND. v(1) == 0.) THEN
-    forc_dir = XUNDEF
-  ELSE
-    forc_dir = MODULO(180. + ATAN2(u(1),v(1))*180./XPI, 360.)
-  END IF
-  CALL CSV_ADD(out_row, 'Forc_DIR',      forc_dir)
+  CALL CSV_ADD(out_row, 'GFLUX_TOWN',    teb_gflux(1))
+  CALL CSV_ADD_SOLAR(out_row, XZENITH(1), XAZIM(1), XPI)
+  CALL CSV_ADD_FORCING(out_row, t(1), qv(1), u(1), v(1), ps(1), rho(1), prr_con(1), prs_con(1), &
+                       lwd_s(1), swdir_s(1), swdifd_s(1), XPI, XUNDEF)
   CALL CSV_WRITE(fu_out, out_row, expected_ncol)
   IF (out_row%lheader) WRITE(*,*) '  Output columns: ', TRIM(out_row%header)
 END DO

@@ -869,7 +869,7 @@ CSV fields are separated by semicolons.
 
 | File | Tree | Contents |
 | --- | --- | --- |
-| `TEB_output.csv` | `src_ctrl` | One cell, fixed set of 40 columns including `time`. |
+| `TEB_output.csv` | `src_ctrl` | One cell, fixed set of 41 columns including `time`. |
 | `TEB_output_b<B>_c<C>.csv` | `src_dev` | 144 columns including `time`, plus two HVAC columns with BEM and one production column with solar panels. |
 | `TEB_emu_b<B>_c<C>.csv` | `src_dev` | External-surface emulator diagnostics. |
 | `TEB_runoff_b<B>_c<C>.csv` | `src_dev` | Interval-mean road and roof runoff. |
@@ -882,6 +882,13 @@ In `src_dev`, `B` is the block number and `C` the cell ID in input order.
 IDs remain stable through a diagnostic permutation. Inactive cells produce
 no computed output. For one block with one cell the auxiliary files are
 `TEB_emu.csv` and `TEB_runoff.csv`. The main file retains the block/cell suffix.
+
+Both main files list shared fields in the same relative order. The final
+17 columns are the three [solar angles](#36-solar-position) followed by
+the fourteen [forcing fields](#37-atmospheric-forcing) in table order.
+When migrating a reader of the 40-column control file, select fields by
+name. `SOLAR_PROD` now follows `HVAC_HEAT`, `H_WASTE` precedes `GFLUX_TOWN`
+and the new `Forc_WIND` and existing `Forc_DIR` follow `Forc_V`.
 
 Both trees write `materials.csv` in roof (`rf`), road (`rd`), wall (`wl`)
 and floor (`fl`) order for each cell. The columns are `block`, `cell`,
@@ -1040,12 +1047,21 @@ Solar geometry used at the last model substep of the output interval.
 
 ### 3.7 Atmospheric Forcing
 
-Interpolated forcing used by the last model substep, at `time-dt`.
-All cells receive the same atmospheric series.
+The offline drivers report forcing used by the last model substep, at
+`time-dt`. All offline cells receive the same atmospheric series.
 
-The offline CSV reports `Forc_DIR` from `Forc_U=u` and `Forc_V=v` using
-`modulo(180 + atan2(u,v) * 180/pi, 360)`, with `atan2` in radians.
-The control driver appends the column at the end of `TEB_output.csv`.
+Both trees and the `src_dev` library compute speed and direction from the
+reported components `Forc_U=u` and `Forc_V=v`. For nonzero wind, `Forc_DIR`
+is `modulo(180 + atan2(u,v) * 180/pi, 360)` with `atan2` in radians.
+The offline drivers [interpolate the components](#13-tebforcing)
+before computing these two fields. See the
+[library migration note](TEB_MSU_containers.md#3-container-layer-teb_host-module)
+for the change to `TEB_LOG_INIT`.
+
+The CSV convention for calm air applies when a sample reaches the writer.
+With `teb_ctype_wind='DEF'`, an exactly calm substep can stop either tree
+earlier in `URBAN_DRAG`, where the wall conductance is divided by the
+canyon wind speed.
 
 Both offline drivers pass the full rain and snow rates in `prr_con`
 and `prs_con`. The two CSV precipitation fields use those arguments
@@ -1058,8 +1074,8 @@ API, those rates are excluded from `Forc_RAIN` and `Forc_SNOW`.
 | `Forc_QA` | kg/m³ | Air water-vapor density, `Forc_QV*Forc_RHOA`. |
 | `Forc_QV` | kg/kg | Air specific humidity passed to TEB. |
 | `Forc_U`, `Forc_V` | m/s | Eastward and northward components of the forcing wind. |
-| `Forc_WIND` | m/s | Magnitude of the forcing wind in `src_dev`. |
-| `Forc_DIR` | ° | In both offline drivers, direction from which the forcing wind blows, clockwise from true north in [0°, 360°). A row with a zero wind vector uses `XUNDEF` for direction. |
+| `Forc_WIND` | m/s | Wind speed `sqrt(Forc_U² + Forc_V²)`, zero in calm air. |
+| `Forc_DIR` | ° | Direction from which the wind blows, clockwise from true north in [0°, 360°). A zero wind vector gives `XUNDEF`. |
 | `Forc_PS` | Pa | Pressure at the forcing level. |
 | `Forc_RHOA` | kg/m³ | Air density at the forcing level. |
 | `Forc_RAIN`, `Forc_SNOW` | kg/(m² s) | Rain and snow precipitation rates. |

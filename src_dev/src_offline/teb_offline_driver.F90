@@ -10,6 +10,7 @@
 !!        Size serial workspaces and diagnostic records from layer options.
 !!      12/2026 -- mvarentsov
 !!        Resolve and reuse one pair of option containers for the run.
+!!        Use the library's common meteorological wind convention.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_DRIVER
 USE sfc_teb, ONLY: teb_real_kind, teb_finalize, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t
@@ -175,7 +176,7 @@ DO b=1,cfg%nblocks
   blocks(b)%kteb_log_block=log_blocks
   blocks(b)%kteb_log_point=log_points
 END DO
-CALL TEB_LOG_INIT(prefix//'TEB_output',cadence,rc,LWIND_FROM=.TRUE.)
+CALL TEB_LOG_INIT(prefix//'TEB_output',cadence,rc)
 IF(rc/=0) ERROR STOP 'Cannot initialize model CSV output'
 CALL TEB_LOG_SET_VERBOSE(cfg%verbose)
 IF(cfg%test_dump) THEN
