@@ -5,7 +5,7 @@ All generated files belong to --out-root (outside the checkout). Uses the Python
 standard library and GNU Fortran/Make. --exe skips the regular build; memory
 instrumentation still requires its matching objects and compiler. Includes the
 full nvec=1,2,7,16,31 matrix, sensitivity, per-cell roughness, FAI and layer
-profiles, masks, restart and file forcing.
+profiles, masks, restart, road watering and file forcing.
 No reference outputs or model sources are modified.
 """
 from __future__ import annotations
@@ -1470,6 +1470,58 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         self.record('file_forcing_wind', cardinal=4, north_crossing=True)
         self.calm(case, values)
 
+    def road_watering(self):
+        """Recover step depths from the dry, snow-free road water balance."""
+        def check(run, cell, count, amount, steps, dt=300.):
+            path = run.directory / f'TEB_output_b1_c{cell}.csv'
+            with path.open(encoding='utf-8') as stream:
+                rows = list(csv.DictReader(stream, delimiter=';'))
+            if len(rows) != count:
+                raise AssertionError(f'{path}: expected {count} model steps')
+            storage = 0.
+            depths = []
+            for row in rows:
+                water = float(row['WS_ROAD'])
+                if not 0. <= water < 1.:
+                    raise AssertionError(f'{path}: watering fixture reached the runoff threshold')
+                # No rain, melt or runoff. URBAN_HYDRO uses XLVTT = 2500800 J/kg.
+                depths.append(water - storage + dt * float(row['LE_ROAD_WAT']) / 2500800.)
+                storage = water
+            wet = [i for i, x in enumerate(depths, 1) if x > 1.e-12]
+            if (wet != list(steps) or min(depths) < -1.e-12
+                    or not math.isclose(math.fsum(depths), amount, abs_tol=1.e-12, rel_tol=0.)):
+                raise AssertionError(f'{path}: expected {amount} mm on {steps}, got {depths}')
+            return depths
+
+        # On 19 August at Toulouse the 06:00 UTC step ends about 83 s
+        # after 06:00 solar. A 72 s window straddles this same step boundary.
+        cfg = dict(year=2004, month=8, day=19, lat=43.484, dt=300., model_log=True)
+        day = self.run(**cfg, nvec=4, lon=1.3, hour=5, minute=30, nsteps=48, parameters={
+            'teb_lroad_irrig': 'T', 'teb_rd_irrig_start_m(:)': '6,6,6,11',
+            'teb_rd_irrig_end_m(:)': '8,8,8,2', 'teb_rd_irrig_start_h(:)': '6,6.01,7,6',
+            'teb_rd_irrig_end_h(:)': '9,6.03,7,9', 'teb_rd_irrig_sum(:)': '1,.5,.25,1'})
+        depths = check(day, 1, 48, 1., range(6, 43))
+        if not (0. < depths[5] < depths[6] and 0. < depths[41] < depths[40]):
+            raise AssertionError('Partial watering steps must receive only the overlapping depth')
+        check(day, 2, 48, .5, [6, 7])
+        check(day, 3, 48, .25, [18])
+        check(day, 4, 48, 0., [])
+
+        # Negative SUNPOS times before local midnight at a western longitude.
+        night = self.run(**cfg, lon=-74., hour=4, minute=0, nsteps=24, parameters={
+            'teb_lroad_irrig': 'T', 'teb_rd_irrig_start_m': '6', 'teb_rd_irrig_end_m': '8',
+            'teb_rd_irrig_start_h': '23.5', 'teb_rd_irrig_end_h': '.5', 'teb_rd_irrig_sum': '.5'})
+        check(night, 1, 24, .5, range(6, 19))
+
+        # At this New Year SUNPOS jumps back by 65 s. A pulse within the
+        # repeated interval belongs only to the step ending at 00:00 UTC.
+        winter = self.run(year=2003, month=12, day=31, hour=23, minute=58, lon=0., lat=43.484,
+                          dt=30., nsteps=8, model_log=True, parameters={
+                              'teb_lroad_irrig': 'T', 'teb_rd_irrig_start_m': '11', 'teb_rd_irrig_end_m': '2',
+                              'teb_rd_irrig_start_h': '23.96', 'teb_rd_irrig_end_h': '23.96', 'teb_rd_irrig_sum': '.5'})
+        check(winter, 1, 8, .5, [4], dt=30.)
+        self.record('road_watering', day_cells=4, night_cells=1, new_year=True, depth_tolerance_mm=1.e-12)
+
     def calm(self, case, values):
         """Exercise the speed floor after interpolation, including a cancellation."""
         folder = case / 'calm'
@@ -1599,6 +1651,7 @@ def main():
         suite.masks()
         suite.restart()
         suite.negative()
+        suite.road_watering()
         suite.files()
         suite.unified_namelists()
         suite.strict_namelists()

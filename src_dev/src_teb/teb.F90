@@ -22,8 +22,8 @@
                      PLW_S_TO_WA, PLW_S_TO_WB, PLW_S_TO_R, PLW_S_TO_NR, PLW_NR_TO_WA,   &
                      PLW_NR_TO_WB, PLW_NR_TO_WIN, PLW_WA_TO_WIN, PLW_WB_TO_WIN,         &
                      PLW_G_TO_WIN, PLW_R_TO_WIN, PLW_S_TO_WIN, PLW_WIN_TO_WA,           &
-                     PLW_WIN_TO_WB, PLW_WIN_TO_R, PLW_WIN_TO_NR, KMONTH, KDAY, PEMIT_LW_FAC, &
-                     PEMIT_LW_RD, PT_RAD_IND, PHU_BLD, PTIME, PE_SHADING, PMELT_BLT,    &
+                     PLW_WIN_TO_WB, PLW_WIN_TO_R, PLW_WIN_TO_NR, TTIME, PEMIT_LW_FAC, &
+                     PEMIT_LW_RD, PT_RAD_IND, PHU_BLD, PE_SHADING, PMELT_BLT,    &
                      PSNOWD_RF, PSNOWD_RD, PCH_GARDEN, PCD_GARDEN, PCH_ROAD, PCH_ROOF,  &
                      PCH_WALL, PCH_TOP, ILMO_ROAD, ILMO_ROOF, ILMO_TOP, PCD_GARDEN_ATM,      &
                      PCH_GARDEN_ATM,                         &
@@ -207,7 +207,7 @@
 !!        Pass the step's town roughness and displacement height to urban drag.
 !!      12/2026 -- mvarentsov
 !!        Pass resolved vegetation ratios to urban drag.
-!!        Receive the UTC month for road watering separately from options.
+!!        Use the forcing timestamp for road watering, BEM and urban drag.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -218,6 +218,7 @@ USE MODD_TEB_n, ONLY : TEB_t
 USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
 USE MODD_BEM_n, ONLY : BEM_t
 USE MODD_TEB_IRRIG_n, ONLY : TEB_IRRIG_t
+USE MODD_TYPE_DATE_SURF, ONLY : DATE_TIME
 USE MODD_DIAG_MISC_TEB_n, ONLY : DIAG_MISC_TEB_t
 !
 USE MODD_CSTS,         ONLY : XTT, XSTEFAN, XCPD, XLVTT
@@ -389,8 +390,7 @@ REAL, INTENT(IN)                  :: PZ0_O_Z0H_GD, PZ0_O_Z0H_GR  ! resolved z0/z
 !
 ! new arguments after BEM
 !
-INTEGER,            INTENT(IN)     :: KMONTH       ! UTC month for road watering
-INTEGER,            INTENT(IN)     :: KDAY         ! UTC day of month
+TYPE(DATE_TIME),    INTENT(IN)     :: TTIME        ! UTC date and time at the end of the step
 REAL, DIMENSION(:), INTENT(IN)   :: PLW_WA_TO_WIN  ! Radiative heat trasfer coeff wall-window 
                                                    ! [W K-1 m-2] 
 REAL, DIMENSION(:), INTENT(IN)   :: PLW_WB_TO_WIN  ! Radiative heat trasfer coeff wall-window 
@@ -416,7 +416,6 @@ REAL, DIMENSION(:), INTENT(OUT) :: PEMIT_LW_RD   ! LW fluxes emitted by road (W/
 REAL, DIMENSION(:), INTENT(OUT) :: PEMIT_LW_FAC  ! LW fluxes emitted by wall (W/m2 surf wall)
 REAL, DIMENSION(:), INTENT(OUT) :: PT_RAD_IND    ! Indoor mean radiant temperature [K]
 REAL, DIMENSION(:), INTENT(OUT) :: PHU_BLD       ! Indoor relative humidity 0 < (-) < 1
-REAL,                INTENT(IN)  :: PTIME        ! current time since midnight (UTC, s)
 REAL, DIMENSION(:), INTENT(IN)  :: PE_SHADING    !energy not ref., nor absorbed, nor
                                                  !trans. by glazing [Wm-2(win)]
 
@@ -655,7 +654,7 @@ ZZ0_TOWN => TPARAMS%XZ0_TOWN
 IF (TOPTS%CTYPE_Z0_TOWN_DYNCORR == 'ZIL2008') ZZ0_TOWN => DMT%XZ0_TOWN
 ZZD_TOWN => TPARAMS%XZD_TOWN
 IF (TOPTS%CTYPE_ZD_TOWN_DYNCORR == 'ZIL2008') ZZD_TOWN => DMT%XZD_TOWN
-CALL URBAN_DRAG(icell, iblock, TOPTS, TSTATE, BSTATE, HIMPLICIT_WIND, PTSTEP, PTIME, PT_CANYON, PQ_CANYON, &
+CALL URBAN_DRAG(icell, iblock, TOPTS, TSTATE, BSTATE, HIMPLICIT_WIND, PTSTEP, TTIME%TIME, PT_CANYON, PQ_CANYON, &
                 PU_CANYON, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ_LOWCAN, &
                 ZTS_RF, ZTS_RD, ZTS_WL, PTS_GARDEN, PQS_GARDEN, PDN_RF, PDN_RD, PTAU,    &
                 PEXNS, PEXNA, PTA, PQA, PPS, PRHOA, PZREF, PUREF,      &
@@ -807,7 +806,7 @@ CALL ROOF_LAYER_E_BUDGET(TOPTS, TSTATE, BSTATE, PQSAT_RF, ZAC_BLD, PTSTEP, PDN_R
 !
 !* Road watering
 
-CALL TEB_IRRIG(TOPTS%LROAD_IRRIG, PTSTEP, KMONTH, PTSUN,                  &
+CALL TEB_IRRIG(TOPTS%LROAD_IRRIG, PTSTEP, TTIME, PTSUN,                  &
                TIR%XRD_START_MONTH, TIR%XRD_END_MONTH, TIR%XRD_START_HOUR, &
                TIR%XRD_END_HOUR, TIR%XRD_24H_IRRIG, DMT%XIRRIG_ROAD      )
 			   
@@ -946,7 +945,7 @@ CASE("DEF")
   DMT%XLE_WASTE(:) = 0.
 
 CASE("BEM")
-  CALL BEM(icell, iblock, BOPTS, TSTATE, BSTATE, DMT, PTSTEP, PBEM_AC, PTSUN, KDAY, PPS, PRHOA, PT_CANYON, &
+  CALL BEM(icell, iblock, BOPTS, TSTATE, BSTATE, DMT, PTSTEP, PBEM_AC, PTSUN, TTIME%TDATE%DAY, PPS, PRHOA, PT_CANYON, &
            PQ_CANYON, PU_CANYON, PHU_BLD, PT_RAD_IND, ZFLX_BLD_FL,&
            ZFLX_BLD_MA, ZRADHT_IN, ZRAD_RF_MA, ZRAD_RF_FL,        &
            ZRAD_WL_MA, ZRAD_WL_FL, ZRAD_WIN_MA, ZRAD_WIN_FL,      &

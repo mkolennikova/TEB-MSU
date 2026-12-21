@@ -196,6 +196,11 @@ The full run checks actual activity of added modes: nonzero garden and greenroof
 fluxes, and a response relative to base `src_dev` for irrigation, Wang, BEM
 disabling and shading. An inactive case is a failure.
 
+The `irrigation` case checks the inherited whole-step schedule in both
+executables under the comparison flags. The [block suite](../check_offline_block.py)
+checks daily water delivery in ordinary `src_dev` separately.
+See [D11](../../docs/TEB_MSU_source_defects.md#d11-road-watering-across-solar-time-steps).
+
 The test compares shared outputs, not all internal states. In particular,
 `PIMB_ROAD` from D10 is not included in the shared table and requires a separate
 check.

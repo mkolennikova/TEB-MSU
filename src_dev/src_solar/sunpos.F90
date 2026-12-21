@@ -26,6 +26,42 @@ END SUBROUTINE SUNPOS
 !
 END INTERFACE
 !
+CONTAINS
+!
+PURE INTEGER FUNCTION DAYS_IN_YEAR(KYEAR)
+INTEGER, INTENT(IN) :: KYEAR  ! Gregorian calendar year
+!
+DAYS_IN_YEAR = 365
+IF (MOD(KYEAR,4)==0 .AND. (MOD(KYEAR,100)/=0 .OR. MOD(KYEAR,400)==0)) DAYS_IN_YEAR = 366
+END FUNCTION DAYS_IN_YEAR
+!
+PURE REAL FUNCTION SOLAR_DAY(KYEAR, KMONTH, KDAY, PTIME)
+! Fractional UTC day used by the solar ephemeris, zero at 1 January 00 UTC.
+USE MODD_CSTS, ONLY : XDAY
+INTEGER, INTENT(IN) :: KYEAR   ! UTC year
+INTEGER, INTENT(IN) :: KMONTH  ! UTC month
+INTEGER, INTENT(IN) :: KDAY    ! Day of month
+REAL,    INTENT(IN) :: PTIME   ! Seconds since UTC midnight
+INTEGER, PARAMETER  :: IMONTH(12) = (/0,31,59,90,120,151,181,212,243,273,304,334/)
+INTEGER             :: IDAY    ! Calendar day, including 29 February
+!
+IDAY = KDAY + IMONTH(KMONTH)
+IF (KMONTH > 2 .AND. DAYS_IN_YEAR(KYEAR) == 366) IDAY = IDAY + 1
+SOLAR_DAY = FLOAT(IDAY) - 1 + PTIME/XDAY
+END FUNCTION SOLAR_DAY
+!
+PURE REAL FUNCTION SOLAR_TIME_LAG(PDATE)
+! Hours subtracted from local mean time to obtain apparent solar time.
+USE MODD_CSTS, ONLY : XPI
+REAL, INTENT(IN) :: PDATE  ! Fractional UTC day since 1 January
+REAL             :: ZA1    ! First harmonic argument (rad)
+REAL             :: ZA2    ! Second harmonic argument (rad)
+!
+ZA1 = (1.00554*PDATE- 6.28306)*(XPI/180.0)
+ZA2 = (1.93946*PDATE+23.35089)*(XPI/180.0)
+SOLAR_TIME_LAG = (7.67825*SIN(ZA1)+10.09176*SIN(ZA2)) / 60.0
+END FUNCTION SOLAR_TIME_LAG
+!
 END MODULE MODI_SUNPOS
 !
 !     #########
@@ -75,12 +111,16 @@ END MODULE MODI_SUNPOS
 !!      (K. Suhre)           14/02/97  bug correction for ZLON0     
 !!      (V. Masson)          01/03/03  add zenithal angle output
 !!      (V. Masson)          14/03/14  avoid discontinuous declination at 00UTC each day
+!!      TEB-MSU development
+!!      12/2026 -- mvarentsov
+!!        Share the calendar and solar time correction with road watering.
 !-------------------------------------------------------------------------------
 !
 !*       0.    DECLARATIONS
 !              ------------
 !
 USE MODD_CSTS,          ONLY : XPI, XDAY
+USE MODI_SUNPOS,        ONLY : DAYS_IN_YEAR, SOLAR_DAY, SOLAR_TIME_LAG
 !
 IMPLICIT NONE
 !
@@ -111,17 +151,14 @@ REAL, DIMENSION(SIZE(PLON))                :: ZTUT    ,&  ! True (absolute) Univ
   ZLON,    &                                              ! Array of latitudes and longitudes
   ZSINZEN, &                                              !Sine of zenithal angle
   ZCOSZEN                                                 !Cosine of zenithal angle  
-INTEGER, DIMENSION(0:11)                   :: IBIS, INOBIS  ! Cumulative number of days per month
-                                                            ! for bissextile and regular years
 REAL                                       :: ZDATE         ! Julian day of the year
 REAL                                       :: ZAD           ! Angular Julian day of the year
 REAL                                       :: ZDECSOL       ! Daily solar declination angle 
-REAL                                       :: ZA1, ZA2      ! Ancillary variables
 REAL                                       :: ZTSIDER, &
   ZSINDEL, &                                              !azimuthal angle
   ZCOSDEL                                               !azimuthal angle  
 !                                            
-INTEGER                                    :: JI, JJ
+INTEGER                                    :: JJ
 INTEGER    :: IINDX1, IINDX2
 !
 !-------------------------------------------------------------------------------
@@ -131,22 +168,9 @@ INTEGER    :: IINDX1, IINDX2
 !
 ZUT  = MOD( 24.0+MOD(PTIME/3600.,24.0),24.0 )
 
-INOBIS(:) = (/0,31,59,90,120,151,181,212,243,273,304,334/)
-IBIS(0:1) = INOBIS(0:1)
-DO JI=2,11
-  IBIS(JI) = INOBIS(JI)+1
-END DO
-IF( MOD(KYEAR,4).EQ.0 .AND. (MOD(KYEAR,100).NE.0 .OR. MOD(KYEAR,400).EQ.0)) THEN
-  ZDATE = FLOAT(KDAY +   IBIS(KMONTH-1)) - 1 + PTIME/XDAY
-  ZAD = 2.0*XPI*ZDATE/366.0
-ELSE
-  ZDATE = FLOAT(KDAY + INOBIS(KMONTH-1)) - 1 + PTIME/XDAY
-  ZAD = 2.0*XPI*ZDATE/365.0
-END IF
-
-ZA1 = (1.00554*ZDATE- 6.28306)*(XPI/180.0)
-ZA2 = (1.93946*ZDATE+23.35089)*(XPI/180.0)
-ZTSIDER = (7.67825*SIN(ZA1)+10.09176*SIN(ZA2)) / 60.0
+ZDATE = SOLAR_DAY(KYEAR, KMONTH, KDAY, PTIME)
+ZAD = 2.0*XPI*ZDATE/REAL(DAYS_IN_YEAR(KYEAR))
+ZTSIDER = SOLAR_TIME_LAG(ZDATE)
 !
 !-------------------------------------------------------------------------------
 !

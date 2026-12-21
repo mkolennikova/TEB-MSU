@@ -60,7 +60,7 @@
 !!        Assemble pedestrian radiation from the active road and roof tiles.
 !!      12/2026 -- mvarentsov
 !!        Resolve the vegetation ratios once per column for drag and fluxes.
-!!        Read the UTC timestamp from the forcing.
+!!        Pass the full UTC timestamp from the forcing to TEB.
 !!        Read the snow filter and shading flags from the block options.
 !!        Use the wind speed diagnosed for the active column by CALL_DRIVER.
 !-------------------------------------------------------------------------------
@@ -706,9 +706,9 @@ CALL TEB  (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TIR, DMT, HIMPLICIT_WIND
            ZLW_S_TO_WB, ZLW_S_TO_R, ZLW_S_TO_NR, ZLW_NR_TO_WA, ZLW_NR_TO_WB,     &
            ZLW_NR_TO_WIN, ZLW_WA_TO_WIN, ZLW_WB_TO_WIN, ZLW_G_TO_WIN,            &
            ZLW_R_TO_WIN, ZLW_S_TO_WIN, ZLW_WIN_TO_WA, ZLW_WIN_TO_WB,             &
-           ZLW_WIN_TO_R, ZLW_WIN_TO_NR, FORC%TTIME%TDATE%MONTH, FORC%TTIME%TDATE%DAY, &
+           ZLW_WIN_TO_R, ZLW_WIN_TO_NR, FORC%TTIME, &
            DMT%XEMIT_LW_FAC(1:1), ZEMIT_LW_RD, DMT%XT_RAD_IND(1:1), DMT%XHU_BLD(1:1), &
-           FORC%TTIME%TIME, ZE_SHADING, DMT%XSNOW_MELT(1:1), DMT%XSNOWD_ROOF(1:1),  &
+           ZE_SHADING, DMT%XSNOW_MELT(1:1), DMT%XSNOWD_ROOF(1:1),  &
            DMT%XSNOWD_ROAD(1:1), PCH_GD, PCD_GD, DMT%CAN%PCH_ROAD(1:1), DMT%XTCH_RF(1:1), DMT%XTCH_WL(1:1), DMT%XTCH_TOP(1:1), ILMO_ROAD,&
            ILMO_ROOF, ILMO_TOP, DMT%ATM%PCD_GARDEN(1:1), DMT%ATM%PCH_GARDEN(1:1) ,                         &
            DMT%CAN%PCD_ROAD(1:1), DMT%CAN%PCDN_ROAD(1:1), DMT%CAN%PRI_ROAD(1:1), DMT%CAN%ZZ0H_ROAD(1:1), &

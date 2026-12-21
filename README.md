@@ -229,7 +229,9 @@ with `nvec=8` for FAI and `nvec=5` for materials,
 independent reference processes, masks, permutations, all three CSV streams and
 restart inside a runoff interval. Wind tests cover cardinal directions,
 interpolation across north, calm and moving air in one block, directional
-FAI and the recovery of town surface humidity. Instrumented external API copies check both
+FAI and the recovery of town surface humidity. Road watering tests check
+the timing and total depth through the road water balance.
+Instrumented external API copies check both
 inter-step memory loads and their deliberate removal. `--quick` reduces the
 main size matrix; `--exe` uses an existing matching build, and
 `--skip-memory-probe` omits instrumentation. All generated files stay below
@@ -259,12 +261,16 @@ Both trees share the namelist readers, canyon geometry and CSV formatting in
 [comparison test](python_tests/ctrl_dev_base_test/README.md) matches the
 common fields in `TEB_output.csv` (ctrl) and `TEB_output_b1_c1.csv` (dev).
 
-For a controlled comparison of inherited defects D1–D5 and D10, build `src_dev`
-with `CPPDEFS=-DTEB_UPSTREAM_CONS_BUGS`. The normal build keeps the corrected
-formulas. The control tree uses a consistent displacement height by default;
-its existing `TEB_UPSTREAM_CONS` switch also restores the original D7 wind and
-aerodynamic formulas for comparison with official TEB. Keep a separate object
-directory and executable for each set of preprocessor flags, for example:
+For a controlled comparison of inherited defects D1–D5, D10 and
+[D11](docs/TEB_MSU_source_defects.md#d11-road-watering-across-solar-time-steps),
+build `src_dev` with `CPPDEFS=-DTEB_UPSTREAM_CONS_BUGS`. This includes the
+original road watering schedule used by `src_ctrl`. Ordinary `src_dev`
+integrates watering over the solar interval covered by each step.
+
+The control tree uses a consistent displacement height by default. Its
+`TEB_UPSTREAM_CONS` switch restores the original D7 wind and aerodynamic
+formulas for comparison with official TEB. Use a separate object directory
+and executable for each set of preprocessor flags.
 
 ```sh
 make -C src_dev FC=gfortran LD=gfortran BUILD_ROOT="$TEB_WORK_ROOT/TEB-Ru/manual/build/dev-bugs" CPPDEFS=-DTEB_UPSTREAM_CONS_BUGS

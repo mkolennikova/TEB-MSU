@@ -477,7 +477,8 @@ $(OBJDIR)/modi_teb.o: src_teb/modi_teb.f90 \
     $(OBJDIR)/modd_teb_irrign.o \
     $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_teb_paramsn.o \
-    $(OBJDIR)/modd_tebn.o
+    $(OBJDIR)/modd_tebn.o \
+    $(OBJDIR)/modd_type_date_surf.o
 
 $(OBJDIR)/modi_teb_garden.o: src_teb/modi_teb_garden.f90 \
     $(OBJDIR)/modd_bem_optionn.o \
@@ -492,7 +493,8 @@ $(OBJDIR)/modi_teb_garden.o: src_teb/modi_teb_garden.f90 \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_tebn.o
 
-$(OBJDIR)/modi_teb_irrig.o: src_teb/modi_teb_irrig.f90
+$(OBJDIR)/modi_teb_irrig.o: src_teb/modi_teb_irrig.f90 \
+    $(OBJDIR)/modd_type_date_surf.o
 
 $(OBJDIR)/modi_tridiag_ground.o: src_teb/modi_tridiag_ground.f90
 
@@ -652,7 +654,8 @@ $(OBJDIR)/teb.o: src_teb/teb.F90 \
     $(OBJDIR)/modi_urban_fluxes.o \
     $(OBJDIR)/modi_urban_hydro.o \
     $(OBJDIR)/modi_urban_snow_evol.o \
-    $(OBJDIR)/modi_wind_threshold.o
+    $(OBJDIR)/modi_wind_threshold.o \
+    $(OBJDIR)/modd_type_date_surf.o
 
 $(OBJDIR)/teb_garden.o: src_teb/teb_garden.F90 \
     $(OBJDIR)/urban_mrt.o \
@@ -686,7 +689,10 @@ $(OBJDIR)/teb_garden.o: src_teb/teb_garden.F90 \
     $(OBJDIR)/modi_window_shading_availability.o
 
 $(OBJDIR)/teb_irrig.o: src_teb/teb_irrig.F90 \
-    $(OBJDIR)/hook.o
+    $(OBJDIR)/hook.o \
+    $(OBJDIR)/modd_csts.o \
+    $(OBJDIR)/modd_type_date_surf.o \
+    $(OBJDIR)/sunpos.o
 
 $(OBJDIR)/tridiag_ground.o: src_teb/tridiag_ground.F90 \
     $(OBJDIR)/hook.o

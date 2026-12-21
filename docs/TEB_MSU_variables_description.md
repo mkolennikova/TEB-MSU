@@ -250,11 +250,11 @@ supply three arrays of length `nvec`.
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `teb_rd_irrig_start_m` | Real | month | `6` | ✓ | First watering month, included. Use 1–12 when enabled. |
-| `teb_rd_irrig_end_m` | Real | month | `8` | ✓ | Last watering month, included. Use 1–12 when enabled. |
-| `teb_rd_irrig_start_h` | Real | h | `6` | ✓ | Daily watering start hour, included. Use 0–24 when enabled. |
-| `teb_rd_irrig_end_h` | Real | h | `9` | ✓ | Daily watering end hour, excluded. Use 0–24 when enabled. |
-| `teb_rd_irrig_sum` | Real | L/m²/day | `1` | ✓ | Daily amount >= 0 when enabled. See [schedule](#26-solar-panels-and-road-watering). |
+| `teb_rd_irrig_start_m` | Real | month | `6` | ✓ | First UTC watering month, included. Use 1–12 when enabled. |
+| `teb_rd_irrig_end_m` | Real | month | `8` | ✓ | Last UTC watering month, included. Use 1–12 when enabled. |
+| `teb_rd_irrig_start_h` | Real | h | `6` | ✓ | Start in local solar time. Use 0–24 when enabled. |
+| `teb_rd_irrig_end_h` | Real | h | `9` | ✓ | End in local solar time. Use 0–24 when enabled. |
+| `teb_rd_irrig_sum` | Real | L/m²/day | `1` | ✓ | Daily amount per m² of road, >= 0 when enabled. See [schedule](#26-solar-panels-and-road-watering). |
 
 ### 1.3 tebforcing
 
@@ -784,13 +784,24 @@ for exchange paths and surface budgets.
 Solar panels are enabled by `teb_lsolar_panel` with roof coverage
 `teb_fr_panel`. `SOLAR_PROD` is reported when this switch is enabled.
 
-Road watering requires `teb_lroad_irrig=.TRUE.`. The start/end months are
-included. The daily hour interval includes its start and excludes its end.
-When watering is enabled, months must be in [1, 12], hours in [0, 24] and
-the daily amount `teb_rd_irrig_sum` must be nonnegative. Month and hour
-inputs remain real. Fractional times, equal endpoints and intervals
-crossing midnight or New Year are accepted. With watering disabled,
-only finiteness is checked.
+Road watering requires `teb_lroad_irrig=.TRUE.`. Both trees use the UTC
+month at the end of each model step to select the season. Both limiting
+months are included and a season can cross New Year. Hours refer to local
+apparent solar time. When watering is enabled, months must be in [1, 12],
+hours in [0, 24] and `teb_rd_irrig_sum` must be nonnegative. Month and hour
+inputs remain real. With watering disabled, only finiteness is checked.
+
+In ordinary `src_dev` a complete solar window receives `teb_rd_irrig_sum`
+litres per square metre of road (equivalently mm). The window includes its
+start and excludes its end. It may cross midnight or be shorter than a step.
+Each step receives the fraction of the window that it covers. Equal hours
+and `24 → 0` give a single daily pulse on the step ending at or first
+crossing that time. `0 → 24` covers the whole solar day. A run or season
+that covers only part of a window receives only that part.
+
+`src_ctrl` and `src_dev` built with `-DTEB_UPSTREAM_CONS_BUGS` apply the
+original whole-step test. The delivered amount can exceed the specified
+daily amount. See [D11](TEB_MSU_source_defects.md#d11-road-watering-across-solar-time-steps).
 
 ### 2.7 Snowfall Filter
 

@@ -4,7 +4,8 @@ This document records **defects of the original model** (TEB/TEB-MSU before our
 changes) discovered while developing CBS and the diagnostic garden scheme:
 what was wrong, its consequences, the fix and verification. D1–D10 were
 inherited from the original TEB, including upstream `TEB-model/teb`, branch
-`master`, as of 2022. Rechecking D8 exposed a separate defect in the snow
+`master`, as of 2022. D11 is also present in upstream TEB 4.0.0 and 4.1.2.
+Rechecking D8 exposed a separate defect in the snow
 correction inherited from coupled COSMO–TEB.
 
 Driver, forcing-reader and bench defects (I1–I4), numerical defects of our own
@@ -14,9 +15,9 @@ changes (N1), and identified but unresolved issues outside the original model
 Historical record numbers №N here refer to that archived registry.
 Inherited diagnostics deliberately left unfixed are listed in §3.
 
-For control comparisons, `src_dev` can be built with
-`-DTEB_UPSTREAM_CONS_BUGS`: this reproduces D1–D5 and D10 while retaining the
-tree's other schemes and interfaces. D6 is excluded because its result depends
+For control comparisons, building `src_dev` with `-DTEB_UPSTREAM_CONS_BUGS`
+reproduces D1–D5, D10 and D11 while retaining the tree's other schemes and
+interfaces. D6 is excluded because its result depends
 on uninitialized memory. D7 is fixed in ordinary builds of both trees;
 previous `src_ctrl` formulas are available under `-DTEB_UPSTREAM_CONS`, together
 with other modes for comparison with official TEB 4.0.0. Use separate object
@@ -27,7 +28,7 @@ and `schemes/TEB_MSU_garden_diagnostic_scheme.md`; commit references for fixes
 are in `TEB_MSU_change_history.md`.
 
 > Initial audit snapshot: commit `91308a7` (2026-09-22), branch `MV_devs`.
-> Additions to that snapshot are described under D5, D7, D8 and D10.
+> Additions to that snapshot are described under D5, D7, D8, D10 and D11.
 
 ---
 
@@ -45,6 +46,7 @@ are in `TEB_MSU_change_history.md`.
 | D8 | Uninitialized radiation properties of disabled garden/greenroof; longwave and shortwave arithmetic with `XUNDEF` for absent surfaces | `teb_garden.F90`, `urban_solar_abs.F90`, `urban_lw_coef.F90` | `NaN` and radiation-budget failures, single-precision overflow | Initialize properties and check surface activity before calculation; zero contributions from absent surfaces | Initial `MV_devs` fix, `src_ctrl` port, `07b41ee` addition (№91), and snow shortwave protection in both trees (№92) |
 | D9 | `ZTS_GROUND` (ground = road + garden) used in canyon momentum budget although its computation, and the road term it replaced, were commented out | `src_teb/urban_drag.F90` | Stack garbage in `ZQ0` → `ZW_STAR`: `NaN`/`SIGFPE`/`SIGSEGV` after a few steps | Stop reading `ZTS_GROUND`; use weighted road contribution guarded by `XROAD>0` | `MV_devs` before the split; ported to `src_ctrl` |
 | D10 | Incorrect snow-flux weights/sign in `PIMB_ROAD`, missing rain/irrigation heat, lost implicit correction in `PLEW_RD` | `road_layer_e_budget.F90`, `teb.F90` | Incorrect energy-budget diagnostic and mismatch between solver evaporation and puddle water loss | Correct weights/sign, include rain/irrigation heat, use solver linearization for liquid flux | №28, `src_dev` addition — `07b41ee` (№91) |
+| D11 | Whole-step road watering with look-ahead at the end of a step | `teb_irrig.F90` | Incorrect timing and daily water depth | Integrate each step over the solar watering window in `src_dev` | [`src_dev`, 2026-12-21](TEB_MSU_change_history.md) |
 
 Defects outside the original model (driver, forcing reader, benches and our own
 changes), and identified but unresolved issues, are in §5.5–§5.7 of the
@@ -53,7 +55,7 @@ inherited diagnostics deliberately left unfixed are in §3.
 
 ---
 
-## 2. Inherited physics defects (D1–D10)
+## 2. Inherited physics defects (D1–D11)
 
 ### D1. Canyon-node snow sensible-heat normalization (№9)
 
@@ -451,6 +453,38 @@ weighting, puddle storage and runoff, including complete snow disappearance
 under D5. A build without logging reproduced the fixed build's hourly output
 byte for byte. External source of the numbers:
 `D:\TEB_work\Moscow_D10_2023-24\D10_summary.json`.
+
+### D11. Road watering across solar time steps
+
+The [upstream 4.0.0](https://github.com/teb-model/teb/blob/fb11cad0ae3a1bdb9b676924b5f7f3dc1d6d0343/src/teb/teb_irrig.F90)
+and [4.1.2](https://github.com/teb-model/teb/blob/b685f5f322d2ec55e4d9f8d72716d32f0b5200e9/src/teb/teb_irrig.F90)
+routines enable watering a whole step at a time. In the TEB-MSU driver,
+`PSOLAR_TIME` already refers to the end of the step. Testing the start
+against `PSOLAR_TIME + PTSTEP` looks one step ahead. For a three-hour
+window and 300 s steps in the CAPITOUL summer case, 37 full steps receive
+1/36 of the daily amount each. The overnight test can also treat negative
+`SUNPOS` times west of Greenwich as times after midnight.
+
+Ordinary `src_dev` computes the change in cumulative water delivery between
+the two solar endpoints. Each complete solar window contributes one daily
+amount. Within a window the fraction increases linearly from zero to one.
+The change in the equation of time over the step is included because a
+model second and an apparent solar second can differ. At the January reset
+of the solar approximation the watering clock holds its December limit
+until solar time catches up. This avoids counting the same interval twice
+on short steps. Other users of `SUNPOS` keep its original clock.
+
+`TEB_IRRIG` divides the delivered depth by the model step in seconds. The
+same `DMT%XIRRIG_ROAD` flux enters the road heat and water budgets.
+`src_ctrl` and `src_dev` built with `-DTEB_UPSTREAM_CONS_BUGS` retain the
+inherited algorithm. See the [schedule and boundary conventions](TEB_MSU_variables_description.md#26-solar-panels-and-road-watering).
+
+The [block test](../python_tests/check_offline_block.py) recovers irrigation
+from the change in `WS_ROAD` plus integrated `LE_ROAD_WAT / XLVTT` on roads
+without precipitation, snow or runoff. It checks the active steps and the
+total depth to 10⁻¹² mm for daytime, short, instantaneous and overnight
+schedules, an inactive season and a pulse at New Year. The [control comparison](../python_tests/ctrl_dev_base_test/README.md)
+checks reproduction of the inherited behavior.
 
 ---
 

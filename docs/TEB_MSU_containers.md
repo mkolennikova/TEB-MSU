@@ -475,7 +475,12 @@ direct callers of `WIND_CALCULATION_WANG` now pass a single scalar `PDIR`
 in place of `PU, PV`. Use the meteorological direction in degrees or
 `XUNDEF` for [calm air](schemes/TEB_MSU_wind.md#1-wind-used-by-the-physics).
 
-The building occupancy calendar uses `TTIME%TDATE` and local solar time `XTSUN`. Road watering uses the UTC month from `TTIME%TDATE%MONTH`. Integration uses the separate time-step argument `dt`.
+The building occupancy calendar uses `TTIME%TDATE` and local solar time `XTSUN`.
+In `src_dev`, `TEB_GARDEN` passes `FORC%TTIME` to `TEB` as a single
+`DATE_TIME` argument. `TEB_IRRIG` uses that end-of-step timestamp, `XTSUN`
+and the separate integration step `dt` to determine the
+[road watering interval](TEB_MSU_variables_description.md#26-solar-panels-and-road-watering).
+No previous solar time is stored. The host interface is unchanged.
 
 * `XDIR_SW`/`XSCA_SW` are **after** horizon correction (`ZCOEF`) and circumsolar partitioning (`CIRCUMSOLAR_RAD`): physics inputs, not raw host `swdir_s`/`swdifd_s`.
 * `XQA` is **specific** humidity in kg/kg (host `qv`, physics `PQA`), distinct from offline-reader `MODD_FORC_ATM%XQA` in kg/m³.
