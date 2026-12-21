@@ -213,11 +213,8 @@ TYPE DIAG_MISC_TEB_t
 !------------------------------------------------------------------------------
 !
 
-!* The fields carry the diagnostics listed in
-!* python_tests/diag_container/container_fields.csv (driver variable -> CSV column):
-!* they are declared, allocated and deallocated here so that the diagnostics can
-!* leave the argument lists of RUN_TEB_OFFLINE -> TEB_INTERFACE -> CALL_DRIVER in
-!* the following sub-phases of the refactor.
+!* TEB_LOG_DIAGNOSTICS in src_api/teb_log.F90 pairs each exported
+!* diagnostic with its column name in the main time series.
   REAL, POINTER, DIMENSION(:)   :: XLE_ROAD_SNOW     ! LE_ROAD_SNOW (CSV LE_ROAD_SNOW) - road latent heat flux of the snow-covered road (W/m2 road)
   REAL, POINTER, DIMENSION(:)   :: XLE_ROAD_WAT      ! LE_ROAD_WAT (CSV LE_ROAD_WAT) - road latent heat flux of the snow-free road (W/m2 road)
   REAL, POINTER, DIMENSION(:)   :: XLE_ROOF_SNOW     ! LE_ROOF_SNOW (CSV LE_ROOF_SNOW) - roof latent heat flux of the snow-covered roof (W/m2 roof)
@@ -369,11 +366,8 @@ NULLIFY(YDIAG_MISC_TEB%XABS_SW_GARDEN)
 NULLIFY(YDIAG_MISC_TEB%XABS_LW_GARDEN)
 NULLIFY(YDIAG_MISC_TEB%XABS_SW_GREENROOF)
 
-!* The fields carry the diagnostics listed in
-!* python_tests/diag_container/container_fields.csv (driver variable -> CSV column):
-!* they are declared, allocated and deallocated here so that the diagnostics can
-!* leave the argument lists of RUN_TEB_OFFLINE -> TEB_INTERFACE -> CALL_DRIVER in
-!* the following sub-phases of the refactor.
+!* Keep this list aligned with the diagnostic fields declared above
+!* and the allocation routines in MODI_DIAG_MISC_TEB_UTIL.
 NULLIFY(YDIAG_MISC_TEB%XLE_ROAD_SNOW)
 NULLIFY(YDIAG_MISC_TEB%XLE_ROAD_WAT)
 NULLIFY(YDIAG_MISC_TEB%XLE_ROOF_SNOW)

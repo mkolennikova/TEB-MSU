@@ -222,7 +222,41 @@ and the nonzero `ntstep`. The workspace is allocated on demand.
 
 Before filling containers, the API checks window bounds, five floor layers and consistency of roof/road/wall layer counts with depth profiles. `TEB_HOST_ENSURE` receives work size 1 and validates sizes when reusing memory. The existing COSMO `nproma` call requires migration to the container signature.
 
-**Offline configuration and output.** Shared modules `src_offline/teb_offline_host.F90`, `teb_offline_namelists.F90`, `teb_offline_driver.F90`, `teb_offline_surfaces.F90` and `teb_offline_output.F90` serve both main programs. The driver reads the model parameter file once at startup and reuses the two option containers for every block and substep. The external surface emulator and metadata read the same options. State and runoff accumulators belong to each host column. CSVs use logical column IDs; diagnostic permutations pass the logger a mapping from current positions to persistent IDs. Without it, ordinary API indexing is retained. Input/output format is in `TEB_MSU_variables_description.md`.
+**Offline configuration and output.** The `src_dev` modules
+`src_offline/teb_offline_host.F90`, `teb_offline_namelists.F90`,
+`teb_offline_driver.F90`, `teb_offline_surfaces.F90` and `teb_offline_output.F90`
+serve both main programs. The driver reads the model parameter file once at
+startup and reuses the two option containers for every block and substep.
+The external surface emulator and metadata read the same options. State
+and runoff accumulators belong to each host column. Diagnostic permutations
+pass the logger a mapping from current positions to persistent cell IDs.
+Without that mapping the logger uses ordinary API indexing.
+
+**CSV ownership.** Both trees use [`TEB_CSV`](../src_common/teb_csv.F90)
+for the main time series and material profiles. The caller selects the
+columns, opens the files and determines the sampling times. The module
+has no saved state. A local `CSV_ROW_t` holds one sample and can be reused
+across files. Each open main file has its own numeric column count.
+
+1. `CSV_BEGIN` starts the row with the UTC timestamp. A zero count means
+   the file is new and the header must start with `time`.
+2. `CSV_ADD(row, name, value)` appends a value and increments the row
+   count. It appends the label only for the first sample. A single call
+   fixes the relative position of the name and its value, including
+   columns enabled by BEM and solar panels.
+3. `CSV_WRITE` writes the first header and records the numeric column count,
+   excluding `time`. It checks each subsequent row against that count
+   before writing. The count check cannot detect reordered fields.
+
+In `src_ctrl` the driver keeps a single count for `TEB_output.csv`. It
+passes an open material file to `CALL_DRIVER` to record the applied
+profiles at step zero. In `src_dev`, `TEB_LOG` in `libteb.a` stores the
+counts in `NTEB_LOG_COLS` alongside the file units. The same file slot
+follows a block and stable cell ID through host storage permutations.
+Changing the selection or starting a new output segment creates fresh
+files with zero counts. `TEB_OFFLINE_OUTPUT` owns the separate emulator
+and runoff files and the host metadata. See the
+[output reference](TEB_MSU_variables_description.md#31-files-and-time-sampling).
 
 **Cold start.** `TEB_INIT_STATE(KSTART, KEND)` fills window state on the first model step. It is called inside the `teb_interface` urban loop under `ntstep == 0`, before that column's `CALL_DRIVER`. Offline passes `(nstep-1)*INB_ATM + (JSURF_STEP-1)`; a coupled host supplies its own zero-based step number. On restart with `nstart > 0`, initialization is not called. `teb_interface` calls `INI_CSTS` before parameter/forcing preparation at every step, including a first call with urban points and nonzero step number. After that column's `CALL_DRIVER` at `ntstep == 0`, it synchronizes `DMT%XTSTOWN_S_NOW` with post-`TEB_GARDEN` `DMT%XTSTOWN_S`. Initial roof/wall profiles, internal-window temperature and `XT_FLOOR`/`XT_MASS` are anchored to `XTI_BLD` (initial `teb_ti_bld_init`, falling back to `XTCOOL_TARGET`); `XUNDEF` is resolved for `XTI_BLD`/`XQI_BLD` before state is filled. `src_ctrl` implements the same order in `CALL_DRIVER` under `IF (ntstep == 0)`.
 

@@ -14,16 +14,17 @@
 !!        Record the resolved thermal profiles under their original cell IDs.
 !!        Report nominal road, roof and snow roughness by column.
 !!        Report heat roughness selectors alongside vegetation ratios.
+!!        Share CSV formatting while keeping emulator and runoff files local.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_OUTPUT
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
 USE TEB_OFFLINE_HOST, ONLY: TEB_BLOCK, BLOCK_CONFIG, active
 USE TEB_HOST, ONLY: TEB_DEFAULT_D_FLOOR, TEB_DEFAULT_HCAP_FLOOR, TEB_DEFAULT_HCON_FLOOR
+USE TEB_CSV, ONLY: CSV_ADD, CSV_TIMESTAMP, CSV_MATERIAL_HEADER, WRITE_MATERIAL_PROFILE
 USE MODD_PROXI_SVAT_PAR, ONLY: proxy_phu_gdn, proxy_phu_grf
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: OUTPUT_FILES, OPEN_OFFLINE_OUTPUT, WRITE_OFFLINE_OUTPUT, CLOSE_OFFLINE_OUTPUT, WRITE_METADATA
-CHARACTER,PARAMETER::out_sep=';'
 TYPE OUTPUT_FILES
   INTEGER,ALLOCATABLE::emu(:,:),runoff(:,:)
   LOGICAL,ALLOCATABLE::emu_header(:,:),runoff_header(:,:)
@@ -89,7 +90,7 @@ TYPE(TEB_BLOCK),INTENT(INOUT)::c
 INTEGER,INTENT(IN)::ids(:),cadence
 TYPE(OUTPUT_FILES),INTENT(INOUT)::files
 CHARACTER(LEN=4096)::emu_hdr,emu_line,runoff_hdr,runoff_line
-CHARACTER(LEN=32)::time_buf
+CHARACTER(LEN=19) :: time_buf  ! UTC end of the current output interval
 CHARACTER(LEN=24)::emu_names(64),runoff_names(8)
 INTEGER::j,b,id,emu_ncol,runoff_ncol,rc
 DO j=1,c%nvec
@@ -99,16 +100,14 @@ DO j=1,c%nvec
 END DO
 c%output_count=c%output_count+1
 IF(MOD(c%ntstep+1,cadence)/=0) RETURN
-WRITE(time_buf,'(I4.4,"-",I2.2,"-",I2.2," ",I2.2,":",I2.2,":",I2.2)') &
-  c%teb_year,c%teb_month,c%teb_day,INT(c%teb_hour_seconds(1)/3600.), &
-  INT(MOD(c%teb_hour_seconds(1),3600.)/60.),INT(MOD(c%teb_hour_seconds(1),60.))
+time_buf = CSV_TIMESTAMP(c%teb_year, c%teb_month, c%teb_day, c%teb_hour_seconds(1))
 b=c%iblock
 DO j=1,c%nvec
   IF(.NOT.active(c,j)) CYCLE
   id=ids(j)
   emu_ncol=0
   emu_hdr='time'
-  emu_line=TRIM(time_buf)
+  emu_line=time_buf
   IF(topts%CTYPE_GARDEN=='EXT' .OR. topts%CTYPE_GARDEN=='EXT_NEU') THEN
     CALL CSV_ADD(emu_hdr,emu_line,emu_ncol,emu_names,'EMU_TAU',c%emu_tau(j))
     CALL CSV_ADD(emu_hdr,emu_line,emu_ncol,emu_names,'EMU_CD_EFF',c%emu_cd_eff(j))
@@ -151,7 +150,7 @@ DO j=1,c%nvec
   IF(files%runoff(id,b)/=0) THEN
     runoff_ncol=0
     runoff_hdr='time'
-    runoff_line=TRIM(time_buf)
+    runoff_line=time_buf
     CALL CSV_ADD(runoff_hdr,runoff_line,runoff_ncol,runoff_names,'RUNOFF_ROAD', &
                  c%runoff_road_acc(j)/c%output_count)
     CALL CSV_ADD(runoff_hdr,runoff_line,runoff_ncol,runoff_names,'RUNOFF_ROOF', &
@@ -330,7 +329,7 @@ END DO
 CLOSE(unit)
 OPEN(NEWUNIT=unit,FILE=prefix//'materials.csv',STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
 CALL check_write(rc)
-WRITE(unit,'(A)') 'block;cell;surface;layer;depth;hcap;hcon'
+WRITE(unit,'(A)') CSV_MATERIAL_HEADER
 DO b=1,SIZE(blocks)
   DO j=1,blocks(b)%nvec
     ASSOCIATE(materials=>blocks(b)%materials)
@@ -344,62 +343,4 @@ END DO
 CLOSE(unit)
 END SUBROUTINE
 
-SUBROUTINE write_material_profile(unit,block,cell,surface,d,hcap,hcon)
-INTEGER,INTENT(IN)::unit,block,cell
-CHARACTER(LEN=*),INTENT(IN)::surface
-REAL,INTENT(IN)::d(:),hcap(:),hcon(:)
-INTEGER::layer
-DO layer=1,SIZE(d)
-  WRITE(unit,'(I0,";",I0,";",A,";",I0,3(";",ES26.17E3))') &
-    block,cell,surface,layer,d(layer),hcap(layer),hcon(layer)
-END DO
-END SUBROUTINE write_material_profile
-
-SUBROUTINE CSV_ADD(header, line, ncol, names, name, value)
-!* One call defines a column completely - the name goes to the header line, the
-!* value goes to the data row - so the two cannot drift apart (the earlier code
-!* kept two parallel lists, the names and the CALL CSV_APPEND sequence, that had
-!* to be kept in the same order by hand). The header line is written once, just
-!* before the first data row, from the same calls.
-!* HOST COPY: it serves only the files the host owns (TEB_emu.csv and
-!* TEB_runoff.csv). The per-cell TEB_output_b*.csv files are written by TEB
-!* itself through the separate copy of the writer in TEB_LOG:CSV_ADD.
-CHARACTER(LEN=*), INTENT(INOUT) :: header               ! header line being built
-CHARACTER(LEN=*), INTENT(INOUT) :: line                 ! data row being built
-INTEGER, INTENT(INOUT) :: ncol                          ! number of columns registered so far
-CHARACTER(LEN=*), DIMENSION(:), INTENT(INOUT) :: names  ! column names (1:ncol)
-CHARACTER(LEN=*), INTENT(IN) :: name                    ! name of this column
-REAL, INTENT(IN) :: value                               ! value of this column
-INTEGER :: l
-ncol = ncol + 1
-IF (ncol > SIZE(names)) THEN
-  WRITE(*,*) 'ERROR RUN_TEB_OFFLINE: too many output columns: ', ncol, &
-    ' > nout_max = ', SIZE(names)
-  WRITE(*,*) 'Increase nout_max in RUN_TEB_OFFLINE.'
-  STOP 1
-END IF
-names(ncol) = name
-l = LEN_TRIM(header)
-IF (l + 1 + LEN_TRIM(name) > LEN(header)) THEN
-  WRITE(*,*) 'ERROR: header line is too long, increase the size of hdr_line'
-  STOP 1
-END IF
-header(l+1:l+1) = out_sep
-header(l+2:) = TRIM(name)
-CALL CSV_APPEND(line, value)
-END SUBROUTINE CSV_ADD
-SUBROUTINE CSV_APPEND(line, value)
-CHARACTER(LEN=*), INTENT(INOUT) :: line
-REAL, INTENT(IN) :: value
-CHARACTER(LEN=64) :: buf
-INTEGER :: l
-WRITE(buf,*) value
-l = LEN_TRIM(line)
-IF (l + 1 + LEN_TRIM(ADJUSTL(buf)) > LEN(line)) THEN
-  WRITE(*,*) 'ERROR: output line is too long, increase the size of out_line'
-  STOP 1
-END IF
-line(l+1:l+1) = out_sep
-line(l+2:) = TRIM(ADJUSTL(buf))
-END SUBROUTINE CSV_APPEND
 END MODULE TEB_OFFLINE_OUTPUT

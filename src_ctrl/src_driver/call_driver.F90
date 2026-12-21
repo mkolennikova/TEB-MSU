@@ -82,6 +82,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !        is supplied. Report the resolved layer inputs.
 !        Resolve town lengths with the same routine as the input checks.
 !        Preserve the host's rated HVAC air flow at cold start.
+!        Write the applied layers with the shared material profile writer.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -94,6 +95,7 @@ USE MODD_TYPE_DATE_SURF
 USE MODE_THERMOS
 USE MODD_REPROD_OPER, ONLY : CQSAT
 USE MODD_TEB_n, ONLY : TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
+USE TEB_CSV, ONLY : WRITE_MATERIAL_PROFILE
 !
 USE MODI_INIT_SURFCONSPHY
 USE MODI_SUNPOS
@@ -799,10 +801,10 @@ IF (MATERIALS%HCON_RD(1)>0.) ZTC_ROAD(1,:) = MATERIALS%HCON_RD
 IF (MATERIALS%HCAP_WL(1)>0.) ZHC_WALL(1,:) = MATERIALS%HCAP_WL
 IF (MATERIALS%HCON_WL(1)>0.) ZTC_WALL(1,:) = MATERIALS%HCON_WL
 IF (ntstep==0 .AND. MATERIAL_UNIT/=0) THEN
-  CALL WRITE_MATERIAL_PROFILE('rf',ZD_ROOF(1,:),ZHC_ROOF(1,:),ZTC_ROOF(1,:))
-  CALL WRITE_MATERIAL_PROFILE('rd',ZD_ROAD(1,:),ZHC_ROAD(1,:),ZTC_ROAD(1,:))
-  CALL WRITE_MATERIAL_PROFILE('wl',ZD_WALL(1,:),ZHC_WALL(1,:),ZTC_WALL(1,:))
-  CALL WRITE_MATERIAL_PROFILE('fl',ZD_FLOOR(1,:),ZHC_FLOOR(1,:),ZTC_FLOOR(1,:))
+  CALL WRITE_MATERIAL_PROFILE(MATERIAL_UNIT, iblock, icell, 'rf', ZD_ROOF(1,:), ZHC_ROOF(1,:), ZTC_ROOF(1,:))
+  CALL WRITE_MATERIAL_PROFILE(MATERIAL_UNIT, iblock, icell, 'rd', ZD_ROAD(1,:), ZHC_ROAD(1,:), ZTC_ROAD(1,:))
+  CALL WRITE_MATERIAL_PROFILE(MATERIAL_UNIT, iblock, icell, 'wl', ZD_WALL(1,:), ZHC_WALL(1,:), ZTC_WALL(1,:))
+  CALL WRITE_MATERIAL_PROFILE(MATERIAL_UNIT, iblock, icell, 'fl', ZD_FLOOR(1,:), ZHC_FLOOR(1,:), ZTC_FLOOR(1,:))
 END IF
 
 ! 
@@ -1513,16 +1515,6 @@ DEALLOCATE(ZD_FLOOR)
 ! --------------------------------------------------------------------------------------
 !
 CONTAINS
-
-SUBROUTINE WRITE_MATERIAL_PROFILE(surface,d,hcap,hcon)
-CHARACTER(LEN=*),INTENT(IN)::surface
-REAL,INTENT(IN)::d(:),hcap(:),hcon(:)
-INTEGER::layer
-DO layer=1,SIZE(d)
-  WRITE(MATERIAL_UNIT,'(I0,";",I0,";",A,";",I0,3(";",ES26.17E3))') &
-    iblock,icell,surface,layer,d(layer),hcap(layer),hcon(layer)
-END DO
-END SUBROUTINE WRITE_MATERIAL_PROFILE
 
 SUBROUTINE URB_AERO_PARAMS(CZ0, CZD, PBLD_HEIGHT, PZ0, PZD)
 ! Aerodynamic parameters of the urban surface: z0 of the town and the

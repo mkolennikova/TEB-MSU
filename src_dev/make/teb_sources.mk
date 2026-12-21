@@ -11,8 +11,10 @@
 #        Share offline modules between the ordinary and block entry points.
 #      12/2026 -- mvarentsov
 #        Include the literal parser, scanner and option reader in the library.
+#        Provide CSV formatting to the library and offline host.
 #-------------------------------------------------------------------------------
 COMMON_SRC := \
+    ../src_common/teb_csv.F90 \
     ../src_common/teb_geometry.F90 \
     ../src_common/teb_namelist_literals.F90 \
     ../src_common/teb_namelist_io.F90 \

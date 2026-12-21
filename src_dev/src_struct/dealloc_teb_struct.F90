@@ -203,11 +203,8 @@ DEALLOCATE(TIR%XRD_24H_IRRIG)     ! roads : total irrigation over 24 hours (kg/m
 !
 ! TEB diagnostics structure
 !
-!* The fields carry the diagnostics listed in
-!* python_tests/diag_container/container_fields.csv (driver variable -> CSV column):
-!* they are declared, allocated and deallocated here so that the diagnostics can
-!* leave the argument lists of RUN_TEB_OFFLINE -> TEB_INTERFACE -> CALL_DRIVER in
-!* the following sub-phases of the refactor.
+!* TEB_HOST releases the separate diagnostics container through
+!* DIAG_MISC_TEB_DEALLOC in MODI_DIAG_MISC_TEB_UTIL.
 
 !
 !

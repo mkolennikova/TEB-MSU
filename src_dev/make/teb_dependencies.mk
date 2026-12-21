@@ -11,7 +11,10 @@
 #        Order the shared offline modules before both thin main programs.
 #      12/2026 -- mvarentsov
 #        Order the shared parser and typed options API in the library.
+#        Build the shared CSV module before the model and offline writers.
 #-------------------------------------------------------------------------------
+$(OBJDIR)/teb_csv.o: ../src_common/teb_csv.F90
+
 $(OBJDIR)/teb_geometry.o: ../src_common/teb_geometry.F90
 
 $(OBJDIR)/teb_namelist_literals.o: ../src_common/teb_namelist_literals.F90
@@ -60,6 +63,7 @@ $(OBJDIR)/teb_host.o: src_api/teb_host.F90 \
     $(OBJDIR)/mode_thermos.o
 
 $(OBJDIR)/teb_log.o: src_api/teb_log.F90 \
+    $(OBJDIR)/teb_csv.o \
     $(OBJDIR)/modd_bemn.o \
     $(OBJDIR)/modd_diag_misc_tebn.o \
     $(OBJDIR)/modd_teb_forcingn.o \
@@ -1035,6 +1039,7 @@ COMMON_MODULES := \
     sfc_teb \
     teb_host \
     teb_log \
+    teb_csv \
     teb_geometry \
     teb_namelist_literals \
     teb_namelist_io \
@@ -1079,6 +1084,7 @@ $(OFFLINE_OBJDIR)/teb_offline_surfaces.o: src_offline/teb_offline_surfaces.F90 \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
 $(OFFLINE_OBJDIR)/teb_offline_output.o: src_offline/teb_offline_output.F90 \
     $(OBJDIR)/sfc_teb.o \
+    $(OBJDIR)/teb_csv.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
 $(OFFLINE_OBJDIR)/teb_offline_driver.o: src_offline/teb_offline_driver.F90 \
     $(OBJDIR)/sfc_teb.o \
@@ -1090,6 +1096,7 @@ $(OFFLINE_OBJDIR)/teb_offline_driver.o: src_offline/teb_offline_driver.F90 \
 $(BLOCK_OBJDIR)/run_teb_offline_block.o: src_offline/run_teb_offline_block.F90 \
     $(OFFLINE_OBJDIR)/teb_offline_driver.o
 TEB_MODULES_teb_offline_host := teb_offline_host
+TEB_MODULES_teb_csv := teb_csv
 TEB_MODULES_teb_geometry := teb_geometry
 TEB_MODULES_teb_namelist_literals := teb_namelist_literals
 TEB_MODULES_teb_namelist_io := teb_namelist_io

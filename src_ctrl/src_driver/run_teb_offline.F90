@@ -27,12 +27,15 @@
 !!        Derive omitted FAI from the validated canyon geometry.
 !!        Read options and single-column parameters directly into the
 !!        control driver through the shared namelist readers.
+!!        Use shared CSV formatting for the main file and material header.
+!!        Pair each main diagnostic with its label at the first sample.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
 USE sfc_teb,        ONLY : teb_interface
 USE MODD_TEB_n,     ONLY : TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
+USE TEB_CSV, ONLY: CSV_ROW_t, CSV_BEGIN, CSV_ADD, CSV_WRITE, CSV_TIMESTAMP, CSV_MATERIAL_HEADER
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, &
                           days_in_month, line_of, supplied, fail, check_values, check_geometry, &
@@ -358,7 +361,7 @@ REAL, DIMENSION(:,:), ALLOCATABLE :: ZPS      ! pressure at forcing level  (Pa)
 REAL, DIMENSION(:,:), ALLOCATABLE :: ZDIR  ! wind direction                          
 
 ! -----------------------------------------------------------                        
-! Output: the single CSV file is opened after the namelists are read (see below)      
+! Open the time series and material table after reading the namelists.
 ! -----------------------------------------------------------                        
 ! -----------------------------------------------------------                        
 ! Namelist paths                                                                            
@@ -374,20 +377,16 @@ INTEGER                           :: ncmdargs
 CHARACTER(LEN=256)                :: cmd_arg1, cmd_arg2
 INTEGER                           :: iarg
 ! -----------------------------------------------------------
-! Output: one CSV file <output_dir>/TEB_output.csv
+! Main time series in <output_dir>/TEB_output.csv
 ! -----------------------------------------------------------
 CHARACTER(LEN=256)                :: output_dir
 CHARACTER(LEN=256)                :: output_csv
-!* unit of the output CSV file: a fixed unit number, as in src_dev (an
-!* uninitialised unit number made OPEN fail intermittently on Windows)
+!* Use a fixed unit for the main file. The material table has its own
+!* unit assigned by OPEN(NEWUNIT=...) below.
 INTEGER, PARAMETER                :: fu_out = 13
-CHARACTER(LEN=1), PARAMETER       :: out_sep = ';'
-INTEGER, PARAMETER                :: nout_max = 200
-INTEGER                           :: nout, lout, jout
-CHARACTER(LEN=64), DIMENSION(nout_max) :: out_names
-CHARACTER(LEN=8192)               :: out_line
-CHARACTER(LEN=32)                 :: time_buf
-REAL                             :: forc_dir
+TYPE(CSV_ROW_t)                   :: out_row        ! One sample of the control time series
+INTEGER                           :: expected_ncol  ! Numeric columns in the first sample, zero until written
+REAL                              :: forc_dir       ! Wind-from azimuth (degrees) or XUNDEF in calm air
 ! -----------------------------------------------------------
 ! Namelist groups of the run and their paths
 ! -----------------------------------------------------------
@@ -731,11 +730,11 @@ teb_itype_wind=MERGE(1,0,teb_ctype_wind=='WANG')
 IF(teb_lcbs_scheme) CALL fail(namelist_path_local,'teb_lcbs_scheme',line_of(nml_options,'teb_lcbs_scheme'), &
   'src_ctrl does not implement CBS; set teb_lcbs_scheme=.FALSE.')
 IF(.NOT.teb_lwrite_output) CALL fail(namelist_path_local,'teb_lwrite_output',line_of(nml_options,'teb_lwrite_output'), &
-  'src_ctrl requires its merged CSV output')
+  'src_ctrl requires teb_lwrite_output=.TRUE. for TEB_output.csv')
 IF(.NOT.teb_lwrite_emu) CALL fail(namelist_path_local,'teb_lwrite_emu',line_of(nml_options,'teb_lwrite_emu'), &
-  'src_ctrl writes external-surface fields in its merged CSV')
+  'src_ctrl requires teb_lwrite_emu=.TRUE. for compatibility and does not write emulator diagnostics')
 IF(.NOT.teb_lwrite_runoff) CALL fail(namelist_path_local,'teb_lwrite_runoff',line_of(nml_options,'teb_lwrite_runoff'), &
-  'src_ctrl writes runoff fields in its merged CSV')
+  'src_ctrl requires teb_lwrite_runoff=.TRUE. for compatibility and does not write runoff diagnostics')
 IF(teb_lwrite_test_dump) CALL fail(namelist_path_local,'teb_lwrite_test_dump', &
   line_of(nml_options,'teb_lwrite_test_dump'),'src_ctrl does not support block dumps')
 ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
@@ -896,60 +895,10 @@ WRITE(*,'(A,A,A,A,A)') ' TEB-MSU offline: teb_type_garden = ', TRIM(teb_type_gar
   ', teb_type_greenroof = ', TRIM(teb_type_greenroof), &
   ' (internal proxy or external emulator)'
 
-! -----------------------------------------------------------
-! Output: one CSV file (<output_dir>/TEB_output.csv)
-! -----------------------------------------------------------
-! The column names are stored in a fixed size array: stop explicitly instead of
-! overwriting memory when the list of columns grows beyond nout_max
-nout = 0
-nout = nout + 1; out_names(nout) = 'T_ROOF1'
-nout = nout + 1; out_names(nout) = 'T_CANYON'
-nout = nout + 1; out_names(nout) = 'T_ROAD1'
-nout = nout + 1; out_names(nout) = 'T_WALLA1'
-nout = nout + 1; out_names(nout) = 'T_WALLB1'
-nout = nout + 1; out_names(nout) = 'TI_BLD'
-nout = nout + 1; out_names(nout) = 'Q_CANYON'
-nout = nout + 1; out_names(nout) = 'P_CANYON'
-nout = nout + 1; out_names(nout) = 'U_CANYON'
-nout = nout + 1; out_names(nout) = 'U_CAN_PED'
-nout = nout + 1; out_names(nout) = 'U_CAN_10M'
-nout = nout + 1; out_names(nout) = 'H_TOWN'
-nout = nout + 1; out_names(nout) = 'LE_TOWN'
-nout = nout + 1; out_names(nout) = 'RN_TOWN'
-nout = nout + 1; out_names(nout) = 'HVAC_COOL'
-nout = nout + 1; out_names(nout) = 'HVAC_HEAT'
-nout = nout + 1; out_names(nout) = 'WIND_TOP'
-nout = nout + 1; out_names(nout) = 'USTAR_TOWN'
-nout = nout + 1; out_names(nout) = 'ALB_TOWN'
-nout = nout + 1; out_names(nout) = 'SOLAR_PROD'
-nout = nout + 1; out_names(nout) = 'AHF_TRAFFIC'
-nout = nout + 1; out_names(nout) = 'GFLUX_TOWN'
-nout = nout + 1; out_names(nout) = 'H_WASTE'
-nout = nout + 1; out_names(nout) = 'SOLAR_ZENITH'
-nout = nout + 1; out_names(nout) = 'SOLAR_ELEV'
-nout = nout + 1; out_names(nout) = 'SOLAR_AZIM'
-! atmospheric forcing used by the model at the current time-step
-nout = nout + 1; out_names(nout) = 'Forc_TA'
-nout = nout + 1; out_names(nout) = 'Forc_QA'
-nout = nout + 1; out_names(nout) = 'Forc_QV'
-nout = nout + 1; out_names(nout) = 'Forc_U'
-nout = nout + 1; out_names(nout) = 'Forc_V'
-nout = nout + 1; out_names(nout) = 'Forc_PS'
-nout = nout + 1; out_names(nout) = 'Forc_RHOA'
-nout = nout + 1; out_names(nout) = 'Forc_RAIN'
-nout = nout + 1; out_names(nout) = 'Forc_SNOW'
-nout = nout + 1; out_names(nout) = 'Forc_LW'
-nout = nout + 1; out_names(nout) = 'Forc_DIR_SW'
-nout = nout + 1; out_names(nout) = 'Forc_SCA_SW'
-nout = nout + 1; out_names(nout) = 'Forc_DIR'
-IF (nout > nout_max) THEN
-  WRITE(*,*) 'ERROR RUN_TEB_OFFLINE: too many output columns: ', nout, &
-    ' > nout_max = ', nout_max
-  STOP 1
-END IF
-! Open the output CSV file (the header is written once, the file is replaced)
+! The material table has a fixed header. The main header is built
+! alongside the first sample once the forcing and diagnostics are ready.
 OPEN(NEWUNIT=material_unit, FILE=TRIM(output_dir)//'materials.csv', STATUS='REPLACE', ACTION='WRITE')
-WRITE(material_unit,'(A)') 'block;cell;surface;layer;depth;hcap;hcon'
+WRITE(material_unit,'(A)') CSV_MATERIAL_HEADER
 output_csv = TRIM(output_dir)//'TEB_output.csv'
 OPEN(UNIT=fu_out, FILE = output_csv, STATUS = 'REPLACE', ACTION = 'WRITE', IOSTAT=rc)
 IF (rc /= 0) THEN
@@ -957,19 +906,8 @@ IF (rc /= 0) THEN
   WRITE(*,*) 'IOSTAT = ', rc
   STOP 1
 END IF
-! Build and write the header line: time;name1;name2;...
-! (the line is filled in place: an assignment of a concatenation longer than
-!  out_line would be silently truncated, so the position is tracked explicitly)
-out_line = 'time'
-lout = LEN_TRIM(out_line)
-DO jout = 1, nout
-  out_line(lout+1:lout+1) = out_sep
-  out_line(lout+2:) = TRIM(out_names(jout))
-  lout = lout + 1 + LEN_TRIM(out_names(jout))
-END DO
+expected_ncol = 0
 WRITE(*,*) '  Output file: ', TRIM(output_csv)
-WRITE(*,*) '  Output columns: ', TRIM(out_line)
-WRITE(fu_out,'(A)') TRIM(out_line)
 
 !===========================================================================
 !===========================================================================
@@ -1124,58 +1062,54 @@ DO ntstep = 1, nsteps - 1
   ! note: teb_hour is computed before the date is updated (ADD_FORECAST_TO_DATE_SURF),
   !       so just after the date change it may be 24; the time of the current state is
   !       therefore recomputed from teb_hour_seconds (seconds since midnight of the date)
-  WRITE(time_buf,'(I4.4,"-",I2.2,"-",I2.2," ",I2.2,":",I2.2,":",I2.2)')       &
-    teb_year, teb_month, teb_day,                                          &
-    INT(teb_hour_seconds(1)/3600.),                                        &
-    INT(MOD(teb_hour_seconds(1), 3600.)/60.),                              &
-    INT(MOD(teb_hour_seconds(1), 60.))
-  out_line = TRIM(time_buf)
-  CALL CSV_APPEND(out_line, teb_tsroof(1))
-  CALL CSV_APPEND(out_line, teb_tcanyon(1))
-  CALL CSV_APPEND(out_line, teb_tsroad(1))
-  CALL CSV_APPEND(out_line, teb_tswalla(1))
-  CALL CSV_APPEND(out_line, teb_tswallb(1))
-  CALL CSV_APPEND(out_line, teb_ti_bld(1))
-  CALL CSV_APPEND(out_line, teb_qcanyon(1))
-  CALL CSV_APPEND(out_line, XPS(1))
-  CALL CSV_APPEND(out_line, teb_wind_canyon(1))
-  CALL CSV_APPEND(out_line, teb_u_can_ped(1))
-  CALL CSV_APPEND(out_line, teb_u_can_10m(1))
-  CALL CSV_APPEND(out_line, teb_shfl(1))
-  CALL CSV_APPEND(out_line, teb_lhfl(1))
-  CALL CSV_APPEND(out_line, teb_rn_town(1))
-  CALL CSV_APPEND(out_line, teb_hvac_cool(1))
-  CALL CSV_APPEND(out_line, teb_hvac_heat(1))
-  CALL CSV_APPEND(out_line, teb_wind_top(1))
-  CALL CSV_APPEND(out_line, teb_ustar_town(1))
-  CALL CSV_APPEND(out_line, teb_alb_so(1))
-  CALL CSV_APPEND(out_line, teb_solar_prod(1))
-  CALL CSV_APPEND(out_line, ahf_traffic_now(1))
-  CALL CSV_APPEND(out_line, teb_gflux(1))
-  CALL CSV_APPEND(out_line, teb_hwaste(1))
-  CALL CSV_APPEND(out_line, XZENITH(1) * 180. / XPI)
-  CALL CSV_APPEND(out_line, 90. - XZENITH(1) * 180. / XPI)
-  CALL CSV_APPEND(out_line, MOD(XAZIM(1) * 180. / XPI + 360., 360.))
-  CALL CSV_APPEND(out_line, t(1))
-  CALL CSV_APPEND(out_line, qv(1)*rho(1))
-  CALL CSV_APPEND(out_line, qv(1))
-  CALL CSV_APPEND(out_line, u(1))
-  CALL CSV_APPEND(out_line, v(1))
-  CALL CSV_APPEND(out_line, ps(1))
-  CALL CSV_APPEND(out_line, rho(1))
-  CALL CSV_APPEND(out_line, prr_con(1))
-  CALL CSV_APPEND(out_line, prs_con(1))
-  CALL CSV_APPEND(out_line, lwd_s(1))
-  CALL CSV_APPEND(out_line, swdir_s(1))
-  CALL CSV_APPEND(out_line, swdifd_s(1))
+  CALL CSV_BEGIN(out_row, CSV_TIMESTAMP(teb_year, teb_month, teb_day, teb_hour_seconds(1)), expected_ncol)
+  CALL CSV_ADD(out_row, 'T_ROOF1',       teb_tsroof(1))
+  CALL CSV_ADD(out_row, 'T_CANYON',      teb_tcanyon(1))
+  CALL CSV_ADD(out_row, 'T_ROAD1',       teb_tsroad(1))
+  CALL CSV_ADD(out_row, 'T_WALLA1',      teb_tswalla(1))
+  CALL CSV_ADD(out_row, 'T_WALLB1',      teb_tswallb(1))
+  CALL CSV_ADD(out_row, 'TI_BLD',        teb_ti_bld(1))
+  CALL CSV_ADD(out_row, 'Q_CANYON',      teb_qcanyon(1))
+  CALL CSV_ADD(out_row, 'P_CANYON',      XPS(1))
+  CALL CSV_ADD(out_row, 'U_CANYON',      teb_wind_canyon(1))
+  CALL CSV_ADD(out_row, 'U_CAN_PED',     teb_u_can_ped(1))
+  CALL CSV_ADD(out_row, 'U_CAN_10M',     teb_u_can_10m(1))
+  CALL CSV_ADD(out_row, 'H_TOWN',        teb_shfl(1))
+  CALL CSV_ADD(out_row, 'LE_TOWN',       teb_lhfl(1))
+  CALL CSV_ADD(out_row, 'RN_TOWN',       teb_rn_town(1))
+  CALL CSV_ADD(out_row, 'HVAC_COOL',     teb_hvac_cool(1))
+  CALL CSV_ADD(out_row, 'HVAC_HEAT',     teb_hvac_heat(1))
+  CALL CSV_ADD(out_row, 'WIND_TOP',      teb_wind_top(1))
+  CALL CSV_ADD(out_row, 'USTAR_TOWN',    teb_ustar_town(1))
+  CALL CSV_ADD(out_row, 'ALB_TOWN',      teb_alb_so(1))
+  CALL CSV_ADD(out_row, 'SOLAR_PROD',    teb_solar_prod(1))
+  CALL CSV_ADD(out_row, 'AHF_TRAFFIC',   ahf_traffic_now(1))
+  CALL CSV_ADD(out_row, 'GFLUX_TOWN',    teb_gflux(1))
+  CALL CSV_ADD(out_row, 'H_WASTE',       teb_hwaste(1))
+  CALL CSV_ADD(out_row, 'SOLAR_ZENITH',  XZENITH(1) * 180. / XPI)
+  CALL CSV_ADD(out_row, 'SOLAR_ELEV',    90. - XZENITH(1) * 180. / XPI)
+  CALL CSV_ADD(out_row, 'SOLAR_AZIM',    MOD(XAZIM(1) * 180. / XPI + 360., 360.))
+  CALL CSV_ADD(out_row, 'Forc_TA',       t(1))
+  CALL CSV_ADD(out_row, 'Forc_QA',       qv(1)*rho(1))
+  CALL CSV_ADD(out_row, 'Forc_QV',       qv(1))
+  CALL CSV_ADD(out_row, 'Forc_U',        u(1))
+  CALL CSV_ADD(out_row, 'Forc_V',        v(1))
+  CALL CSV_ADD(out_row, 'Forc_PS',       ps(1))
+  CALL CSV_ADD(out_row, 'Forc_RHOA',     rho(1))
+  CALL CSV_ADD(out_row, 'Forc_RAIN',     prr_con(1))
+  CALL CSV_ADD(out_row, 'Forc_SNOW',     prs_con(1))
+  CALL CSV_ADD(out_row, 'Forc_LW',       lwd_s(1))
+  CALL CSV_ADD(out_row, 'Forc_DIR_SW',   swdir_s(1))
+  CALL CSV_ADD(out_row, 'Forc_SCA_SW',   swdifd_s(1))
   ! Diagnose the wind-from azimuth from the interpolated forcing vector.
   IF (u(1) == 0. .AND. v(1) == 0.) THEN
     forc_dir = XUNDEF
   ELSE
     forc_dir = MODULO(180. + ATAN2(u(1),v(1))*180./XPI, 360.)
   END IF
-  CALL CSV_APPEND(out_line, forc_dir)
-  WRITE(fu_out,'(A)') TRIM(out_line)
+  CALL CSV_ADD(out_row, 'Forc_DIR',      forc_dir)
+  CALL CSV_WRITE(fu_out, out_row, expected_ncol)
+  IF (out_row%lheader) WRITE(*,*) '  Output columns: ', TRIM(out_row%header)
 END DO
 
 !  DEALLOCATE variables
@@ -1206,8 +1140,8 @@ WRITE(*,*) ' '
 !
 
 !===============================================================================
-! Internal procedures: I/O machinery (CSV output and namelist diagnostics)
-!  ported from the dev tree (src_dev), identical source
+! Internal procedures for namelists, dates, usage and external surfaces.
+! CSV formatting is provided by TEB_CSV.
 !===============================================================================
 CONTAINS
 
@@ -1363,18 +1297,4 @@ teb_qvfl_gr(:)   = teb_lhfl_gr(:) / XLVTT
 teb_runoff_gr(:) = 0.
 END SUBROUTINE PCD_GREENROOF
 
-SUBROUTINE CSV_APPEND(line, value)
-CHARACTER(LEN=*), INTENT(INOUT) :: line
-REAL, INTENT(IN) :: value
-CHARACTER(LEN=64) :: buf
-INTEGER :: l
-WRITE(buf,*) value
-l = LEN_TRIM(line)
-IF (l + 1 + LEN_TRIM(ADJUSTL(buf)) > LEN(line)) THEN
-  WRITE(*,*) 'ERROR: output line is too long, increase the size of out_line'
-  STOP 1
-END IF
-line(l+1:l+1) = out_sep
-line(l+2:) = TRIM(ADJUSTL(buf))
-END SUBROUTINE CSV_APPEND
 END PROGRAM run_teb_offline

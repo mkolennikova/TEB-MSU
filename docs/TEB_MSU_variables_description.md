@@ -102,16 +102,18 @@ for reading `&tebopts` in a coupled host.
 | `teb_ctype_greenroof` | Character | `'PROXY_NEW'` / `'PROXY_OLD'` / `'EXT'` / `'EXT_NEU'` | `'PROXY_NEW'` | — | [Greenroof scheme](#25-garden-and-greenroof-schemes). |
 | `teb_hroad_dir` | Character | `'UNIF'` / `'ORIE'` | `'UNIF'` | — | Uniform road orientations or the specified canyon azimuth. |
 | `teb_wall_opt` | Character | `'UNIF'` / `'TWO'` | `'UNIF'` | — | One wall energy balance or two opposite walls. |
-| `teb_lwrite_output` | Logical | True / False | `.TRUE.` | — | Write the main per-cell CSV; [files](#31-files-and-time-sampling). |
-| `teb_lwrite_emu` | Logical | True / False | `.TRUE.` | — | Write external-surface emulator CSV. |
-| `teb_lwrite_runoff` | Logical | True / False | `.TRUE.` | — | Write interval-mean road and roof runoff. |
+| `teb_lwrite_output` | Logical | True / False | `.TRUE.` | — | Write the [main CSV](#31-files-and-time-sampling). Required to be true in `src_ctrl`. |
+| `teb_lwrite_emu` | Logical | True / False | `.TRUE.` | — | Write a separate [emulator CSV](#38-external-surface-emulators) in `src_dev`. |
+| `teb_lwrite_runoff` | Logical | True / False | `.TRUE.` | — | Write a separate [runoff CSV](#39-runoff) in `src_dev`. |
 | `teb_lwrite_test_dump` | Logical | True / False | `.FALSE.` | — | Write full API input/output dumps and their schema. |
 
 The 31 options shared with `src_ctrl` include switches whose only supported
 value in that tree is the default. Keep `nvec=1`, `teb_lcbs_scheme=.FALSE.`
-and `teb_lwrite_test_dump=.FALSE.`. The control driver writes one merged CSV
-for the model, external surfaces and runoff, so `teb_lwrite_output`,
-`teb_lwrite_emu` and `teb_lwrite_runoff` must all stay `.TRUE.`.
+and `teb_lwrite_test_dump=.FALSE.`. In `src_ctrl`, `teb_lwrite_output`,
+`teb_lwrite_emu` and `teb_lwrite_runoff` must all stay `.TRUE.`. The last two
+switches are accepted for namelist compatibility only. The control driver
+writes `TEB_output.csv` and `materials.csv` and exports no emulator or runoff
+columns. In `src_dev` the three switches operate independently.
 Only `src_dev` accepts the three layer counts, the two CBS H/W parameters,
 the two dynamic corrections and the two vegetation roughness ratio selectors.
 
@@ -860,22 +862,30 @@ thickness and conductivity profiles. Keep the same material configuration on res
 
 ### 3.1 Files and Time Sampling
 
-CSV files use a semicolon separator and a header row. `B` is the block
-number and `C` the cell ID in input order. IDs remain stable through a
-diagnostic permutation; inactive cells produce no computed output.
+Both main CSVs contain TEB diagnostics, solar position and atmospheric
+forcing. Garden and green roof diagnostics computed by TEB belong to the
+main file. The `EMU_*` and `RUNOFF_*` fields have separate files in `src_dev`.
+CSV fields are separated by semicolons.
 
-| File | Contents |
-| --- | --- |
-| `TEB_output_b<B>_c<C>.csv` | Main model diagnostics, solar position and forcing. |
-| `TEB_emu_b<B>_c<C>.csv` | External-surface emulator diagnostics. |
-| `TEB_runoff_b<B>_c<C>.csv` | Interval-mean road/roof runoff. |
-| `cells.csv` | Cell IDs, storage positions and activity. |
-| `parameters.csv` | Expanded per-cell configuration at the start of a run segment. |
-| `materials.csv` | Roof (`rf`), road (`rd`), wall (`wl`) and floor (`fl`) layer depths and thermal properties by block and original cell ID. Written by both trees. |
-| `fields.csv` / `records.bin` | Optional schema and full-precision API before/after dump. |
+| File | Tree | Contents |
+| --- | --- | --- |
+| `TEB_output.csv` | `src_ctrl` | One cell, fixed set of 40 columns including `time`. |
+| `TEB_output_b<B>_c<C>.csv` | `src_dev` | 144 columns including `time`, plus two HVAC columns with BEM and one production column with solar panels. |
+| `TEB_emu_b<B>_c<C>.csv` | `src_dev` | External-surface emulator diagnostics. |
+| `TEB_runoff_b<B>_c<C>.csv` | `src_dev` | Interval-mean road and roof runoff. |
+| `cells.csv` | `src_dev` | Cell IDs, storage positions and activity. |
+| `parameters.csv` | `src_dev` | Expanded per-cell configuration at the start of a run segment. |
+| `materials.csv` | Both | Layer depths and thermal properties by block, original cell ID, surface and layer. |
+| `fields.csv` / `records.bin` | `src_dev` | Optional schema and full-precision API before/after dump. |
 
-For one block with one cell, emulator/runoff files are `TEB_emu.csv` and
-`TEB_runoff.csv`. The main model file includes the block/cell suffix.
+In `src_dev`, `B` is the block number and `C` the cell ID in input order.
+IDs remain stable through a diagnostic permutation. Inactive cells produce
+no computed output. For one block with one cell the auxiliary files are
+`TEB_emu.csv` and `TEB_runoff.csv`. The main file retains the block/cell suffix.
+
+Both trees write `materials.csv` in roof (`rf`), road (`rd`), wall (`wl`)
+and floor (`fl`) order for each cell. The columns are `block`, `cell`,
+`surface`, `layer` (one-based), `depth` (m), `hcap` (J/m³/K) and `hcon` (W/m/K).
 The six scalar material entries in `parameters.csv` and the API dump show
 the outermost layer. Both outputs include each layer thickness by cell.
 Use `materials.csv` for the complete profiles of all three properties.
@@ -889,13 +899,19 @@ corresponding numeric dump fields always show the resolved ratios, even
 when they come from fixed options. On restart use the same parameter file.
 The offline driver restores vegetation ratios by the saved cell IDs.
 
-All CSV streams use the forcing interval `forc_step`. The `time` column is
-the end of the interval in UTC: `t0 + k*forc_step`. A complete file-forcing
-run writes `nsteps-1` rows; the initial state at `t0` is not an output row.
+Both trees write the main CSV header once, immediately before the first
+sample in each file. A file opened without reaching that sample stays
+empty, including when `src_ctrl` stops while reading the initial forcing.
+Each later sample must have the same number of numeric fields. A mismatch
+stops the run before the inconsistent row is written.
+
+Samples follow at `forc_step` intervals. The `time` column gives the
+interval end `t0 + k*forc_step` in UTC (`YYYY-MM-DD hh:mm:ss`). A complete
+file-forcing run writes `nsteps-1` data rows starting at `t0 + forc_step`.
 Main diagnostics are sampled after the model call, emulator diagnostics
 after the external-surface update, and runoff is averaged over substeps.
 
-Restart writes a separate segment and preserves timestamps, cell IDs and
+In `src_dev` a restart writes a separate segment and preserves timestamps, cell IDs and
 partly accumulated runoff. Join segments with one CSV header.
 Undefined values are marked `XUNDEF`; coefficients of disabled paths can be zero.
 
@@ -917,8 +933,8 @@ Undefined values are marked `XUNDEF`; coefficients of disabled paths can be zero
 | `Z0_TOWN_NEUTRAL_FALLBACK` | 0 or 1 | `1` when enabled town corrections use neutral values because the previous stability estimate is invalid (`src_dev`). |
 | `ZD_TOWN` | m | Town displacement height supplied to the wind and bulk drag calculations for the reported substep (`src_dev`). |
 | `ZD_TOWN_NEUTRAL` | m | Neutral town displacement height resolved from `teb_ctype_zd_town` (`src_dev`). |
-| `HVAC_COOL`, `HVAC_HEAT` | W/m²(building) | BEM cooling/heating energy consumption; written with `BEM`. |
-| `SOLAR_PROD` | W/m²(building) | Solar-panel energy production; written when panels are enabled. |
+| `HVAC_COOL`, `HVAC_HEAT` | W/m²(building) | BEM cooling/heating energy consumption. Always present in `src_ctrl`, present with `BEM` in `src_dev`. |
+| `SOLAR_PROD` | W/m²(building) | Solar-panel energy production. Always present in `src_ctrl`, present with panels enabled in `src_dev`. |
 | `AHF_TRAFFIC` | W/m² | Traffic sensible heat flux after its daily modulation. |
 | `H_WASTE`, `LE_WASTE` | W/m² | Building sensible and latent waste heat. |
 | `GFLUX_TOWN` | W/m² | Town ground/conduction heat-flux diagnostic. |
@@ -1031,6 +1047,11 @@ The offline CSV reports `Forc_DIR` from `Forc_U=u` and `Forc_V=v` using
 `modulo(180 + atan2(u,v) * 180/pi, 360)`, with `atan2` in radians.
 The control driver appends the column at the end of `TEB_output.csv`.
 
+Both offline drivers pass the full rain and snow rates in `prr_con`
+and `prs_con`. The two CSV precipitation fields use those arguments
+directly. If a host supplies separate grid-scale rates to the `src_dev`
+API, those rates are excluded from `Forc_RAIN` and `Forc_SNOW`.
+
 | Column | Units | Meaning |
 | --- | --- | --- |
 | `Forc_TA` | K | Air temperature. |
@@ -1047,8 +1068,10 @@ The control driver appends the column at the end of `TEB_output.csv`.
 
 ### 3.8 External Surface Emulators
 
-These fields are written to the emulator CSV for enabled external
-surfaces. The updated emulator state supplies the next TEB substep.
+In `src_dev`, `teb_lwrite_emu=.TRUE.` creates the emulator CSV for each
+active cell. The first sample writes the header and data for enabled
+external surfaces. With no external emulator fields the file stays empty.
+The updated emulator state supplies the next TEB substep.
 
 | Column | Units | Meaning |
 | --- | --- | --- |
@@ -1064,6 +1087,9 @@ surfaces. The updated emulator state supplies the next TEB substep.
 | `EMU_GR_TS`, `EMU_GR_RN`, `EMU_GR_H`, `EMU_GR_LE`, `EMU_GR_EVAP` | K; W/m²; W/m²; W/m²; kg/(m² s) | Updated greenroof state, net radiation and surface fluxes. |
 
 ### 3.9 Runoff
+
+In `src_dev`, `teb_lwrite_runoff=.TRUE.` writes these rates to the runoff
+CSV for each active cell. Each average includes all substeps of the interval.
 
 | Column | Units | Meaning |
 | --- | --- | --- |

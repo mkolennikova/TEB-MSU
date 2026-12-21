@@ -205,13 +205,10 @@ uses this format with `nvec=1`, the number of cells supported by `src_ctrl`.
 Both offline drivers reject `&tebparam` with a migration hint. See the
 [parameter migration instructions](docs/TEB_MSU_variables_description.md#21-input-rules).
 
-Each active cell produces `TEB_output_b<B>_c<C>.csv`,
-`TEB_emu_b<B>_c<C>.csv` and `TEB_runoff_b<B>_c<C>.csv`. Single-column, single-block
-runs retain `TEB_emu.csv` and `TEB_runoff.csv`. Main and emulator diagnostics
-retain their existing sample timing; runoff is averaged over the forcing
-interval independently for each cell. `cells.csv` and `parameters.csv` identify
-the columns and their expanded configuration. Detailed controls and output
-semantics are in [the variables description](docs/TEB_MSU_variables_description.md).
+In `src_dev` the main, emulator and runoff CSV streams can be enabled
+independently for active cells. `cells.csv` and `parameters.csv` identify
+the columns and their expanded configuration. See the
+[file names and sampling rules](docs/TEB_MSU_variables_description.md#31-files-and-time-sampling).
 
 The optional `-config <block_test.nml>` adds diagnostic controls: synthetic
 forcing, perturbations, masks, permutations and checkpoint/restart. Physics is
@@ -255,7 +252,7 @@ The Fortran sources are split into two independent trees, each with its own `Mak
 | `src_dev/` | development line (branch `MV_devs`) with the modern I/O | `<BUILD_ROOT>/lib/libteb.a` and `<BUILD_ROOT>/bin/TEB_offline_dev.exe` |
 | `src_ctrl/` | control line based on the first commit `582c3ab`, with common D7–D9 fixes and single-cell namelist input | executable selected with absolute external `OBJDIR` and `EXEC` |
 
-Both trees share the namelist readers and canyon geometry functions in
+Both trees share the namelist readers, canyon geometry and CSV formatting in
 `src_common/` as well as `tests/`, `python/` and `docs/`. The
 [comparison test](python_tests/ctrl_dev_base_test/README.md) matches the
 common fields in `TEB_output.csv` (ctrl) and `TEB_output_b1_c1.csv` (dev).
@@ -343,24 +340,28 @@ describe how to reproduce earlier runs that relied on implicit settings.
 
 ### Model Output
 
-Each owner writes its own files into `<output_dir>` (`-output <dir>` on the command
-line, `output/` by default):
+Use `-output <dir>` to select the output directory. In both trees the main
+time series contains model diagnostics, solar position and atmospheric
+forcing. The `src_dev` driver writes emulator and runoff data separately.
 
-| file | written by | content |
+| File | Written by | Contents |
 | --- | --- | --- |
-| `TEB_output_b<block>_c<cell>.csv` | TEB (`TEB_LOG`) | the universal table of the cell: time, model variables and the atmospheric forcing used at that step (`Forc_*`), one line per forcing step |
-| `TEB_emu.csv` | driver | the columns of the external garden/green-roof emulator (`EMU_*`), only for the `EXT`/`EXT_NEU` configurations |
-| `TEB_runoff.csv` | driver | the road and roof runoff accumulated over the sub-steps of each forcing step |
+| `TEB_output.csv` | `src_ctrl` driver | Main time series for one cell, with 40 columns including `time`. |
+| `TEB_output_b<block>_c<cell>.csv` | `src_dev` library (`TEB_LOG`) | Main time series for each selected cell. Options determine the columns. |
+| `TEB_emu.csv` | `src_dev` driver | External garden and green roof emulator diagnostics (`EMU_*`). |
+| `TEB_runoff.csv` | `src_dev` driver | Mean road and roof runoff rates over each forcing interval. |
+| `materials.csv` | Both trees | Applied layer depths, heat capacities and conductivities. |
 
-All three are semicolon-separated with a header line. The first column of the universal
-table is `time` (ISO 8601, the end of the forcing interval, e.g. `2004-02-20 00:30:00`);
-the list of its columns depends on the model options (e.g. `HVAC_*` only with the
-Building Energy Model, `SOLAR_PROD` only with solar panels) and is printed once per run
-as the `Output columns:` line of the console.
+Time series use a semicolon separator and start with `time`, the end of
+the forcing interval in UTC (e.g. `2004-02-20 00:30:00`). Both trees write
+the main CSV header with the first sample. The emulator and runoff names
+above apply to one block with one cell. See the
+[output reference](docs/TEB_MSU_variables_description.md#31-files-and-time-sampling)
+for block suffixes, optional streams and metadata.
 
-The console belongs to the driver: banner, namelist diagnostics, progress and the final
-line. The model itself prints only errors and the `Output columns:` line; `-verbose`
-adds its configuration dump, printed once per run.
+The driver prints the banner, namelist diagnostics, progress and final
+status. The first main sample triggers the `Output columns:` line once
+per run. Use `-verbose` to include the model configuration dump.
 
 The Python utility [`python/output_utils.py`](python/output_utils.py) reads this file (the
 `Forc_*` columns it contains are used as the forcing overlay in the plots) as well as the
