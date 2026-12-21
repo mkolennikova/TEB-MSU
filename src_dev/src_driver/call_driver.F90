@@ -73,7 +73,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IHOUR, IMIN, ISEC, &
 !        Diagnose town displacement from the same stability history.
 !        Couple canyon UTCI to pedestrian radiation, wind and humidity.
 !      12/2026 -- mvarentsov
-!        Read the traffic UTC offset from the current column.
+!        Read traffic and occupancy offsets from the current column.
 !        Pass read-only options and use the timestamp in the forcing.
 !        Diagnose speed and direction from the wind components and apply
 !        the calm threshold before the canyon profile and surface exchange.
@@ -150,7 +150,7 @@ TYPE(TEB_EXT_SURF_t), INTENT(IN) :: EXT
 REAL,DIMENSION(1), INTENT(OUT) :: ZCH_GD    !OUT garden transfer coefficient for heat (external model)
 REAL,DIMENSION(1), INTENT(INOUT) :: ZCD_GD  !INOUT previous/new garden momentum coefficient (external model)
 
-! (P-C4) solar-panel and road-irrigation inputs moved into TPN/TIR by TEB_FILL_PARAMS
+! Solar panel and road irrigation inputs are supplied in TPN and TIR.
 
 ! Input/Output prognostic variables
 ! Input/Output semi-prognostic variables 
@@ -266,8 +266,8 @@ IF (TEB_LOG_VERBOSE_FIRST()) THEN
   PRINT*, '    BPARAMS%XCOP_RAT(icell:icell)      = ', BPARAMS%XCOP_RAT(icell)
   PRINT*, '    BPARAMS%XGR(icell:icell)           = ', BPARAMS%XGR(icell)
   PRINT*, '    TPARAMS%XRESIDENTIAL(icell:icell)  = ', TPARAMS%XRESIDENTIAL(icell)
-  PRINT*, '    TPARAMS%XDT_RES       = ', TPARAMS%XDT_RES
-  PRINT*, '    TPARAMS%XDT_OFF       = ', TPARAMS%XDT_OFF
+  PRINT*, '    TPARAMS%XDT_RES       = ', TPARAMS%XDT_RES(icell)
+  PRINT*, '    TPARAMS%XDT_OFF       = ', TPARAMS%XDT_OFF(icell)
   PRINT*, '    BPARAMS%XCAP_SYS_HEAT(icell:icell) = ', BPARAMS%XCAP_SYS_HEAT(icell)
   PRINT*, '    BOPTS%CNATVENT     = ', BOPTS%CNATVENT
   PRINT*, '    BOPTS%CCOOL_COIL    = ', BOPTS%CCOOL_COIL

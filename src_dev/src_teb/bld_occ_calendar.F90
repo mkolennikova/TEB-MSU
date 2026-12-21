@@ -25,7 +25,7 @@ SUBROUTINE BLD_OCC_CALENDAR(TPTIME, PTSUN, TSTATE, BSTATE, PQIN_FRAC, PTCOOL_TAR
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
 !!      12/2026 -- mvarentsov
-!!        Read setpoints and internal gains from the building inputs.
+!!        Use building setpoints and gains with cell-specific offsets.
 USE MODD_TEB_n, ONLY : TEB_t
 USE MODD_BEM_n, ONLY : BEM_t
 !
@@ -109,7 +109,7 @@ DO JJ =1,SIZE(PTSUN)
       ZTOD_BEG(JJ) =  9. * 3600.      !  9 UTC - WINTER time
       ZTOD_END(JJ) = 17. * 3600.      ! 17 UTC - WINTER time
     END IF
-    ZDT(JJ) = TPARAMS%XDT_RES
+    ZDT(JJ) = TPARAMS%XDT_RES(JJ)
     !
   ELSE
     !     
@@ -120,7 +120,7 @@ DO JJ =1,SIZE(PTSUN)
       ZTOD_BEG(JJ) =  0. * 3600.      !   0 UTC
       ZTOD_END(JJ) = 24. * 3600.      !  24 UTC
     END IF
-    ZDT(JJ) = TPARAMS%XDT_OFF
+    ZDT(JJ) = TPARAMS%XDT_OFF(JJ)
     !
   END IF
 ! adjustment of unoccupied TOD based on time scheme

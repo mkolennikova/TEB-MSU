@@ -130,6 +130,30 @@ a key preserves its default or allows the model to derive it. For example,
 Only the ten [profile keys](#21-input-rules) accept several values without
 indices. In `src_dev`, use `(:)` for a list of values by cell.
 
+**Mapping to the `src_dev` API.** The offline driver expands these keys into
+two [read-only blocks](TEB_MSU_containers.md#3-container-layer-teb_host-module)
+before calling `teb_interface`. Each row below lists inputs and components
+in matching order. For surface fields, replace `*` with `rf`, `rd` or `wl`
+in the key and `ROOF`, `ROAD` or `WALL` in the component.
+
+| Offline input | Block | Component |
+| --- | --- | --- |
+| `urb_h_bld`, `urb_fr_bld`, `urb_h2w`, `teb_road_dir` | `TPARAMS` | `XBLD_HEIGHT`, `XBLD`, `XCAN_HW_RATIO`, `XROAD_DIR` |
+| `fr_garden`, `teb_frac_gr`, `teb_fai` | `TPARAMS` | `XGARDEN`, `XGREENROOF`, `XFAI` |
+| `urb_alb_*_so`, `urb_emis_*` or `1 - urb_alb_*_th` | `TPARAMS` | `XALB_*`, `XEMIS_*` |
+| `urb_hcap_*`, `urb_hcon_*`, `urb_d_*` | `TPARAMS` | `XHC_*`, `XTC_*`, `XD_*` |
+| `urb_z0_rd`, `urb_z0_rf`, `urb_z0_snow` | `TPARAMS` | `XZ0_ROAD`, `XZ0_ROOF`, `XZ0_SNOW` |
+| `teb_zresidential`, `teb_dt_res`, `teb_dt_off` | `TPARAMS` | `XRESIDENTIAL`, `XDT_RES`, `XDT_OFF` |
+| `ahf_traffic`, `ahf_industry`, `teb_utc_hour` | `TPARAMS` | `XH_TRAFFIC_MEAN`, `XH_INDUSTRY`, `NUTC_HOUR` |
+| `teb_frac_gz`, `teb_tcool_target`, `teb_theat_target` | `BPARAMS` | `XGR`, `XTCOOL_TARGET`, `XTHEAT_TARGET` |
+| `teb_bem_inf`, `teb_bem_vent` | `BPARAMS` | `XINF`, `XV_VENT` |
+| `teb_cap_sys_heat`, `teb_bem_cop` | `BPARAMS` | `XCAP_SYS_HEAT`, `XCOP_RAT` |
+
+The remaining [TEB](TEB_MSU_containers.md#53-tparams--teb-parameters-teb_params_t-42-param--4-flux)
+and [BEM](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-39-param)
+inputs have allocation defaults and no namelist keys. The tables below
+give the offline defaults. The API accepts resolved values in cell order.
+
 #### 1.2.1 Basic Building Characteristics
 
 | Variable | Type | Units / values | Default | List | Description |
@@ -215,7 +239,7 @@ supply three arrays of length `nvec`.
 | --- | --- | --- | --- | --- | --- |
 | `ahf_traffic` | Real | W/m² | `0.0` | ✓ | Traffic sensible heat-flux parameter. |
 | `ahf_industry` | Real | W/m² | `0.0` | ✓ | Industrial sensible heat-flux parameter. |
-| `teb_utc_hour` | Integer | h | `3` | — | Time-zone offset for the traffic daily cycle. |
+| `teb_utc_hour` | Integer | h | `3` | — | Time-zone offset for the traffic daily cycle. One scalar offline, broadcast to `TPARAMS%NUTC_HOUR(:)` in `src_dev`. A direct API caller may supply a different offset for each cell. |
 
 #### 1.2.6 Wind Inside Urban Canopy
 
@@ -828,8 +852,8 @@ In `src_dev`, `teb_nroof_layer`, `teb_nwall_layer` and `teb_nroad_layer` in
 `&tebopts` select a positive layer count per surface, common to all cells.
 All three default to five. In `src_ctrl` each surface has five layers.
 The floor and internal mass retain their fixed five layers in both trees.
-In `src_dev`, the floor entries in `materials.csv` and the calculation use
-the same [building input defaults](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-39-param).
+In `src_dev`, both `materials.csv` and the calculation use the floor profiles
+in [`BPARAMS`](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-39-param).
 
 In both trees `urb_d_*` (layer thickness in m), `urb_hcap_*` (volumetric
 heat capacity in J/(m³ K)) and `urb_hcon_*` (conductivity in W/(m K)) follow

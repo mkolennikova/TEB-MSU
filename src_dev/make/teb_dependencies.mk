@@ -28,6 +28,7 @@ $(OBJDIR)/teb_options_io.o: src_api/teb_options_io.F90 \
     $(OBJDIR)/modd_bem_optionn.o
 
 $(OBJDIR)/sfc_teb.o: src_api/sfc_teb.F90 \
+    $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/teb_options_io.o \
     $(OBJDIR)/teb_host.o \
     $(OBJDIR)/teb_log.o \
@@ -198,6 +199,7 @@ $(OBJDIR)/modd_teb_paneln.o: src_struct/modd_teb_paneln.F90 \
     $(OBJDIR)/hook.o
 
 $(OBJDIR)/modd_teb_paramsn.o: src_struct/modd_teb_paramsn.F90 \
+    $(OBJDIR)/modd_surf_par.o \
     $(OBJDIR)/hook.o
 
 $(OBJDIR)/modd_tebn.o: src_struct/modd_tebn.F90 \
@@ -1044,8 +1046,7 @@ OFFLINE_MODULES := \
 # Shared offline modules are consumers of the archive, never archive members.
 $(OFFLINE_OBJDIR)/teb_offline_host.o: src_offline/teb_offline_host.F90 \
     $(OBJDIR)/teb_namelist_io.o \
-    $(OBJDIR)/modd_teb_paramsn.o \
-    $(OBJDIR)/sfc_teb.o $(OBJDIR)/teb_host.o $(OBJDIR)/teb_log.o \
+    $(OBJDIR)/sfc_teb.o \
     $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_csts.o $(OBJDIR)/modi_ini_csts.o \
     $(OBJDIR)/mode_thermos.o $(OBJDIR)/modi_garden.o \
@@ -1068,7 +1069,6 @@ $(OFFLINE_OBJDIR)/teb_offline_surfaces.o: src_offline/teb_offline_surfaces.F90 \
     $(OBJDIR)/sfc_teb.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
 $(OFFLINE_OBJDIR)/teb_offline_output.o: src_offline/teb_offline_output.F90 \
-    $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/sfc_teb.o \
     $(OBJDIR)/teb_csv.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o

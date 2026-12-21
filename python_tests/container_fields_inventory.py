@@ -7,7 +7,7 @@ The declaring type distinguishes a column input from an internal parameter.
   * `param` - configuration and static parameters (namelist keys, geometry,
     material properties, BEM parameters).
   * `flux`  - the four anthropogenic heat flux inputs, including the two
-    latent heat fluxes that the host currently sets to zero.
+    latent heat fluxes that default to zero.
   * `state` - prognostic state carried across sub-steps (layer temperatures,
     water and snow reservoirs, canyon air, indoor air);
   * `work`  - clock and per-step workspace (date, time step, autosize helpers,
@@ -19,7 +19,8 @@ The declaring type distinguishes a column input from an internal parameter.
 The category of every live field is listed in `CATEGORY` below (the contract);
 the script verifies that
 
-  * the TEB and BEM parameter types inherit the expected input fields,
+  * the TEB and BEM parameter types inherit the expected allocatable inputs,
+  * column copies transfer every input exactly once, including complete profiles,
   * each parameter in these types has a writer in the preparation code
     when --enforce-param is used,
   * every declared field is either categorised or reported as `dead`, and
@@ -55,8 +56,8 @@ BOOKKEEPING = {'alloc_teb_struct.F90', 'dealloc_teb_struct.F90'}
 OWNER_BY_TYPE = {
     'TEB_OPTIONS_t': {'teb_options_io.F90'},
     'BEM_OPTIONS_t': {'teb_options_io.F90'},
-    'TEB_PARAMS_INP_t': {'teb_host.F90', 'modd_teb_paramsn.F90', 'sfc_teb.F90'},
-    'BEM_PARAMS_INP_t': {'teb_host.F90', 'modd_bem_paramsn.F90'},
+    'TEB_PARAMS_INP_t': {'modd_teb_paramsn.F90', 'teb_offline_namelists.F90', 'teb_offline_host.F90'},
+    'BEM_PARAMS_INP_t': {'modd_bem_paramsn.F90', 'teb_offline_namelists.F90'},
     'TEB_PARAMS_t': {'teb_host.F90', 'bem_morpho.F90'},
     'BEM_PARAMS_t': {'bem_morpho.F90'},
     'TEB_PANEL_t': {'teb_host.F90'},
@@ -214,6 +215,13 @@ def type_fields(path: Path, typ: str) -> list:
         if (block[1] or '').upper() != parent.upper():
             sys.exit(f'{owner}: expected parent {parent or "none"}, found {block[1] or "none"}')
         declared = set()
+        if owner != typ:
+            routine = owner.removesuffix('_INP_t') + '_COPY_COLUMN'
+            copy = re.search(rf'(?ims)^SUBROUTINE\s+{routine}\b(.*?)^END SUBROUTINE', source_code(text))
+            if not copy:
+                sys.exit(f'{owner}: missing {routine}')
+            assignments = [''.join(line.upper().split()) for line in copy[1].splitlines()
+                           if re.match(r'(?i)^\s*YDEST\s*%', line)]
         for line in block[2].splitlines():
             code, _, comment = line.partition('!')
             m = DECL.search(code)
@@ -224,7 +232,17 @@ def type_fields(path: Path, typ: str) -> list:
                 sys.exit(f'{typ}: duplicate component {field} in {path}')
             seen.add(field)
             declared.add(field)
+            if owner != typ:
+                dims = re.search(r'(?i)\bDIMENSION\s*\(([^)]*)\)', code)
+                if not re.search(r'(?i)\bALLOCATABLE\b', code) or not dims:
+                    sys.exit(f'{owner}%{field}: expected allocatable block input')
+                tail = ',:' * dims[1].count(',')
+                expected = f'YDEST%{field}(KDEST{tail})=YSRC%{field}(KSRC{tail})'
+                if assignments.count(expected) != 1:
+                    sys.exit(f'{routine}: expected one complete copy of {field}')
             fields.append((owner, field, comment.strip()))
+        if owner != typ and len(assignments) != len(declared):
+            sys.exit(f'{routine}: unexpected extra writes to the destination column')
         if typ in PARENTS:
             missing = set().union(*CATEGORY[owner].values()) - declared
             if missing:
@@ -250,15 +268,12 @@ def source_code(text: str) -> str:
 
 @lru_cache(maxsize=None)
 def parameter_outputs(code: str) -> set:
-    """Identify output arguments of the two calls that fill TPARAMS fields."""
-    output_indices = {'URB_AERO_PARAMS': (-2, -1), 'COPY_MATERIAL_PROFILE': (0,)}
+    """Identify the two neutral lengths written through URB_AERO_PARAMS."""
     outputs = set()
-    for name, args in re.findall(r'\bCALL\s+(URB_AERO_PARAMS|COPY_MATERIAL_PROFILE)\s*\((.*)\)', code, re.I):
-        # These calls use array sections. Strip their subscripts before
-        # splitting arguments so commas in XFAI(K:K,:) stay inside one item.
+    for args in re.findall(r'\bCALL\s+URB_AERO_PARAMS\s*\((.*)\)', code, re.I):
+        # Keep commas inside array sections out of the argument split.
         actuals = re.sub(r'\([^()]*\)', '', args).split(',')
-        for index in output_indices[name.upper()]:
-            outputs.add(actuals[index].strip().upper())
+        outputs.update(arg.strip().upper() for arg in actuals[-2:])
     return outputs
 
 
@@ -266,7 +281,10 @@ def scan(field: str, prefix: str, src: dict, own_module: str, parent: str = '') 
     """(references outside the bookkeeping, files that assign to the field)."""
     # TPARAMS%XBLD and TPARAMS%TEB_PARAMS_INP_t%XBLD refer to the same field.
     component = rf'(?i:{parent}%)?' if parent else ''
-    pattern = rf'\b{prefix}%{component}{field}\b'
+    # sfc_teb imports the one-cell workspace under aliases, distinct from
+    # the public input arguments and the offline block components.
+    names = {'TPARAMS': '(?:TPARAMS|TCOL)', 'BPARAMS': '(?:BPARAMS|BCOL)'}
+    pattern = rf'\b{names.get(prefix, prefix)}%{component}{field}\b'
     use = re.compile(pattern, re.I)
     write = re.compile(pattern + r'\s*(\([^)]*\))?\s*=(?!=)', re.I)
     refs, writers = 0, []
@@ -275,16 +293,15 @@ def scan(field: str, prefix: str, src: dict, own_module: str, parent: str = '') 
             continue
         text = source_code(text)
         if name == own_module:
-            # Count defaults as writes, but require an independent use to
-            # keep a field live. Ignore pointer bookkeeping in the module.
+            # Every inherited field has a verified column copy here.
+            # Allocation, copies and defaults alone cannot keep a field live.
             if parent:
-                defaults = re.search(r'(?ims)^SUBROUTINE \w+_PARAMS_SET_DEFAULTS\b(.*?)^END SUBROUTINE', text)
-                if defaults and re.search(rf'(?im)^\s*Y\w+%{field}\b\s*(?:\([^)]*\))?\s*=(?!=)', defaults[1]):
-                    writers.append(name)
+                writers.append(name)
             continue
         found = use.findall(text)
         if found:
-            refs += len(found)
+            if not (parent and (name.startswith('teb_offline_') or name == 'sfc_teb.F90')):
+                refs += len(found)
             if write.search(text) or (prefix == 'TPARAMS' and
                                       any(use.fullmatch(arg) for arg in parameter_outputs(text))):
                 writers.append(name)
@@ -379,8 +396,8 @@ def main() -> int:
             'The host loads column parameters and fluxes before each physics call.'
             ' BEM_MORPHO writes only derived geometry. WINDOW_DATA updates BSTATE.'
             ' The library reader builds `TOPTS` and `BOPTS` before the first step.'
-            ' The ownership check covers `param` and `flux` fields, including the outputs of'
-            ' `URB_AERO_PARAMS` and `COPY_MATERIAL_PROFILE`.', '']
+            ' The ownership check covers `param` and `flux` fields, the full column copies and'
+            ' the outputs of `URB_AERO_PARAMS`.', '']
     if violations:
         out += ['| type | field | category | assigned by |', '| --- | --- | --- | --- |']
         out += [f'| `{t}` | `{f}` | {c} | {w} |' for t, f, c, w in violations]

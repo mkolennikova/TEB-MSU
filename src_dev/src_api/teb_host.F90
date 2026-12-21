@@ -47,6 +47,7 @@
 !!        Leave wind speed and direction to the column driver.
 !!        Load column inputs before deriving geometry and neutral lengths.
 !!        Reuse the BEM floor count for cold-start cooling capacity.
+!!        Separate panel and irrigation inputs from block parameters.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
@@ -54,8 +55,8 @@
 !
 USE TEB_GEOMETRY, ONLY : TEB_WALL_AREA_INDEX
 USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t
-USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS, TEB_PARAMS_SET_DEFAULTS
-USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS, BEM_PARAMS_SET_DEFAULTS
+USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS
+USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS
 USE MODD_TEB_n,           ONLY : TEB_t
 USE MODD_BEM_n,           ONLY : BEM_t
 USE MODD_TEB_PANEL_n,     ONLY : TEB_PANEL_t
@@ -73,7 +74,6 @@ USE MODD_CSTS,            ONLY : XRD, XRV, XCPD, XP00, XG, XPI
 USE MODD_SURF_PAR,        ONLY : XUNDEF
 USE MODE_THERMOS,         ONLY : QSAT
 USE MODD_TEB_EXT_SURF_n,  ONLY : TEB_EXT_SURF_t, ALLOC_TEB_EXT_SURF, DEALLOC_TEB_EXT_SURF
-USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 IMPLICIT NONE
 !
 !
@@ -94,145 +94,29 @@ TYPE(TEB_EXT_SURF_t), SAVE :: EXT      ! external garden / greenroof surface (ho
 LOGICAL,              SAVE :: LTEB_HOST_ALLOC = .FALSE.
 !$OMP THREADPRIVATE(TPARAMS,TSTATE,BPARAMS,BSTATE,FORC,EXT,TPN,TIR,DMT,LTEB_HOST_ALLOC)
 
-! Shared depth profiles when the host supplies no layer thicknesses.
-REAL, PARAMETER :: TEB_DEFAULT_D_RF(5) = [0.001, 0.098, 0.132, 0.098, 0.001]
-REAL, PARAMETER :: TEB_DEFAULT_D_WL(5) = TEB_DEFAULT_D_RF
-REAL, PARAMETER :: TEB_DEFAULT_D_RD(5) = &
-  [0.001, 0.045296296, 0.092592593, 0.27777778, 0.83333333]
-!
 CONTAINS
-
-SUBROUTINE TEB_CHECK_LAYER_DEPTHS(HNAME, KLAYERS, PDEPTH)
-CHARACTER(LEN=*), INTENT(IN) :: HNAME
-INTEGER, INTENT(IN) :: KLAYERS
-REAL, OPTIONAL, INTENT(IN) :: PDEPTH(:)
-
-IF (KLAYERS < 1) ERROR STOP 'TEB: layer counts must be positive'
-IF (PRESENT(PDEPTH)) THEN
-  IF (SIZE(PDEPTH) /= KLAYERS) THEN
-    WRITE(*,'(A)') TRIM(HNAME)
-    ERROR STOP 'TEB: expected exactly one depth per layer'
-  END IF
-  IF (ANY(.NOT. IEEE_IS_FINITE(PDEPTH))) &
-    ERROR STOP 'TEB: layer depths must be finite'
-  IF (ANY(PDEPTH <= 0.)) ERROR STOP 'TEB: layer depths must be positive'
-ELSE IF (KLAYERS /= 5) THEN
-  WRITE(*,'(A)') TRIM(HNAME)
-  ERROR STOP 'TEB: explicit depths are required for nondefault layer counts'
-END IF
-END SUBROUTINE TEB_CHECK_LAYER_DEPTHS
-
 !
 !------------------------------------------------------------------------------
-!*      1.   FILL THE PARAMETER CONTAINERS
+!*      1.1  LOAD PANEL AND IRRIGATION INPUTS FOR THE ACTIVE CELL
 !------------------------------------------------------------------------------
+SUBROUTINE TEB_FILL_PANEL_IRRIG(PFR_PANEL, PSTART_M, PEND_M, PSTART_H, PEND_H, PSUM)
+REAL, INTENT(IN) :: PFR_PANEL  ! Panel fraction of the roof (-)
+REAL, INTENT(IN) :: PSTART_M   ! First month of the watering season
+REAL, INTENT(IN) :: PEND_M     ! Last month of the watering season
+REAL, INTENT(IN) :: PSTART_H   ! Start of the daily watering interval (h)
+REAL, INTENT(IN) :: PEND_H     ! End of the daily watering interval (h)
+REAL, INTENT(IN) :: PSUM       ! Daily road irrigation (mm)
 !
-SUBROUTINE TEB_FILL_PARAMS (KSTART, KEND, &
-                            teb_tcool_target, teb_theat_target, teb_frac_gz, teb_bem_inf, &
-                            teb_bem_vent, teb_cap_sys_heat, teb_bem_cop, &
-                            teb_road_dir, fr_garden, &
-                            teb_frac_gr, urb_fr_bld, urb_h2w, urb_h_bld, urb_alb_rf_so, &
-                            urb_alb_rd_so, urb_alb_wl_so, urb_alb_rd_th, urb_alb_rf_th, &
-                            urb_alb_wl_th, urb_z0_rd, urb_z0_rf, urb_z0_snow, &
-                            teb_zresidential, teb_dt_res, teb_dt_off, &
-                            ahf_industry, teb_utc_hour, teb_fr_panel, teb_rd_irrig_start_m, &
-                            teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum, &
-                            urb_hcap_rd, urb_hcap_rf, urb_hcap_wl, urb_hcon_rd, urb_hcon_rf, urb_hcon_wl, &
-                            ahf_traffic, fai, urb_d_rf, urb_d_rd, urb_d_wl)
-!! Load the active column after resolving its depths. Optional host profiles
-!! can still replace the uniform heat capacity and conductivity below.
-!
-!* Column parameters
-INTEGER, INTENT(IN) :: KSTART, KEND
-INTEGER, INTENT(IN) :: teb_utc_hour
-REAL, DIMENSION(:), INTENT(IN) :: teb_tcool_target, teb_theat_target, teb_frac_gz
-REAL, DIMENSION(:), INTENT(IN) :: teb_bem_inf, teb_bem_vent, teb_cap_sys_heat, teb_bem_cop
-REAL, DIMENSION(:), INTENT(IN) :: teb_road_dir, fr_garden, teb_frac_gr, urb_fr_bld
-REAL, DIMENSION(:), INTENT(IN) :: urb_h2w, urb_h_bld
-REAL, DIMENSION(:), INTENT(IN) :: urb_alb_rf_so, urb_alb_rd_so, urb_alb_wl_so
-REAL, DIMENSION(:), INTENT(IN) :: urb_alb_rd_th, urb_alb_rf_th, urb_alb_wl_th
-REAL, DIMENSION(:), INTENT(IN) :: urb_z0_rd, urb_z0_rf, urb_z0_snow
-REAL, DIMENSION(:), INTENT(IN) :: teb_zresidential, teb_dt_res, teb_dt_off, ahf_industry
-REAL, DIMENSION(:), INTENT(IN) :: teb_fr_panel, teb_rd_irrig_start_m, teb_rd_irrig_end_m
-REAL, DIMENSION(:), INTENT(IN) :: teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum
-REAL, DIMENSION(:), INTENT(IN)   :: urb_hcap_rd  ! Road heat capacity (J m-3 K-1)
-REAL, DIMENSION(:), INTENT(IN)   :: urb_hcap_rf  ! Roof heat capacity (J m-3 K-1)
-REAL, DIMENSION(:), INTENT(IN)   :: urb_hcap_wl  ! Wall heat capacity (J m-3 K-1)
-REAL, DIMENSION(:), INTENT(IN)   :: urb_hcon_rd  ! Road conductivity (W m-1 K-1)
-REAL, DIMENSION(:), INTENT(IN)   :: urb_hcon_rf  ! Roof conductivity (W m-1 K-1)
-REAL, DIMENSION(:), INTENT(IN)   :: urb_hcon_wl  ! Wall conductivity (W m-1 K-1)
-REAL, DIMENSION(:), INTENT(IN)   :: ahf_traffic  ! Annual mean traffic sensible heat (W m-2)
-REAL, DIMENSION(:,:), INTENT(IN) :: fai          ! Frontal area index (column, direction)
-REAL, DIMENSION(:), INTENT(IN)   :: urb_d_rf     ! Roof thickness by layer (m)
-REAL, DIMENSION(:), INTENT(IN)   :: urb_d_rd     ! Road thickness by layer (m)
-REAL, DIMENSION(:), INTENT(IN)   :: urb_d_wl     ! Wall thickness by layer (m)
-!
-INTEGER :: K  ! Column in the physics workspace
-!------------------------------------------------------------------------------
-!
-CALL TEB_PARAMS_SET_DEFAULTS(TPARAMS%TEB_PARAMS_INP_t)
-CALL BEM_PARAMS_SET_DEFAULTS(BPARAMS%BEM_PARAMS_INP_t)
-!
-DO K = KSTART, KEND
-!
-!* BEM parameters
-  BPARAMS%XTCOOL_TARGET(K) = teb_tcool_target(K)
-  BPARAMS%XTHEAT_TARGET(K) = teb_theat_target(K)
-  BPARAMS%XGR(K)           = teb_frac_gz(K)
-  BPARAMS%XINF(K)          = teb_bem_inf(K)
-  BPARAMS%XV_VENT(K)       = teb_bem_vent(K)
-  BPARAMS%XCAP_SYS_HEAT(K) = teb_cap_sys_heat(K)
-  BPARAMS%XCOP_RAT(K)      = teb_bem_cop(K)
-!
-!* TEB parameters
-  TPARAMS%XROAD_DIR(K)     = teb_road_dir(K)
-  TPARAMS%XGARDEN(K)       = fr_garden(K)
-  TPARAMS%XGREENROOF(K)    = teb_frac_gr(K)
-  TPARAMS%XBLD(K)          = urb_fr_bld(K)
-  TPARAMS%XCAN_HW_RATIO(K) = urb_h2w(K)
-  TPARAMS%XBLD_HEIGHT(K)   = urb_h_bld(K)
-  TPARAMS%XALB_ROOF(K)     = urb_alb_rf_so(K)
-  TPARAMS%XEMIS_ROOF(K)    = 1. - urb_alb_rf_th(K)
-  TPARAMS%XZ0_ROOF(K)      = urb_z0_rf(K)
-  TPARAMS%XALB_ROAD(K)     = urb_alb_rd_so(K)
-  TPARAMS%XEMIS_ROAD(K)    = 1. - urb_alb_rd_th(K)
-  TPARAMS%XZ0_ROAD(K)      = urb_z0_rd(K)
-  TPARAMS%XALB_WALL(K)     = urb_alb_wl_so(K)
-  TPARAMS%XEMIS_WALL(K)    = 1. - urb_alb_wl_th(K)
-  TPARAMS%XZ0_SNOW(K)      = urb_z0_snow(K)
-  TPARAMS%XRESIDENTIAL(K)  = teb_zresidential(K)
-  TPARAMS%XDT_RES          = teb_dt_res(K)
-  TPARAMS%XDT_OFF          = teb_dt_off(K)
-  TPARAMS%XH_INDUSTRY(K)   = ahf_industry(K)
-  TPARAMS%NUTC_HOUR(K)     = teb_utc_hour
-  TPARAMS%XFAI(K,:)        = fai(K,:)
-  TPARAMS%XH_TRAFFIC_MEAN(K) = ahf_traffic(K)
-!
-!* Material inputs in surface-to-interior layer order
-  TPARAMS%XHC_ROOF(K,:) = urb_hcap_rf(K)
-  TPARAMS%XTC_ROOF(K,:) = urb_hcon_rf(K)
-  TPARAMS%XD_ROOF(K,:)  = urb_d_rf
-  TPARAMS%XHC_ROAD(K,:) = urb_hcap_rd(K)
-  TPARAMS%XTC_ROAD(K,:) = urb_hcon_rd(K)
-  TPARAMS%XD_ROAD(K,:)  = urb_d_rd
-  TPARAMS%XHC_WALL(K,:) = urb_hcap_wl(K)
-  TPARAMS%XTC_WALL(K,:) = urb_hcon_wl(K)
-  TPARAMS%XD_WALL(K,:)  = urb_d_wl
-!
-!* solar panels and road irrigation (P-C4: filled here, not in CALL_DRIVER)
-  TPN%XEMIS_PANEL(K)     = 0.9
-  TPN%XALB_PANEL(K)      = 0.1
-  TPN%XEFF_PANEL(K)      = 0.14
-  TPN%XFRAC_PANEL(K)     = teb_fr_panel(K)
-  TIR%XRD_START_MONTH(K) = teb_rd_irrig_start_m(K)
-  TIR%XRD_END_MONTH(K)   = teb_rd_irrig_end_m(K)
-  TIR%XRD_START_HOUR(K)  = teb_rd_irrig_start_h(K)
-  TIR%XRD_END_HOUR(K)    = teb_rd_irrig_end_h(K)
-  TIR%XRD_24H_IRRIG(K)   = teb_rd_irrig_sum(K)
-!
-END DO
-!
-END SUBROUTINE TEB_FILL_PARAMS
+TPN%XEMIS_PANEL(1)     = 0.9
+TPN%XALB_PANEL(1)      = 0.1
+TPN%XEFF_PANEL(1)      = 0.14
+TPN%XFRAC_PANEL(1)     = PFR_PANEL
+TIR%XRD_START_MONTH(1) = PSTART_M
+TIR%XRD_END_MONTH(1)   = PEND_M
+TIR%XRD_START_HOUR(1)  = PSTART_H
+TIR%XRD_END_HOUR(1)    = PEND_H
+TIR%XRD_24H_IRRIG(1)   = PSUM
+END SUBROUTINE TEB_FILL_PANEL_IRRIG
 !
 !------------------------------------------------------------------------------
 !*      1.2  DERIVE STATIC PARAMETERS FROM THE COMPLETED INPUTS

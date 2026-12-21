@@ -6,6 +6,8 @@
 !!        Emulate external diagnostic garden and greenroof surfaces.
 !!      11/2026 -- mvarentsov
 !!        Share the ordinary-driver equations and diagnostics per host column.
+!!      12/2026 -- mvarentsov
+!!        Take canyon height from the cell's outdoor inputs.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_SURFACES
 USE sfc_teb, ONLY: TEB_OPTIONS_t
@@ -36,7 +38,7 @@ DO JI = 1, c%nvec
   !* CBS scheme is disabled
   c%emu_tau(JI) = 1.
   IF (topts%LCBS_SCHEME) THEN
-    c%emu_tau(JI) = 0.5*(1.+TANH((c%urb_h2w(JI)-topts%XTAU_HW_THRESH) &
+    c%emu_tau(JI) = 0.5*(1.+TANH((c%TPARAMS%XCAN_HW_RATIO(JI)-topts%XTAU_HW_THRESH) &
       /MAX(topts%XTAU_HW_WIDTH,TINY(1.))))
   END IF
   !* canyon path: reference air at the low canyon level (height H/2, the
@@ -45,8 +47,8 @@ DO JI = 1, c%nvec
   !* PCD (momentum, friction only) and PCH (heat and moisture, z0h) come
   !* from the module of the internal garden, so that the emulated garden and
   !* the internal one use exactly the same coefficients
-  c%emu_pcd_can(JI)                         = GARDEN_PCD_NEUTRAL(c%urb_h_bld(JI)/2., c%teb_z0_gd(JI))
-  c%emu_pch_can(JI)                         = GARDEN_PCH_NEUTRAL(c%urb_h_bld(JI)/2., c%teb_z0_gd(JI), &
+  c%emu_pcd_can(JI)                         = GARDEN_PCD_NEUTRAL(c%TPARAMS%XBLD_HEIGHT(JI)/2., c%teb_z0_gd(JI))
+  c%emu_pch_can(JI)                         = GARDEN_PCH_NEUTRAL(c%TPARAMS%XBLD_HEIGHT(JI)/2., c%teb_z0_gd(JI), &
     c%urb_z0_o_z0h_gdn(JI))
   c%emu_v_can(JI)                           = 0.
   IF (c%emu_pcd_can(JI) > 0.) c%emu_v_can(JI) = MAX(c%teb_wind_canyon(JI), XVMIN_GD)

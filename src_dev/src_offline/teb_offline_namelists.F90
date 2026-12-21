@@ -34,9 +34,10 @@
 !!        shared parameter reader for cell lists and scalar expansion.
 !!        Check geometry using the resolved neutral town length rules.
 !!        Share the geometric FAI default with the control driver.
+!!        Resolve inputs in host-owned TEB and BEM parameter blocks.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
-USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
+USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block, set_block_emissivity
 USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, &
                            line_of, supplied, fail, read_profile_values, check_values, check_integer_range, check_geometry, &
@@ -357,31 +358,32 @@ c%teb_nroad_layer=teb_nroad_layer
 c%teb_nwall_layer=teb_nwall_layer
 c%teb_nfloor_layer=5
 c%dt=cfg%dt
-c%urb_h_bld=urb_h_bld
-c%urb_fr_bld=urb_fr_bld
-c%fr_garden=fr_garden
-c%urb_h2w=urb_h2w
-c%teb_road_dir=teb_road_dir
+c%TPARAMS%XBLD_HEIGHT=urb_h_bld
+c%TPARAMS%XBLD=urb_fr_bld
+c%TPARAMS%XGARDEN=fr_garden
+c%TPARAMS%XCAN_HW_RATIO=urb_h2w
+c%TPARAMS%XROAD_DIR=teb_road_dir
 c%teb_ti_bld=teb_ti_bld_init
 c%teb_qi_bld=teb_qi_bld_init
-c%urb_alb_rf_so=urb_alb_rf_so
+c%TPARAMS%XALB_ROOF=urb_alb_rf_so
 c%urb_alb_rf_th=urb_alb_rf_th
-c%materials%hcap_rf=1580000.
-c%materials%hcon_rf=1.15
-c%urb_alb_rd_so=urb_alb_rd_so
+c%TPARAMS%XHC_ROOF=1580000.
+c%TPARAMS%XTC_ROOF=1.15
+c%TPARAMS%XALB_ROAD=urb_alb_rd_so
 c%urb_alb_rd_th=urb_alb_rd_th
-c%materials%hcap_rd=1740000.
-c%materials%hcon_rd=0.82
-c%urb_alb_wl_so=urb_alb_wl_so
+c%TPARAMS%XHC_ROAD=1740000.
+c%TPARAMS%XTC_ROAD=0.82
+c%TPARAMS%XALB_WALL=urb_alb_wl_so
 c%urb_alb_wl_th=urb_alb_wl_th
-c%urb_z0_rd=urb_z0_rd
-c%urb_z0_rf=urb_z0_rf
-c%urb_z0_snow=urb_z0_snow
-c%materials%hcap_wl=1580000.
-c%materials%hcon_wl=1.15
+CALL set_block_emissivity(c)
+c%TPARAMS%XZ0_ROAD=urb_z0_rd
+c%TPARAMS%XZ0_ROOF=urb_z0_rf
+c%TPARAMS%XZ0_SNOW=urb_z0_snow
+c%TPARAMS%XHC_WALL=1580000.
+c%TPARAMS%XTC_WALL=1.15
 ! Defaults are resolved on the original input grid before scattering.
 DO k=1,nvec
-  c%teb_fai(k,:)=TEB_DEFAULT_FAI(urb_h2w(k),urb_fr_bld(k),XPI)
+  c%TPARAMS%XFAI(k,:)=TEB_DEFAULT_FAI(urb_h2w(k),urb_fr_bld(k),XPI)
 END DO
 ! Apply per-cell overrides last, regardless of the order in the file.
 DO j=1,SIZE(a)
@@ -390,31 +392,31 @@ END DO
 DO j=1,SIZE(a)
   IF(a(j)%profile_cell>0) CALL read_column_profile(a(j),c,path)
 END DO
-CALL check_layer_depths(path,a,'urb_d_rf',c%materials%d_rf)
-CALL check_layer_depths(path,a,'urb_d_rd',c%materials%d_rd)
-CALL check_layer_depths(path,a,'urb_d_wl',c%materials%d_wl)
+CALL check_layer_depths(path,a,'urb_d_rf',c%TPARAMS%XD_ROOF)
+CALL check_layer_depths(path,a,'urb_d_rd',c%TPARAMS%XD_ROAD)
+CALL check_layer_depths(path,a,'urb_d_wl',c%TPARAMS%XD_WALL)
 ! Explicit inputs were checked before broadcasting. Geometric defaults are
 ! isotropic and have no assignment line, even when another cell has one.
-CALL check_values(path,a(:0),'teb_fai',c%teb_fai(:,1),'expected finite positive FAI from geometry',0.,open_lo=.TRUE.)
-c%teb_frac_gz=teb_frac_gz
-c%teb_tcool_target=teb_tcool_target
-c%teb_theat_target=teb_theat_target
-c%teb_zresidential=teb_zresidential
-c%teb_dt_res=teb_dt_res
-c%teb_dt_off=teb_dt_off
-c%teb_bem_inf=teb_bem_inf
-c%teb_bem_vent=teb_bem_vent
-c%teb_bem_cop=teb_bem_cop
+CALL check_values(path,a(:0),'teb_fai',c%TPARAMS%XFAI(:,1),'expected finite positive FAI from geometry',0.,open_lo=.TRUE.)
+c%BPARAMS%XGR=teb_frac_gz
+c%BPARAMS%XTCOOL_TARGET=teb_tcool_target
+c%BPARAMS%XTHEAT_TARGET=teb_theat_target
+c%TPARAMS%XRESIDENTIAL=teb_zresidential
+c%TPARAMS%XDT_RES=teb_dt_res
+c%TPARAMS%XDT_OFF=teb_dt_off
+c%BPARAMS%XINF=teb_bem_inf
+c%BPARAMS%XV_VENT=teb_bem_vent
+c%BPARAMS%XCOP_RAT=teb_bem_cop
 c%teb_cap_sys_rat=teb_cap_sys_rat
 c%teb_m_sys_rat=teb_m_sys_rat
-c%teb_cap_sys_heat=teb_cap_sys_heat
-c%ahf_traffic=ahf_traffic
-c%ahf_industry=ahf_industry
+c%BPARAMS%XCAP_SYS_HEAT=teb_cap_sys_heat
+c%TPARAMS%XH_TRAFFIC_MEAN=ahf_traffic
+c%TPARAMS%XH_INDUSTRY=ahf_industry
 c%teb_z0_gd=urb_z0_gdn
 c%urb_z0_o_z0h_gdn=urb_z0_o_z0h_gdn
 c%teb_alb_gd=urb_alb_gdn
 c%teb_emis_gd=urb_emis_gdn
-c%teb_frac_gr=teb_frac_gr
+c%TPARAMS%XGREENROOF=teb_frac_gr
 c%teb_z0_gr=urb_z0_grf
 c%urb_z0_o_z0h_grf=urb_z0_o_z0h_grf
 c%teb_alb_gr=urb_alb_grf
@@ -425,10 +427,10 @@ c%teb_rd_irrig_end_m=teb_rd_irrig_end_m
 c%teb_rd_irrig_start_h=teb_rd_irrig_start_h
 c%teb_rd_irrig_end_h=teb_rd_irrig_end_h
 c%teb_rd_irrig_sum=teb_rd_irrig_sum
-c%teb_utc_hour=teb_utc_hour
+c%TPARAMS%NUTC_HOUR(:)=teb_utc_hour
 ! Resolve each column as in TEB_COMPUTE_DERIVED, including the default FAI.
 DO k=1,nvec
-  CALL URB_AERO_PARAMS(topts%TZ0_TOWN,topts%TZD_TOWN,urb_h_bld(k:k),urb_fr_bld(k:k),c%teb_fai(k:k,:),z0,zd)
+  CALL URB_AERO_PARAMS(topts%TZ0_TOWN,topts%TZD_TOWN,urb_h_bld(k:k),urb_fr_bld(k:k),c%TPARAMS%XFAI(k:k,:),z0,zd)
   CALL check_town_lengths(path,o,k,urb_h_bld(k),z0(1),zd(1))
 END DO
 c%teb_tch_gd=XUNDEF
@@ -472,25 +474,25 @@ TYPE(TEB_BLOCK),INTENT(INOUT)::c
 CHARACTER(LEN=*),INTENT(IN)::path
 SELECT CASE(a%name)
 CASE('teb_fai')
-  CALL set_profile(a,c%teb_fai,path)
+  CALL set_profile(a,c%TPARAMS%XFAI,path)
 CASE('urb_d_rf')
-  CALL set_profile(a,c%materials%d_rf,path)
+  CALL set_profile(a,c%TPARAMS%XD_ROOF,path)
 CASE('urb_d_rd')
-  CALL set_profile(a,c%materials%d_rd,path)
+  CALL set_profile(a,c%TPARAMS%XD_ROAD,path)
 CASE('urb_d_wl')
-  CALL set_profile(a,c%materials%d_wl,path)
+  CALL set_profile(a,c%TPARAMS%XD_WALL,path)
 CASE('urb_hcap_rf')
-  CALL set_profile(a,c%materials%hcap_rf,path)
+  CALL set_profile(a,c%TPARAMS%XHC_ROOF,path)
 CASE('urb_hcon_rf')
-  CALL set_profile(a,c%materials%hcon_rf,path)
+  CALL set_profile(a,c%TPARAMS%XTC_ROOF,path)
 CASE('urb_hcap_rd')
-  CALL set_profile(a,c%materials%hcap_rd,path)
+  CALL set_profile(a,c%TPARAMS%XHC_ROAD,path)
 CASE('urb_hcon_rd')
-  CALL set_profile(a,c%materials%hcon_rd,path)
+  CALL set_profile(a,c%TPARAMS%XTC_ROAD,path)
 CASE('urb_hcap_wl')
-  CALL set_profile(a,c%materials%hcap_wl,path)
+  CALL set_profile(a,c%TPARAMS%XHC_WALL,path)
 CASE('urb_hcon_wl')
-  CALL set_profile(a,c%materials%hcon_wl,path)
+  CALL set_profile(a,c%TPARAMS%XTC_WALL,path)
 END SELECT
 END SUBROUTINE read_column_profile
 

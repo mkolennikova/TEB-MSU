@@ -15,12 +15,11 @@
 !!        Report nominal road, roof and snow roughness by column.
 !!        Report heat roughness selectors alongside vegetation ratios.
 !!        Share CSV formatting while keeping emulator and runoff files local.
-!!        Use the building input defaults for the floor material profile.
+!!        Report material profiles directly from both input blocks.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_OUTPUT
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
 USE TEB_OFFLINE_HOST, ONLY: TEB_BLOCK, BLOCK_CONFIG, active
-USE MODD_BEM_PARAMS_n, ONLY: BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, BEM_PARAMS_SET_DEFAULTS, DEALLOC_BEM_PARAMS_INP
 USE TEB_CSV, ONLY: CSV_ADD, CSV_TIMESTAMP, CSV_MATERIAL_HEADER, WRITE_MATERIAL_PROFILE
 USE MODD_PROXI_SVAT_PAR, ONLY: proxy_phu_gdn, proxy_phu_grf
 IMPLICIT NONE
@@ -201,7 +200,6 @@ TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
 TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 CHARACTER(LEN=*),INTENT(IN)::z0h_specs(5),town_specs(2)
 INTEGER::unit,rc,b,j,k
-TYPE(BEM_PARAMS_INP_t) :: YBUILDING  ! Shared floor inputs before the first physics call
 OPEN(NEWUNIT=unit,FILE=prefix//'cells.csv',STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
 CALL check_write(rc)
 WRITE(unit,'(A)') 'block;cell;position;active'
@@ -221,63 +219,63 @@ DO b=1,SIZE(blocks)
     WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_nroad_layer;',blocks(b)%teb_nroad_layer
     WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_nwall_layer;',blocks(b)%teb_nwall_layer
     DO k=1,blocks(b)%teb_nroof_layer
-      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_rf[',k,'];',blocks(b)%materials%d_rf(j,k)
+      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_rf[',k,'];',blocks(b)%TPARAMS%XD_ROOF(j,k)
     END DO
     DO k=1,blocks(b)%teb_nroad_layer
-      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_rd[',k,'];',blocks(b)%materials%d_rd(j,k)
+      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_rd[',k,'];',blocks(b)%TPARAMS%XD_ROAD(j,k)
     END DO
     DO k=1,blocks(b)%teb_nwall_layer
-      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_wl[',k,'];',blocks(b)%materials%d_wl(j,k)
+      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_wl[',k,'];',blocks(b)%TPARAMS%XD_WALL(j,k)
     END DO
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_h_bld;',blocks(b)%urb_h_bld(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_fr_bld;',blocks(b)%urb_fr_bld(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';fr_garden;',blocks(b)%fr_garden(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_h2w;',blocks(b)%urb_h2w(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_road_dir;',blocks(b)%teb_road_dir(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_h_bld;',blocks(b)%TPARAMS%XBLD_HEIGHT(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_fr_bld;',blocks(b)%TPARAMS%XBLD(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';fr_garden;',blocks(b)%TPARAMS%XGARDEN(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_h2w;',blocks(b)%TPARAMS%XCAN_HW_RATIO(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_road_dir;',blocks(b)%TPARAMS%XROAD_DIR(j)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_hroad_dir;',topts%CROAD_DIR
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_wall_opt;',topts%CWALL_OPT
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_ti_bld_init;',blocks(b)%teb_ti_bld(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_qi_bld_init;',blocks(b)%teb_qi_bld(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rf_so;',blocks(b)%urb_alb_rf_so(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rf_so;',blocks(b)%TPARAMS%XALB_ROOF(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rf_th;',blocks(b)%urb_alb_rf_th(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_rf;',1.-blocks(b)%urb_alb_rf_th(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_rf;',blocks(b)%urb_z0_rf(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_rf;',blocks(b)%materials%hcap_rf(j,1)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_rf;',blocks(b)%materials%hcon_rf(j,1)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rd_so;',blocks(b)%urb_alb_rd_so(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_rf;',blocks(b)%TPARAMS%XEMIS_ROOF(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_rf;',blocks(b)%TPARAMS%XZ0_ROOF(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_rf;',blocks(b)%TPARAMS%XHC_ROOF(j,1)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_rf;',blocks(b)%TPARAMS%XTC_ROOF(j,1)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rd_so;',blocks(b)%TPARAMS%XALB_ROAD(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rd_th;',blocks(b)%urb_alb_rd_th(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_rd;',1.-blocks(b)%urb_alb_rd_th(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_rd;',blocks(b)%urb_z0_rd(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_rd;',blocks(b)%materials%hcap_rd(j,1)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_rd;',blocks(b)%materials%hcon_rd(j,1)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_wl_so;',blocks(b)%urb_alb_wl_so(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_rd;',blocks(b)%TPARAMS%XEMIS_ROAD(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_rd;',blocks(b)%TPARAMS%XZ0_ROAD(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_rd;',blocks(b)%TPARAMS%XHC_ROAD(j,1)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_rd;',blocks(b)%TPARAMS%XTC_ROAD(j,1)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_wl_so;',blocks(b)%TPARAMS%XALB_WALL(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_wl_th;',blocks(b)%urb_alb_wl_th(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_wl;',1.-blocks(b)%urb_alb_wl_th(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_wl;',blocks(b)%materials%hcap_wl(j,1)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_wl;',blocks(b)%materials%hcon_wl(j,1)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_snow;',blocks(b)%urb_z0_snow(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_wl;',blocks(b)%TPARAMS%XEMIS_WALL(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcap_wl;',blocks(b)%TPARAMS%XHC_WALL(j,1)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_hcon_wl;',blocks(b)%TPARAMS%XTC_WALL(j,1)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_snow;',blocks(b)%TPARAMS%XZ0_SNOW(j)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_itype_bem;',topts%CBEM
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lbem_ac;',bopts%LBEM_AC
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_itype_natvent;',bopts%CNATVENT
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_itype_bem_cool;',bopts%CCOOL_COIL
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_itype_bem_heat;',bopts%CHEAT_COIL
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_frac_gz;',blocks(b)%teb_frac_gz(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_tcool_target;',blocks(b)%teb_tcool_target(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_theat_target;',blocks(b)%teb_theat_target(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_zresidential;',blocks(b)%teb_zresidential(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_dt_res;',blocks(b)%teb_dt_res(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_dt_off;',blocks(b)%teb_dt_off(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_bem_inf;',blocks(b)%teb_bem_inf(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_bem_vent;',blocks(b)%teb_bem_vent(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_bem_cop;',blocks(b)%teb_bem_cop(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_frac_gz;',blocks(b)%BPARAMS%XGR(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_tcool_target;',blocks(b)%BPARAMS%XTCOOL_TARGET(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_theat_target;',blocks(b)%BPARAMS%XTHEAT_TARGET(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_zresidential;',blocks(b)%TPARAMS%XRESIDENTIAL(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_dt_res;',blocks(b)%TPARAMS%XDT_RES(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_dt_off;',blocks(b)%TPARAMS%XDT_OFF(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_bem_inf;',blocks(b)%BPARAMS%XINF(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_bem_vent;',blocks(b)%BPARAMS%XV_VENT(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_bem_cop;',blocks(b)%BPARAMS%XCOP_RAT(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_cap_sys_rat;',blocks(b)%teb_cap_sys_rat(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_m_sys_rat;',blocks(b)%teb_m_sys_rat(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_cap_sys_heat;',blocks(b)%teb_cap_sys_heat(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';ahf_traffic;',blocks(b)%ahf_traffic(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';ahf_industry;',blocks(b)%ahf_industry(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_cap_sys_heat;',blocks(b)%BPARAMS%XCAP_SYS_HEAT(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';ahf_traffic;',blocks(b)%TPARAMS%XH_TRAFFIC_MEAN(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';ahf_industry;',blocks(b)%TPARAMS%XH_INDUSTRY(j)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_wind;',TRIM(topts%CTYPE_WIND)
     DO k=1,8
-      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_fai_',k,';',blocks(b)%teb_fai(j,k)
+      WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_fai_',k,';',blocks(b)%TPARAMS%XFAI(j,k)
     END DO
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lgarden;',topts%LGARDEN
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_type_garden;',topts%CTYPE_GARDEN
@@ -287,7 +285,7 @@ DO b=1,SIZE(blocks)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_gdn;',blocks(b)%teb_emis_gd(j)
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lgreenroof;',topts%LGREENROOF
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_type_greenroof;',topts%CTYPE_GREENROOF
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_frac_gr;',blocks(b)%teb_frac_gr(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_frac_gr;',blocks(b)%TPARAMS%XGREENROOF(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_grf;',blocks(b)%teb_z0_gr(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_o_z0h_grf;',blocks(b)%urb_z0_o_z0h_grf(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_grf;',blocks(b)%teb_alb_gr(j)
@@ -304,7 +302,7 @@ DO b=1,SIZE(blocks)
       blocks(b)%teb_rd_irrig_start_h(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_end_h;',blocks(b)%teb_rd_irrig_end_h(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_sum;',blocks(b)%teb_rd_irrig_sum(j)
-    WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_utc_hour;',blocks(b)%teb_utc_hour
+    WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_utc_hour;',blocks(b)%TPARAMS%NUTC_HOUR(j)
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lshade;',bopts%LSHADE
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';urb_z0_town;',town_specs(1)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_ctype_z0_o_z0h_rd;', &
@@ -332,20 +330,16 @@ CLOSE(unit)
 OPEN(NEWUNIT=unit,FILE=prefix//'materials.csv',STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
 CALL check_write(rc)
 WRITE(unit,'(A)') CSV_MATERIAL_HEADER
-CALL ALLOC_BEM_PARAMS_INP(YBUILDING)
-CALL BEM_PARAMS_SET_DEFAULTS(YBUILDING)
 DO b=1,SIZE(blocks)
-  DO j=1,blocks(b)%nvec
-    ASSOCIATE(materials=>blocks(b)%materials)
-      CALL write_material_profile(unit,b,ids(j,b),'rf',materials%d_rf(j,:),materials%hcap_rf(j,:),materials%hcon_rf(j,:))
-      CALL write_material_profile(unit,b,ids(j,b),'rd',materials%d_rd(j,:),materials%hcap_rd(j,:),materials%hcon_rd(j,:))
-      CALL write_material_profile(unit,b,ids(j,b),'wl',materials%d_wl(j,:),materials%hcap_wl(j,:),materials%hcon_wl(j,:))
-    END ASSOCIATE
-    CALL write_material_profile(unit,b,ids(j,b),'fl',YBUILDING%XD_FLOOR(1,:), &
-                                YBUILDING%XHC_FLOOR(1,:),YBUILDING%XTC_FLOOR(1,:))
-  END DO
+  ASSOCIATE(tp=>blocks(b)%TPARAMS, bp=>blocks(b)%BPARAMS)
+    DO j=1,blocks(b)%nvec
+      CALL write_material_profile(unit,b,ids(j,b),'rf',tp%XD_ROOF(j,:),tp%XHC_ROOF(j,:),tp%XTC_ROOF(j,:))
+      CALL write_material_profile(unit,b,ids(j,b),'rd',tp%XD_ROAD(j,:),tp%XHC_ROAD(j,:),tp%XTC_ROAD(j,:))
+      CALL write_material_profile(unit,b,ids(j,b),'wl',tp%XD_WALL(j,:),tp%XHC_WALL(j,:),tp%XTC_WALL(j,:))
+      CALL write_material_profile(unit,b,ids(j,b),'fl',bp%XD_FLOOR(j,:),bp%XHC_FLOOR(j,:),bp%XTC_FLOOR(j,:))
+    END DO
+  END ASSOCIATE
 END DO
-CALL DEALLOC_BEM_PARAMS_INP(YBUILDING)
 CLOSE(unit)
 END SUBROUTINE
 

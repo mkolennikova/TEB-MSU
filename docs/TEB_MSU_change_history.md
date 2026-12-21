@@ -1,6 +1,6 @@
 # TEB-MSU change history
 
-Selected repository history through 2026-12-21.
+Selected repository history through 2026-12-22.
 
 | Commit | Date | Author | Files changed | Brief description |
 | --- | --- | --- | ---: | --- |
@@ -168,5 +168,6 @@ Selected repository history through 2026-12-21.
 | [`26dbafd`](https://github.com/mkolennikova/TEB-MSU/commit/26dbafd260a409501014a1ffbed8de9e80c410c0) | 2026-12-21 | mvarentsov | 6 | Report roof-level wind for DEF in src_ctrl while preserving the calculation order for canyon wind. Compare WIND_TOP for both wind schemes and document the diagnostic and the upstream profile. |
 | [`1138969`](https://github.com/mkolennikova/TEB-MSU/commit/113896966cdd779cbff3f4317ea6dce03dcc9ad2) | 2026-12-21 | mvarentsov | 4 | Derive U_CANYON from the stored roof-level wind for DEF in src_ctrl to match the evaluation order in src_dev. Document the calculation and resolve the GFLUX_TOWN discrepancy in the irrigation comparison. |
 | [`b67e6d4`](https://github.com/mkolennikova/TEB-MSU/commit/b67e6d4ac6362f64e5b218bb0ac4ef6cbce535f3) | 2026-12-21 | mvarentsov | 14 | Integrate road watering over each solar time step in src_dev and retain the inherited schedule under TEB_UPSTREAM_CONS_BUGS. Extend block water balance tests and document the schedule and defect D11. |
-| [`06be3cf`](https://github.com/mkolennikova/TEB-MSU/commit/06be3cf9495e5b20fc5bc2522645a5213342ab96) (local) | 2026-12-21 | mvarentsov | 5 | Separate TEB and BEM column inputs from internal parameters in src_dev using Fortran type extension. Split storage management, check inherited fields in the inventory and document ownership and access. |
-| Uncommitted | 2026-12-21 | mvarentsov | N/A | Set TEB and BEM column defaults in the input types and derive geometry and window properties directly in the src_dev workspace. Reuse the floor count at cold start, distinguish neutral and effective town lengths, and update parameter ownership checks and documentation. |
+| [`06be3cf`](https://github.com/mkolennikova/TEB-MSU/commit/06be3cf9495e5b20fc5bc2522645a5213342ab96) | 2026-12-21 | mvarentsov | 5 | Separate TEB and BEM column inputs from internal parameters in src_dev using Fortran type extension. Split storage management, check inherited fields in the inventory and document ownership and access. |
+| [`54424cf`](https://github.com/mkolennikova/TEB-MSU/commit/54424cf072fc7e0c77b21164a89a460f4fb3bca3) | 2026-12-21 | mvarentsov | 51 | Set TEB and BEM column defaults in the input types and derive geometry and window properties directly in the src_dev workspace. Reuse the floor count at cold start, distinguish neutral and effective town lengths, and update parameter ownership checks and documentation. |
+| Uncommitted | 2026-12-22 | mvarentsov | N/A | Pass read-only TEB and BEM parameter blocks to teb_interface in src_dev and copy active cells into the physics workspace. Preserve offline namelists and checkpoint layouts, check the interface and field copies, and document migration for coupled callers. |

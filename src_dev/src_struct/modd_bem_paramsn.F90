@@ -11,7 +11,7 @@
 !!    PURPOSE
 !!    -------
 !!    BEM_PARAMS_INP_t holds supplied and defaulted building inputs for
-!!    one column. BEM_PARAMS_t adds indoor geometry and view factors.
+!!    a block. BEM_PARAMS_t adds indoor geometry and view factors.
 !!    Physics reads both sets through BPARAMS. Indoor state and window
 !!    optics remain in BEM_t.
 !!
@@ -29,6 +29,7 @@
 !!        Move the ventilation mode to the shared building options.
 !!        Separate building inputs from indoor geometry and view factors.
 !!        Share input defaults with the offline material metadata.
+!!        Own building inputs by block and copy them by column.
 !!------------------------------------------------------------------------------
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
 USE PARKIND1  ,ONLY : JPRB
@@ -37,39 +38,41 @@ IMPLICIT NONE
 !--------------------------------------------------------------------------
 
 TYPE BEM_PARAMS_INP_t
+! The first index selects the block cell. The second selects a material
+! layer. A physics column has a first dimension of one.
 !
 ! Setpoints, glazing and air exchange
 !
-  REAL, POINTER, DIMENSION(:)      :: XTCOOL_TARGET   ! Indoor cooling setpoint (K)
-  REAL, POINTER, DIMENSION(:)      :: XTHEAT_TARGET   ! Indoor heating setpoint (K)
-  REAL, POINTER, DIMENSION(:)      :: XGR             ! Glazed fraction of the facade (-)
-  REAL, POINTER, DIMENSION(:)      :: XINF            ! Infiltration rate (air changes per hour)
-  REAL, POINTER, DIMENSION(:)      :: XV_VENT         ! Ventilation rate (air changes per hour)
-  REAL, POINTER, DIMENSION(:)      :: XCAP_SYS_HEAT   ! Heating capacity per unit building footprint (W m-2)
-  REAL, POINTER, DIMENSION(:)      :: XCOP_RAT        ! Rated coefficient of performance for cooling (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XTCOOL_TARGET   ! Indoor cooling setpoint (K)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XTHEAT_TARGET   ! Indoor heating setpoint (K)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XGR             ! Glazed fraction of the facade (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XINF            ! Infiltration rate (air changes per hour)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XV_VENT         ! Ventilation rate (air changes per hour)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XCAP_SYS_HEAT   ! Heating capacity per unit building footprint (W m-2)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XCOP_RAT        ! Rated coefficient of performance for cooling (-)
 !
 ! Floor and internal mass properties (column, layer)
 !
-  REAL, POINTER, DIMENSION(:,:)    :: XHC_FLOOR       ! Volumetric heat capacity of floor layers (J m-3 K-1)
-  REAL, POINTER, DIMENSION(:,:)    :: XTC_FLOOR       ! Thermal conductivity of floor layers (W m-1 K-1)
-  REAL, POINTER, DIMENSION(:,:)    :: XD_FLOOR        ! Thickness of floor layers (m)
+  REAL, ALLOCATABLE, DIMENSION(:,:)  :: XHC_FLOOR       ! Volumetric heat capacity of floor layers (J m-3 K-1)
+  REAL, ALLOCATABLE, DIMENSION(:,:)  :: XTC_FLOOR       ! Thermal conductivity of floor layers (W m-1 K-1)
+  REAL, ALLOCATABLE, DIMENSION(:,:)  :: XD_FLOOR        ! Thickness of floor layers (m)
 !
 ! Internal heat gains, glazing and HVAC coefficients
 !
-  REAL, POINTER, DIMENSION(:)      :: XQIN            ! Base internal heat gains per unit floor area (W m-2)
-  REAL, POINTER, DIMENSION(:)      :: XQIN_FRAD       ! Radiant fraction of internal heat gains (-)
-  REAL, POINTER, DIMENSION(:)      :: XQIN_FLAT       ! Latent fraction of internal heat gains (-)
-  REAL, POINTER, DIMENSION(:)      :: XSHGC           ! Solar heat gain coefficient of windows (-)
-  REAL, POINTER, DIMENSION(:)      :: XSHGC_SH        ! Solar heat gain coefficient with shading (-)
-  REAL, POINTER, DIMENSION(:)      :: XF_WASTE_CAN    ! Fraction of waste heat released into the canyon (-)
-  REAL, POINTER, DIMENSION(:)      :: XF_WATER_COND   ! Evaporative fraction of condenser heat (-)
-  REAL, POINTER, DIMENSION(:)      :: XEFF_HEAT       ! Heating system efficiency (-)
-  REAL, POINTER, DIMENSION(:)      :: XHR_TARGET      ! Indoor relative humidity setpoint (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XQIN            ! Base internal heat gains per unit floor area (W m-2)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XQIN_FRAD       ! Radiant fraction of internal heat gains (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XQIN_FLAT       ! Latent fraction of internal heat gains (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XSHGC           ! Solar heat gain coefficient of windows (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XSHGC_SH        ! Solar heat gain coefficient with shading (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XF_WASTE_CAN    ! Fraction of waste heat released into the canyon (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XF_WATER_COND   ! Evaporative fraction of condenser heat (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XEFF_HEAT       ! Heating system efficiency (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XHR_TARGET      ! Indoor relative humidity setpoint (-)
 !
 ! Storey height and window thermal properties
 !
-  REAL, POINTER, DIMENSION(:)      :: XFLOOR_HEIGHT   ! Nominal storey height (m)
-  REAL, POINTER, DIMENSION(:)      :: XU_WIN          ! Window U-factor (W m-2 K-1)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XFLOOR_HEIGHT   ! Nominal storey height (m)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XU_WIN          ! Window U-factor (W m-2 K-1)
 !
 END TYPE BEM_PARAMS_INP_t
 
@@ -102,41 +105,12 @@ CONTAINS
 !------------------------------------------------------------------------------
 !*      1.   INITIALIZE UNALLOCATED CONTAINERS
 !------------------------------------------------------------------------------
-! Use INIT before allocating selected components of a local workspace.
-! The full allocator below supplies storage for every pointer component.
-
-SUBROUTINE BEM_PARAMS_INP_INIT(YBEM_PARAMS)
-TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: YBEM_PARAMS  ! Column inputs
-!
-NULLIFY(YBEM_PARAMS%XTCOOL_TARGET)
-NULLIFY(YBEM_PARAMS%XTHEAT_TARGET)
-NULLIFY(YBEM_PARAMS%XGR)
-NULLIFY(YBEM_PARAMS%XINF)
-NULLIFY(YBEM_PARAMS%XV_VENT)
-NULLIFY(YBEM_PARAMS%XCAP_SYS_HEAT)
-NULLIFY(YBEM_PARAMS%XCOP_RAT)
-NULLIFY(YBEM_PARAMS%XHC_FLOOR)
-NULLIFY(YBEM_PARAMS%XTC_FLOOR)
-NULLIFY(YBEM_PARAMS%XD_FLOOR)
-NULLIFY(YBEM_PARAMS%XQIN)
-NULLIFY(YBEM_PARAMS%XQIN_FRAD)
-NULLIFY(YBEM_PARAMS%XQIN_FLAT)
-NULLIFY(YBEM_PARAMS%XSHGC)
-NULLIFY(YBEM_PARAMS%XSHGC_SH)
-NULLIFY(YBEM_PARAMS%XF_WASTE_CAN)
-NULLIFY(YBEM_PARAMS%XF_WATER_COND)
-NULLIFY(YBEM_PARAMS%XEFF_HEAT)
-NULLIFY(YBEM_PARAMS%XHR_TARGET)
-NULLIFY(YBEM_PARAMS%XFLOOR_HEIGHT)
-NULLIFY(YBEM_PARAMS%XU_WIN)
-END SUBROUTINE BEM_PARAMS_INP_INIT
-
+! Initialize the extension before allocating selected workspace fields.
 SUBROUTINE BEM_PARAMS_INIT(YBEM_PARAMS)
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: YBEM_PARAMS   ! Full column parameters
+TYPE(BEM_PARAMS_t), INTENT(OUT)   :: YBEM_PARAMS   ! Unallocated column
 REAL(KIND=JPRB)                   :: ZHOOK_HANDLE  ! Profiling handle
 !
 IF (LHOOK) CALL DR_HOOK("MODD_BEM_PARAMS_n:BEM_PARAMS_INIT",0,ZHOOK_HANDLE)
-CALL BEM_PARAMS_INP_INIT(YBEM_PARAMS%BEM_PARAMS_INP_t)
 NULLIFY(YBEM_PARAMS%XN_FLOOR)
 NULLIFY(YBEM_PARAMS%XGLAZ_O_BLD)
 NULLIFY(YBEM_PARAMS%XMASS_O_BLD)
@@ -162,42 +136,46 @@ END SUBROUTINE BEM_PARAMS_INIT
 !*      2.   ALLOCATE INPUTS OR A COMPLETE PHYSICS COLUMN
 !------------------------------------------------------------------------------
 
-SUBROUTINE ALLOC_BEM_PARAMS_INP(YBEM_PARAMS, KFLOOR_LAYER)
-TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: YBEM_PARAMS  ! Column inputs
+SUBROUTINE ALLOC_BEM_PARAMS_INP(YBEM_PARAMS, KNVEC, KFLOOR_LAYER)
+!! Allocate independent block storage. INTENT(OUT) releases any old arrays.
+TYPE(BEM_PARAMS_INP_t), INTENT(OUT)   :: YBEM_PARAMS  ! Inputs for the host block or a single workspace column
+INTEGER, INTENT(IN)                   :: KNVEC        ! Number of cells in the block
 INTEGER, OPTIONAL, INTENT(IN)         :: KFLOOR_LAYER ! Floor layer count (five if omitted)
 INTEGER                               :: ILAYERS      ! Floor and internal mass layers
 !
 ILAYERS = 5
 IF (PRESENT(KFLOOR_LAYER)) ILAYERS = KFLOOR_LAYER
-CALL BEM_PARAMS_INP_INIT(YBEM_PARAMS)
-ALLOCATE(YBEM_PARAMS%XTCOOL_TARGET(1))
-ALLOCATE(YBEM_PARAMS%XTHEAT_TARGET(1))
-ALLOCATE(YBEM_PARAMS%XGR(1))
-ALLOCATE(YBEM_PARAMS%XINF(1))
-ALLOCATE(YBEM_PARAMS%XV_VENT(1))
-ALLOCATE(YBEM_PARAMS%XCAP_SYS_HEAT(1))
-ALLOCATE(YBEM_PARAMS%XCOP_RAT(1))
-ALLOCATE(YBEM_PARAMS%XHC_FLOOR(1,ILAYERS))
-ALLOCATE(YBEM_PARAMS%XTC_FLOOR(1,ILAYERS))
-ALLOCATE(YBEM_PARAMS%XD_FLOOR(1,ILAYERS))
-ALLOCATE(YBEM_PARAMS%XQIN(1))
-ALLOCATE(YBEM_PARAMS%XQIN_FRAD(1))
-ALLOCATE(YBEM_PARAMS%XQIN_FLAT(1))
-ALLOCATE(YBEM_PARAMS%XSHGC(1))
-ALLOCATE(YBEM_PARAMS%XSHGC_SH(1))
-ALLOCATE(YBEM_PARAMS%XF_WASTE_CAN(1))
-ALLOCATE(YBEM_PARAMS%XF_WATER_COND(1))
-ALLOCATE(YBEM_PARAMS%XEFF_HEAT(1))
-ALLOCATE(YBEM_PARAMS%XHR_TARGET(1))
-ALLOCATE(YBEM_PARAMS%XFLOOR_HEIGHT(1))
-ALLOCATE(YBEM_PARAMS%XU_WIN(1))
+IF (KNVEC < 1) ERROR STOP 'ALLOC_BEM_PARAMS_INP: block size must be positive'
+IF (ILAYERS /= 5) ERROR STOP 'ALLOC_BEM_PARAMS_INP: floor requires five layers'
+ALLOCATE(YBEM_PARAMS%XTCOOL_TARGET(KNVEC))
+ALLOCATE(YBEM_PARAMS%XTHEAT_TARGET(KNVEC))
+ALLOCATE(YBEM_PARAMS%XGR(KNVEC))
+ALLOCATE(YBEM_PARAMS%XINF(KNVEC))
+ALLOCATE(YBEM_PARAMS%XV_VENT(KNVEC))
+ALLOCATE(YBEM_PARAMS%XCAP_SYS_HEAT(KNVEC))
+ALLOCATE(YBEM_PARAMS%XCOP_RAT(KNVEC))
+ALLOCATE(YBEM_PARAMS%XHC_FLOOR(KNVEC,ILAYERS))
+ALLOCATE(YBEM_PARAMS%XTC_FLOOR(KNVEC,ILAYERS))
+ALLOCATE(YBEM_PARAMS%XD_FLOOR(KNVEC,ILAYERS))
+ALLOCATE(YBEM_PARAMS%XQIN(KNVEC))
+ALLOCATE(YBEM_PARAMS%XQIN_FRAD(KNVEC))
+ALLOCATE(YBEM_PARAMS%XQIN_FLAT(KNVEC))
+ALLOCATE(YBEM_PARAMS%XSHGC(KNVEC))
+ALLOCATE(YBEM_PARAMS%XSHGC_SH(KNVEC))
+ALLOCATE(YBEM_PARAMS%XF_WASTE_CAN(KNVEC))
+ALLOCATE(YBEM_PARAMS%XF_WATER_COND(KNVEC))
+ALLOCATE(YBEM_PARAMS%XEFF_HEAT(KNVEC))
+ALLOCATE(YBEM_PARAMS%XHR_TARGET(KNVEC))
+ALLOCATE(YBEM_PARAMS%XFLOOR_HEIGHT(KNVEC))
+ALLOCATE(YBEM_PARAMS%XU_WIN(KNVEC))
+CALL BEM_PARAMS_SET_DEFAULTS(YBEM_PARAMS)
 END SUBROUTINE ALLOC_BEM_PARAMS_INP
 
 SUBROUTINE ALLOC_BEM_PARAMS(YBEM_PARAMS, KFLOOR_LAYER)
 TYPE(BEM_PARAMS_t), INTENT(INOUT) :: YBEM_PARAMS   ! Full column parameters
 INTEGER, INTENT(IN)               :: KFLOOR_LAYER  ! Number of floor and internal mass layers
 !
-CALL ALLOC_BEM_PARAMS_INP(YBEM_PARAMS%BEM_PARAMS_INP_t, KFLOOR_LAYER)
+CALL ALLOC_BEM_PARAMS_INP(YBEM_PARAMS%BEM_PARAMS_INP_t, 1, KFLOOR_LAYER)
 ALLOCATE(YBEM_PARAMS%XN_FLOOR(1))
 ALLOCATE(YBEM_PARAMS%XGLAZ_O_BLD(1))
 ALLOCATE(YBEM_PARAMS%XMASS_O_BLD(1))
@@ -219,13 +197,13 @@ ALLOCATE(YBEM_PARAMS%XF_MASS_WIN(1))
 END SUBROUTINE ALLOC_BEM_PARAMS
 
 !------------------------------------------------------------------------------
-!*      3.   RESTORE INPUTS WITHOUT HOST ARGUMENTS
+!*      3.   RESTORE DEFAULTS FOR INPUTS WITHOUT NAMELIST KEYS
 !------------------------------------------------------------------------------
 
 SUBROUTINE BEM_PARAMS_SET_DEFAULTS(YBEM_PARAMS)
 ! Use the same five-layer floor for the physics and the offline metadata.
 ! Preserve host setpoints, glazing fraction, air exchange and HVAC inputs.
-TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: YBEM_PARAMS  ! Allocated column inputs
+TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: YBEM_PARAMS  ! Allocated block inputs
 INTEGER                               :: J            ! Column index
 !
 IF (SIZE(YBEM_PARAMS%XD_FLOOR,2) /= 5) ERROR STOP 'BEM_PARAMS_SET_DEFAULTS: floor requires five layers'
@@ -249,33 +227,47 @@ YBEM_PARAMS%XHR_TARGET(:)    = 0.5
 END SUBROUTINE BEM_PARAMS_SET_DEFAULTS
 
 !------------------------------------------------------------------------------
-!*      4.   RELEASE THE STORAGE OWNED BY EACH TYPE
+!*      4.   COPY ONE CELL BETWEEN INDEPENDENT, CONFORMABLE BLOCKS
+!------------------------------------------------------------------------------
+
+SUBROUTINE BEM_PARAMS_COPY_COLUMN(YDEST, KDEST, YSRC, KSRC)
+!! Copy inputs only. Array sections keep the destination allocation intact.
+TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: YDEST  ! Replace cell KDEST and retain all other cells
+INTEGER, INTENT(IN)                   :: KDEST  ! Destination cell (one in the physics workspace)
+TYPE(BEM_PARAMS_INP_t), INTENT(IN)    :: YSRC   ! Source block with matching layer counts
+INTEGER, INTENT(IN)                   :: KSRC   ! Source cell
+!
+YDEST%XTCOOL_TARGET(KDEST)      = YSRC%XTCOOL_TARGET(KSRC)
+YDEST%XTHEAT_TARGET(KDEST)      = YSRC%XTHEAT_TARGET(KSRC)
+YDEST%XGR(KDEST)                = YSRC%XGR(KSRC)
+YDEST%XINF(KDEST)               = YSRC%XINF(KSRC)
+YDEST%XV_VENT(KDEST)            = YSRC%XV_VENT(KSRC)
+YDEST%XCAP_SYS_HEAT(KDEST)      = YSRC%XCAP_SYS_HEAT(KSRC)
+YDEST%XCOP_RAT(KDEST)           = YSRC%XCOP_RAT(KSRC)
+YDEST%XHC_FLOOR(KDEST,:)        = YSRC%XHC_FLOOR(KSRC,:)
+YDEST%XTC_FLOOR(KDEST,:)        = YSRC%XTC_FLOOR(KSRC,:)
+YDEST%XD_FLOOR(KDEST,:)         = YSRC%XD_FLOOR(KSRC,:)
+YDEST%XQIN(KDEST)               = YSRC%XQIN(KSRC)
+YDEST%XQIN_FRAD(KDEST)          = YSRC%XQIN_FRAD(KSRC)
+YDEST%XQIN_FLAT(KDEST)          = YSRC%XQIN_FLAT(KSRC)
+YDEST%XSHGC(KDEST)              = YSRC%XSHGC(KSRC)
+YDEST%XSHGC_SH(KDEST)           = YSRC%XSHGC_SH(KSRC)
+YDEST%XF_WASTE_CAN(KDEST)       = YSRC%XF_WASTE_CAN(KSRC)
+YDEST%XF_WATER_COND(KDEST)      = YSRC%XF_WATER_COND(KSRC)
+YDEST%XEFF_HEAT(KDEST)          = YSRC%XEFF_HEAT(KSRC)
+YDEST%XHR_TARGET(KDEST)         = YSRC%XHR_TARGET(KSRC)
+YDEST%XFLOOR_HEIGHT(KDEST)      = YSRC%XFLOOR_HEIGHT(KSRC)
+YDEST%XU_WIN(KDEST)             = YSRC%XU_WIN(KSRC)
+END SUBROUTINE BEM_PARAMS_COPY_COLUMN
+
+!------------------------------------------------------------------------------
+!*      5.   RELEASE THE STORAGE OWNED BY EACH TYPE
 !------------------------------------------------------------------------------
 
 SUBROUTINE DEALLOC_BEM_PARAMS_INP(YBEM_PARAMS)
-TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: YBEM_PARAMS  ! Column inputs
+TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: YBEM_PARAMS  ! Reset all allocatable inputs, including partially filled blocks
 !
-DEALLOCATE(YBEM_PARAMS%XTCOOL_TARGET)
-DEALLOCATE(YBEM_PARAMS%XTHEAT_TARGET)
-DEALLOCATE(YBEM_PARAMS%XGR)
-DEALLOCATE(YBEM_PARAMS%XINF)
-DEALLOCATE(YBEM_PARAMS%XV_VENT)
-DEALLOCATE(YBEM_PARAMS%XCAP_SYS_HEAT)
-DEALLOCATE(YBEM_PARAMS%XCOP_RAT)
-DEALLOCATE(YBEM_PARAMS%XHC_FLOOR)
-DEALLOCATE(YBEM_PARAMS%XTC_FLOOR)
-DEALLOCATE(YBEM_PARAMS%XD_FLOOR)
-DEALLOCATE(YBEM_PARAMS%XQIN)
-DEALLOCATE(YBEM_PARAMS%XQIN_FRAD)
-DEALLOCATE(YBEM_PARAMS%XQIN_FLAT)
-DEALLOCATE(YBEM_PARAMS%XSHGC)
-DEALLOCATE(YBEM_PARAMS%XSHGC_SH)
-DEALLOCATE(YBEM_PARAMS%XF_WASTE_CAN)
-DEALLOCATE(YBEM_PARAMS%XF_WATER_COND)
-DEALLOCATE(YBEM_PARAMS%XEFF_HEAT)
-DEALLOCATE(YBEM_PARAMS%XHR_TARGET)
-DEALLOCATE(YBEM_PARAMS%XFLOOR_HEIGHT)
-DEALLOCATE(YBEM_PARAMS%XU_WIN)
+YBEM_PARAMS = BEM_PARAMS_INP_t()
 END SUBROUTINE DEALLOC_BEM_PARAMS_INP
 
 SUBROUTINE DEALLOC_BEM_PARAMS(YBEM_PARAMS)

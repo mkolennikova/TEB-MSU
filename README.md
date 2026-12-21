@@ -109,15 +109,17 @@ is applied during final linking and is not stored in the physics archive.
 The [public `sfc_teb` API](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
 reads the shared `&tebopts` settings into `TEB_OPTIONS_t` and `BEM_OPTIONS_t`.
 A host can call `teb_read_options` for a parameter file or `teb_parse_options`
-for in-memory text. Initialize the two option containers once, then pass them
-to `teb_interface` for every block. The offline driver uses the same reader.
-Recompile coupled callers against the new interface and pass the containers
-as its first two arguments.
+for in-memory text. Both the host and the offline driver can reuse the
+options across blocks.
 
-Each call supplies the `urb_z0_rd`, `urb_z0_rf` and `urb_z0_snow` arrays
-of length `nvec`. In `src_dev`, the corresponding
-[offline namelist keys](docs/TEB_MSU_variables_description.md#122-urban-aerodynamics)
-accept one value for the block or one value per input cell.
+In `src_dev` the first four arguments of `teb_interface` are `topts`, `bopts`,
+`tparams` and `bparams`. Allocate a `TEB_PARAMS_INP_t` and a `BEM_PARAMS_INP_t`
+for each host block with `ALLOC_TEB_PARAMS_INP` and `ALLOC_BEM_PARAMS_INP`.
+Fill their [input fields](docs/TEB_MSU_variables_description.md#12-tebparams)
+before stepping. The library copies each active cell into its own workspace.
+Coupled callers must migrate the individual arguments and material profiles
+to the two input blocks and recompile. The offline namelist syntax is unchanged.
+
 Hosts selecting `'EXTERNAL'` supply the garden or greenroof `z0/z0h`
 ratio arrays for each step. See the [vegetation input rules](docs/TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes).
 
