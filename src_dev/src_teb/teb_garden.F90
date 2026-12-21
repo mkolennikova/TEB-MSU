@@ -62,6 +62,7 @@
 !!        Resolve the vegetation ratios once per column for drag and fluxes.
 !!        Read the UTC timestamp from the forcing.
 !!        Read the snow filter and shading flags from the block options.
+!!        Use the wind speed diagnosed for the active column by CALL_DRIVER.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -690,7 +691,7 @@ CALL TEB  (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TIR, DMT, HIMPLICIT_WIND
            TPARAMS%XBLD_HEIGHT(icell:icell)/2, PPEW_A_COEF, PPEW_B_COEF, PPEW_A_COEF_LOWCAN,              &
            PPEW_B_COEF_LOWCAN, EXT%XZ0_GD, EXT%XZ0_GR, ZZ0_O_Z0H_GD, ZZ0_O_Z0H_GR, &
            FORC%XPS, FORC%XPA, FORC%XEXNS, FORC%XEXNA, FORC%XTA, FORC%XQA, FORC%XRHOA, FORC%XLW, &
-           FORC%XRAIN, FORC%XSNOW, FORC%XZREF, FORC%XUREF, FORC%XVMOD, PH_TRAFFIC, TPARAMS%XLE_TRAFFIC(icell:icell), PTSTEP,       &
+           FORC%XRAIN, FORC%XSNOW, FORC%XZREF, FORC%XUREF, DMT%XWIND_FORC, PH_TRAFFIC, TPARAMS%XLE_TRAFFIC(icell:icell), PTSTEP, &
            ZDF_RF, DMT%XPDN_RF(1:1), ZDF_RD, DMT%XPDN_RD(1:1), ZQSAT_RF, ZQSAT_RD, ZDELT_RF,         &
            ZDELT_RD, ZTSRAD_GD, ZQV_GD, PLEW_RF, ZUW_GR, PLEW_RD, PLE_WL_A,              &
            PLE_WL_B, PRNSN_RF, DMT%XH_SNOW_ROOF(1:1), DMT%XLE_SNOW_ROOF(1:1), PGSN_RF, PMELT_RF,             &
@@ -769,7 +770,7 @@ CALL AVG_URBAN_FLUXES(icell, iblock, TOPTS, TSTATE, BSTATE, TPN, DMT,           
                       DMT%XGFLUX_TOWN(1:1), DMT%XQVFL(1:1), ZEMIT_LW_RD,ZEMIT_LW_GD, DMT%XEMIT_LW_GRND(1:1), ZEMIS_GD, PLW_UP, &
                       ZTAU,                                                               &
                       DMT%ATM%PH_ROAD(1:1), DMT%ATM%PLE_ROAD(1:1), DMT%ATM%PCD_ROAD(1:1), DMT%ATM%ZZ0H_ROAD(1:1),             &
-                      FORC%XZREF, FORC%XVMOD,                                                       &
+                      FORC%XZREF, DMT%XWIND_FORC,                                                       &
                       DMT%XPT_CAN0(1:1), DMT%XPT_CAN1(1:1), DMT%XPPHI_CAN1(1:1), ZQ_CAN0, ZQ_CAN1,                       &
                       DMT%CAN%PHSN_RD, DMT%ATM%PHSN_RD, DMT%CAN%PLESN_RD, DMT%ATM%PLESN_RD , TPARAMS, BPARAMS)
 DMT%XEMIS_TOWN(:) = PEMIS_TWN(:)
@@ -995,7 +996,7 @@ IF (TOPTS%LGARDEN) THEN
                     ZZ0_O_Z0H_GD,                                                          &
 !* the split (tau vs 1 - tau) is applied only to the internal diagnostic proxy:
 !* 'PROXY_OLD' has a single flux which is reported in both branches
-                    FORC%XUREF, FORC%XVMOD, FORC%XTA, FORC%XQA,                                                     &
+                    FORC%XUREF, DMT%XWIND_FORC, FORC%XTA, FORC%XQA,                                                     &
                     ZTAU, ( TOPTS%LCBS_SCHEME .AND. TOPTS%CTYPE_GARDEN == 'PROXY_NEW' ),           &
                     EXT%XALB_GD, EXT%XEMIS_GD, FORC%XRHOA, FORC%XPS, ZREC_SW_GD, ZREC_LW_GD,             &
                     ZRN_GD, ZH_GD, ZLE_GD, ZGFLUX_GD,                                          &
@@ -1016,8 +1017,8 @@ IF (TOPTS%LGARDEN) THEN
     !* tau split applies to heat and moisture only). It is the value of the previous
     !* sub-step (URBAN_DRAG is called after this section); when it is not available
     !* yet - the first sub-step of a run - the neutral coefficients of this module
-    !* are used (they are then also what the caller receives). No wind floor: the
-    !* wind is the one of the host, as in the historical proxy and in COSMO-TEB
+    !* are used (they are then also what the caller receives). Use the canyon
+    !* speed from the wind profile without an additional garden threshold.
     ZQSAT_GD(:)  = QSAT(ZTSRAD_GD(:), FORC%XPS(:))
     WHERE (PCD_GD(:) > 0. .AND. PCD_GD(:) < XUNDEF)
       ZUW_GD(:) = - PCD_GD(:) * DMT%XWIND_CANYON(1:1)**2
@@ -1101,7 +1102,7 @@ IF (TOPTS%LGREENROOF) THEN
     CALL GREENROOF(TOPTS%CTYPE_GREENROOF, HIMPLICIT_WIND, FORC%TTIME, FORC%XTSUN, PPEW_A_COEF, PPEW_B_COEF,  &
                    ZPET_A_COEF, ZPEQ_A_COEF, ZPET_B_COEF, ZPEQ_B_COEF, PTSTEP, FORC%XZREF,  &
     FORC%XUREF, FORC%XTA, FORC%XQA, FORC%XEXNS, FORC%XEXNA,FORC%XRHOA, FORC%XCO2, FORC%XPS, FORC%XRAIN, FORC%XSNOW, FORC%XZENITH,  &
-                   ZREC_SW_RF, ZREC_LW_RF, FORC%XVMOD, EXT%XALB_GR, EXT%XEMIS_GR, EXT%XZ0_GR,  &
+                   ZREC_SW_RF, ZREC_LW_RF, DMT%XWIND_FORC, EXT%XALB_GR, EXT%XEMIS_GR, EXT%XZ0_GR,  &
 !* z0/z0h ratio of the greenroof: the scalar (thermal) coefficient of the
 !* diagnostic balance is built from it (single value of TOPTS, the same one
 !* that URBAN_DRAG exports and that the emulator of the driver uses)
@@ -1116,16 +1117,16 @@ IF (TOPTS%LGREENROOF) THEN
     !* the fluxes and the surface humidity come from the coupling interface; only
     !* the derived quantities are built here, exactly as for the external garden
     !* above: qsat(Ts), the moisture multiplier (clamp(q_v/qsat), as in COSMO-TEB)
-    !* and the friction flux, with the wind of the host (no wind floor). The roof has
+    !* and the friction flux, using the effective forcing wind. The roof has
     !* a single exchange path, so the friction uses the momentum coefficient of that
     !* path (DMT%XPCD_GREENROOF_ATM(1:1), from URBAN_DRAG) and its neutral value only when the
     !* coefficient is not available yet (first sub-step of a run)
     ZQSAT_GR(:)   = QSAT(ZTSRAD_GR(:), FORC%XPS(:))
     WHERE (DMT%XPCD_GREENROOF_ATM(:) > 0. .AND. DMT%XPCD_GREENROOF_ATM(:) < XUNDEF)
-      ZUW_GR(:) = - DMT%XPCD_GREENROOF_ATM(:) * FORC%XVMOD(:)**2
+      ZUW_GR(:) = - DMT%XPCD_GREENROOF_ATM(:) * DMT%XWIND_FORC(:)**2
     ELSEWHERE
       DMT%XPCD_GREENROOF_ATM(:) = GARDEN_PCD_NEUTRAL(FORC%XUREF(:), EXT%XZ0_GR(:))
-      ZUW_GR(:) = - DMT%XPCD_GREENROOF_ATM(:) * FORC%XVMOD(:)**2
+      ZUW_GR(:) = - DMT%XPCD_GREENROOF_ATM(:) * DMT%XWIND_FORC(:)**2
     END WHERE
     ZHU_AGG_GR(:)         = EXT%XQV_GR(:)/ZQSAT_GR(:)
     ZHU_AGG_GR(:)         = MIN(ZHU_AGG_GR(:), 1.)

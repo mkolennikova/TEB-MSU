@@ -38,7 +38,7 @@ Previously all five kinds used flat arguments: physics signatures grew to hundre
 
 | Name | Type | File | Fields | Role |
 | --- | --- | --- | --- | --- |
-| `DMT` | `DIAG_MISC_TEB_t` | `src_struct/modd_diag_misc_tebn.F90` | 246 | Fluxes, absorption, town aggregates, snow, garden/roof, road/roof MRT, canyon UTCI and two interstep inputs (§3) |
+| `DMT` | `DIAG_MISC_TEB_t` | `src_struct/modd_diag_misc_tebn.F90` | 247 | Effective wind speed, fluxes, absorption, town aggregates, snow, garden/roof, road/roof MRT, canyon UTCI and two interstep inputs (§3) |
 | `TOPTS` | `TEB_OPTIONS_t` | `src_struct/modd_teb_optionn.F90` | 29 param + 3 reserved | TEB schemes and flags, read-only in physics |
 | `TPARAMS` | `TEB_PARAMS_t` | `src_struct/modd_teb_paramsn.F90` | 42 param + 4 flux | Geometry, materials, anthropogenic fluxes and the traffic UTC offset |
 | `TSTATE` | `TEB_t` | `src_struct/modd_tebn.F90` | 10 state + 1 reserved | TEB prognostic state: roof, road, walls, canyon, snow |
@@ -47,10 +47,10 @@ Previously all five kinds used flat arguments: physics signatures grew to hundre
 | `BSTATE` | `BEM_t` | `src_struct/modd_bemn.F90` | 8 state + 8 work + 2 reserved | BEM state: floor/mass temperatures, windows, HVAC accumulators |
 | `TPN` | `TEB_PANEL_t` | `src_struct/modd_teb_paneln.F90` | 4 param + 1 state | Solar panels: fraction, albedo, efficiency, temperature |
 | `TIR` | `TEB_IRRIG_t` | `src_struct/modd_teb_irrign.F90` | 5 param + 13 reserved | Road watering schedule and amount |
-| `FORC` | `TEB_FORCING_t` | `src_struct/modd_teb_forcingn.F90` | 23 work | UTC timestamp, 14 atmospheric inputs and 8 derived quantities |
+| `FORC` | `TEB_FORCING_t` | `src_struct/modd_teb_forcingn.F90` | 22 work | UTC timestamp, 14 atmospheric inputs and 7 derived quantities |
 | `EXT` | `TEB_EXT_SURF_t` | `src_struct/modd_teb_ext_surfn.F90` | 20 work | Host-computed external garden/greenroof state and fluxes: momentum roughness, external ratios, albedo, emissivity, temperature, humidity, fluxes, evaporation, runoff |
 
-The eleven containers hold **466 fields**. The 246 fields in `DMT` are checked by `python_tests/check_diag_container.py`. The other 220 fields are classified by `python_tests/container_fields_inventory.py` as `param`, `flux`, `state`, `work` or `reserved`.
+The eleven containers hold **464 fields**. The 247 fields in `DMT` are checked by `python_tests/check_diag_container.py`. The other 217 fields are classified by `python_tests/container_fields_inventory.py` as `param`, `flux`, `state`, `work` or `reserved`.
 
 ---
 
@@ -200,7 +200,7 @@ Layer procedures:
 
 | Argument | Work field | Initial value at `ntstep == 0` | Use in the next substep |
 | --- | --- | --- | --- |
-| `teb_ustar_town` | `DMT%XUSTAR_TOWN` | `0.2 m/s` | Wang input before the new `u*` calculation |
+| `teb_ustar_town` | `DMT%XUSTAR_TOWN` | `0.2 m/s` | Passed to Wang before the new `u*` calculation. At zero pressure gradient the profile is independent of this value. |
 | `teb_cd_greenroof_atm` | `DMT%XPCD_GREENROOF_ATM` | `XUNDEF` | External-roof friction; neutral formula on the first substep |
 
 At `ntstep > 0`, both values are copied from host arrays to `DMT` before `CALL_DRIVER` and returned afterwards. Cold start sets the table values independently of input arrays. The offline driver retains them across all model substeps. On restart, the host restores both arrays with the rest of the state and passes a nonzero step number; restart format is outside this API. External roofs do not require a separate copy of all `DMT`.
@@ -265,9 +265,9 @@ and runoff files and the host metadata. See the
 `CALL TEB_LOG_INIT(CPATH_PREFIX, KCADENCE, KRC)`. Remove the former optional
 fourth argument `LWIND_FROM` from existing calls and rebuild the caller.
 All hosts now report the [meteorological wind direction](TEB_MSU_variables_description.md#37-atmospheric-forcing).
-For nonzero wind, callers that previously omitted the argument or passed
-`.FALSE.` will see a 180° change in `Forc_DIR`. At zero speed the direction
-is `XUNDEF`. The wind components passed to the physics are unchanged.
+At speeds of at least 0.1 m/s, callers that previously omitted the argument
+or passed `.FALSE.` will see a 180° change in `Forc_DIR`. Below 0.1 m/s
+the direction is `XUNDEF`. The CSV preserves the incoming wind vector.
 
 **Cold start.** `TEB_INIT_STATE(KSTART, KEND)` fills window state on the first model step. It is called inside the `teb_interface` urban loop under `ntstep == 0`, before that column's `CALL_DRIVER`. Offline passes `(nstep-1)*INB_ATM + (JSURF_STEP-1)`; a coupled host supplies its own zero-based step number. On restart with `nstart > 0`, initialization is not called. `teb_interface` calls `INI_CSTS` before parameter/forcing preparation at every step, including a first call with urban points and nonzero step number. After that column's `CALL_DRIVER` at `ntstep == 0`, it synchronizes `DMT%XTSTOWN_S_NOW` with post-`TEB_GARDEN` `DMT%XTSTOWN_S`. Initial roof/wall profiles, internal-window temperature and `XT_FLOOR`/`XT_MASS` are anchored to `XTI_BLD` (initial `teb_ti_bld_init`, falling back to `XTCOOL_TARGET`); `XUNDEF` is resolved for `XTI_BLD`/`XQI_BLD` before state is filled. `src_ctrl` implements the same order in `CALL_DRIVER` under `IF (ntstep == 0)`.
 
@@ -327,16 +327,18 @@ Paths by quantity kind:
 
 ## 5. Containers in detail
 
-### 5.1 `DMT` — diagnostics (`DIAG_MISC_TEB_t`, 246 fields)
+### 5.1 `DMT` — diagnostics (`DIAG_MISC_TEB_t`, 247 fields)
 
 **Physics** fills this container; **host and output** read it. Two interstep fields are restored from host arguments before physics (§3). Fields are `REAL, POINTER, DIMENSION(:)` with length set at allocation (`KNVEC`, 1 in the offline driver). Contents include SURFEX fields (`XH_WALL_A`, `XRN_ROOF`, `XGFLUX_*`, `XHVAC_*`), TEB-MSU fields (road CBS, garden/roof, snow branch), and the CBS branch-diagnostic record used twice (below).
 
 * Allocation: `DIAG_MISC_TEB_ALLOC(DMT, KNVEC)` in `TEB_HOST_ENSURE`.
-* `NULLIFY`/`ALLOCATE`/`DEALLOCATE` are three mirrored lists (246/246/246), checked by `check_diag_container.py`.
+* `NULLIFY`/`ALLOCATE`/`DEALLOCATE` are three mirrored lists (247/247/247), checked by `check_diag_container.py`.
 * Every field has a **producer**: direct assignment or `INTENT(OUT/INOUT)` dummy (legacy `!OUT` marker), checked by `check_diag_producers.py`. The only exception is `XIRRIG_GARDEN` (`reserved`: garden irrigation is not implemented; `GARDEN_CBS` returns `PIRRIG_GARDEN = 0.`).
 * `XUNDEF` initialization of 15 output fields read before being written moved from the wrapper to `TEB_GARDEN`.
 * `CALL_DRIVER` computes town aggregates (`H_TOWN`, `LE_TOWN`, `RUNOFF_*`, `HSNOW_TOWN`, etc.) from physical quantities.
 * `CALL_DRIVER` writes neutral/effective town roughness and displacement, the shared stability argument, limiter flags and neutral-fallback flags to `DMT`.
+* `CALL_DRIVER` sets `XWIND_FORC` (m/s) from the forcing vector before evaluating the canopy profile. `TEB_GARDEN` uses this effective speed for atmospheric exchange. It is recomputed for each column and substep and requires no checkpoint field.
+* The scalar `XWIND_CANYON` remains available during [calm conditions](schemes/TEB_MSU_wind.md#1-wind-used-by-the-physics), when `XUCANYON` and `XVCANYON` are zero. The API returns these as `teb_wind_canyon`, `teb_ucanyon` and `teb_vcanyon` in m/s.
 * `URBAN_SOLAR_ABS` writes road/roof irradiation (`XSW_*_ROAD`, `XSW_*_ROOF`) and road sunlit surface fraction (`XSUN_FRAC_ROAD`). `TEB_GARDEN` supplies geometric body-height fraction `XSUN_FRAC_PED` and four outgoing fluxes from canyon floor/accessible roof (`XMRT_K_FLOOR`, `XMRT_L_FLOOR`, `XMRT_K_OPEN`, `XMRT_L_OPEN`). `URBAN_MRT` and `URBAN_MRT_ROOF` compute `XMRT`, `XMRT_SUN`, `XMRT_SHADE`, `XMRT_ROOF` and `XMRT_F_*`, `XMRT_SW_*`, `XMRT_LW_*` components. [MRT scheme](schemes/TEB_MSU_MRT_pedestrian_scheme.md)
 * `CALL_DRIVER` passes three ground-level MRTs, air temperature, humidity, pressure and pedestrian-height wind to `CANYON_UTCI`. Four results are stored in `XUTCI_ROAD`, `XUTCI_ROAD_SUN`, `XUTCI_ROAD_SHADE`, `XUTCI_WIND_10M`.
 
@@ -450,7 +452,7 @@ The column state includes `XT_FLOOR`, `XT_MASS`, `XTI_BLD`, `XQI_BLD`, `XT_WIN1/
 
 ---
 
-### 5.10 `FORC` — substep forcing (`TEB_FORCING_t`, 23 work)
+### 5.10 `FORC` — substep forcing (`TEB_FORCING_t`, 22 work)
 
 `TEB_FILL_FORCING` fills this container for each active column. The physics and output routines read it.
 
@@ -458,7 +460,19 @@ The column state includes `XT_FLOOR`, `XT_MASS`, `XTI_BLD`, `XQI_BLD`, `XT_WIN1/
 | --- | --- | --- |
 | Time | `TTIME` | UTC date and seconds since midnight from `teb_interface` |
 | Raw | `XU`, `XV`, `XTA`, `XQA`, `XPS`, `XZS`, `XRAIN`, `XSNOW`, `XLW`, `XDIR_SW`, `XSCA_SW`, `XZREF`, `XUREF`, `XCO2` | `teb_interface` arguments, `KSTART:KEND` window |
-| Derived | `XPA`, `XEXNS`, `XEXNA`, `XRHOA`, `XVMOD`, `XTSUN`, `XZENITH`, `XAZIM` | `TEB_FILL_FORCING` |
+| Derived | `XPA`, `XEXNS`, `XEXNA`, `XRHOA`, `XTSUN`, `XZENITH`, `XAZIM` | `TEB_FILL_FORCING` |
+
+`XU` and `XV` are the eastward and northward wind components in m/s.
+`CALL_DRIVER` computes the speed and direction from this pair. It keeps the
+direction local and stores the effective speed in `DMT%XWIND_FORC`.
+Hosts continue to pass only the two components through `teb_interface`.
+
+Code that accessed the former `FORC%XVMOD` field directly can recover the
+input speed from `XU` and `XV`. The effective speed is available only after
+`CALL_DRIVER` has calculated it for the current column. In both trees,
+direct callers of `WIND_CALCULATION_WANG` now pass a single scalar `PDIR`
+in place of `PU, PV`. Use the meteorological direction in degrees or
+`XUNDEF` for [calm air](schemes/TEB_MSU_wind.md#1-wind-used-by-the-physics).
 
 The building occupancy calendar uses `TTIME%TDATE` and local solar time `XTSUN`. Road watering uses the UTC month from `TTIME%TDATE%MONTH`. Integration uses the separate time-step argument `dt`.
 
@@ -508,9 +522,9 @@ Five `TEB_GARDEN` flags/strings (`OGREENROOF_EXT`, `HIMPLICIT_WIND`, `PBEM_AC`, 
 
 | Bench | Check |
 | --- | --- |
-| `python_tests/check_diag_container.py` | Four matching lists (`DMT`, `NULLIFY`, `ALLOCATE`, `DEALLOCATE`) of 246 fields, including `TEB_CBS_BRANCH_t` components for both instances (`CAN`, `ATM`) |
+| `python_tests/check_diag_container.py` | Four matching lists (`DMT`, `NULLIFY`, `ALLOCATE`, `DEALLOCATE`) of 247 fields, including `TEB_CBS_BRANCH_t` components for both instances (`CAN`, `ATM`) |
 | `python_tests/check_diag_producers.py` | Producer for each flat/two-level `DMT` field (`CAN%…`/`ATM%…`): direct assignment or `INTENT(OUT/INOUT)` dummy (legacy `!OUT`); `= XUNDEF` is not a producer; `XIRRIG_GARDEN` is `reserved` |
-| `python_tests/container_fields_inventory.py` | Classifies the 218 fields across ten types, including 23 in `FORC` and 20 in `EXT`. `--strict` rejects unused fields outside the reserved category. `--enforce-param` checks the ownership rules for parameters and fluxes. |
+| `python_tests/container_fields_inventory.py` | Classifies the 217 fields across ten types, including 22 in `FORC` and 20 in `EXT`. `--strict` rejects unused fields outside the reserved category. `--enforce-param` checks the ownership rules for parameters and fluxes. |
 | `python_tests/call_signature_inventory.py` | `CALL_DRIVER` signature classes `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 24`) |
 | `python_tests/container_ab_compare.py` | Two binaries on `tests/CAPITOUL`: bitwise field-by-field CSV comparison, header, row count and SHA-256 |
 | `python_tests/container_ab_matrix.py` | Same across configurations; `--set`: `base` — 13 namelist configurations (BEM, garden/roof modes, panels, CBS); `ext` — 13 container-coverage configurations (3/50 m forcing heights, roof `EXT_NEU`, both external surfaces, CBS at `urb_h_bld` 10/40 and `urb_h2w` 0.1/0.3/0.5/0.75, external garden + CBS); `opt` — 3; `all` — 29. Physics compared by column name, `RUNOFF_*` and `EMU_*` against separate candidate files; summaries `summary_matrix.csv` / `summary_matrix_<set>.csv` |

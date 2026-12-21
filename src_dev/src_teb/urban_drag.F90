@@ -100,6 +100,7 @@
 !!        Read column roughness and distinguish DOE-2 multipliers.
 !!        Use explicit thermal rules for every exchange path.
 !!        Select DOE-2 exterior convection through a logical flag.
+!!        Guard the wall transfer coefficient at zero canyon wind.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -585,9 +586,12 @@ IF (TOPTS%LCCH_DOE2) THEN
 ELSE
   PAC_WALL(:) = ( 11.8 + 4.2 * PU_CANYON(:) ) / XCPD / PRHOA(:)
 END IF
-PCH_WALL(:) = PAC_WALL(:) / PU_CANYON(:)
-!PAC_WALL(:) = PAC_WALL(:) * 2.
-!PCH_WALL(:) = PCH_WALL(:) * 2.
+! The wall conductance remains defined even when it cannot be normalized.
+WHERE (PU_CANYON(:) > 0.)
+  PCH_WALL(:) = PAC_WALL(:) / PU_CANYON(:)
+ELSEWHERE
+  PCH_WALL(:) = XUNDEF
+END WHERE
 !
 !*      8.2    aerodynamical conductance for roads
 !              -----------------------------------

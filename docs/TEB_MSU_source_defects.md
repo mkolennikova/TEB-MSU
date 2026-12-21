@@ -259,9 +259,10 @@ d/h  = 1 + A^(−λp)·(λp − 1)                                        eq. (2
 z0/h = (1 − d/h)·exp( −( 0.5·β·(Cd/κ²)·(1 − d/h)·λf )^(−0.5) )     eq. (22)
 ```
 
-With `teb_itype_wind = 0`, canyon wind is computed from roof-level wind. With
-`teb_itype_wind = 1`, Wang also uses town friction velocity, so changing exchange
-coefficients can affect canyon wind. In ordinary `src_ctrl`, both formulas use
+Both `DEF` and `WANG` derive canyon wind from roof-level wind. With the
+[zero pressure gradient](schemes/TEB_MSU_wind.md#2-canopy-profile-and-wall-exchange)
+in the Wang profile, the previous town friction velocity has no effect on it.
+In ordinary `src_ctrl`, both the wind and exchange calculations use
 shared height above displacement `H−XZD_TOWN`: in the logarithmic wind profile
 and `URBAN_EXCH_COEF` reference heights. `TEB_UPSTREAM_CONS` restores the tree's
 previous formulas: hard-coded `2H/3` wind profile and `+XZD_TOWN` aerodynamic

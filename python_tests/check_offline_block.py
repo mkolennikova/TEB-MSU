@@ -421,8 +421,7 @@ class Suite:
                         nvec=7, nblocks=2)
 
     def memory(self):
-        # pres_grad=0 in WIND_CALCULATION_WANG: u* affects CL, but only the
-        # zero pressure-gradient contribution uses CL. Do not claim sensitivity.
+        # Wang skips the u*-dependent term when the pressure gradient is zero.
         # Roof CD changes the local PUW_GR/PUW_RF momentum flux. Those quantities
         # are absent from the current public outputs; town u* is calculated earlier.
         for profile, parameter, reason in (
@@ -443,6 +442,13 @@ class Suite:
                              dump.outputs, dump.names, row.meta, 'Unexpected public response to coupling memory')
             self.record('warm_memory_public_equivalence', profile=profile, parameter=parameter, host_input_factor=1.5,
                         limitation=reason + '; API entry transfer needs instrumented audit')
+
+        zero = self.run(profile='WANG', scenario='SINGLE', parameter='teb_ustar_town',
+                        perturb_column=1, factor=0., from_step=6)
+        if zero.before[6].data[zero.field('teb_ustar_town')] != 0.:
+            raise AssertionError('Expected zero previous u* at the perturbed step')
+        self.comparisons += compare_reference(zero, {1: self.run(profile='WANG')})
+        self.record('wang_zero_previous_ustar')
 
     def memory_probe(self):
         """Observe the API-to-driver load in external instrumented API copies.
@@ -1462,6 +1468,60 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                     or abs(math.remainder(angle - direction, 360.)) > 1.e-10):
                 raise AssertionError(f'Wind sample {index+1}: expected {expected}, {direction}, got {speed}, {angle}')
         self.record('file_forcing_wind', cardinal=4, north_crossing=True)
+        self.calm(case, values)
+
+    def calm(self, case, values):
+        """Exercise the speed floor after interpolation, including a cancellation."""
+        folder = case / 'calm'
+        shutil.copytree(case / 'input', folder, ignore=shutil.ignore_patterns('Forc_WIND.txt', 'Forc_DIR.txt'))
+        # The repeated pairs sample each input exactly at the midpoint. The
+        # last pair cancels despite both input speeds being well above 0.1.
+        pairs = [(0., 0.), (.01, 45.), (.099, 90.), (.1, 0.), (.101, 90.)]
+        samples = [pair for pair in pairs for _ in range(2)] + [(2., 0.), (2., 180.)]
+        for key, series in zip(('WIND', 'DIR'), zip(*samples)):
+            (folder / f'Forc_{key}.txt').write_text(''.join(f'{x:20.5f}\n' for x in series), encoding='ascii')
+        path = case / 'calm.nml'
+        write_nml(path, 'tebforcing', dict(values, forcing_path=folder.as_posix() + '/',
+                                           nsteps=len(samples), forc_step=600.))
+        common = dict(forcing_source='FILE', forcing_nml=str(path), nsteps=0, dt=300., model_log=True)
+        fai = [j / 8 for j in range(1, 9)]
+        for profile in ('DEF', 'WANG'):
+            cfg = dict(common, profile=profile, parameters={'teb_fai': ','.join(map(str, fai))})
+            run = self.run(**cfg)
+            with (run.directory / 'TEB_output_b1_c1.csv').open(encoding='utf-8') as stream:
+                rows = list(csv.DictReader(stream, delimiter=';'))
+            if len(rows) != len(samples) - 1:
+                raise AssertionError(f'{profile}: wrong number of calm wind samples')
+            for row, (speed, angle) in zip(rows[::2], pairs + [(0., 0.)]):
+                expected_dir = 1.e20 if speed < .1 else angle
+                if (abs(float(row['Forc_WIND']) - speed) > 1.e-12
+                        or abs(float(row['Forc_DIR']) - expected_dir) > 1.e-10):
+                    raise AssertionError(f'{profile}: wrong forcing wind for {speed}, {angle}')
+
+            # At the threshold the specified direction selects the first
+            # sector. Use that same speed with uniform mean FAI as a calm reference.
+            mean = self.run(**dict(cfg, parameters={'teb_fai': str(sum(fai) / 8)}))
+            ref = mean.by_key[(12, 1, 1)].data
+            canyon = run.field('teb_wind_canyon')
+            top = run.field('teb_wind_top')
+            if profile == 'WANG' and run.by_key[(12, 1, 1)].data[canyon] == ref[canyon]:
+                raise AssertionError('Wang ignored the direction at exactly 0.1 m/s')
+            for rec in run.after:
+                u, v, uc, vc = (rec.data[run.field(name)] for name in ('u', 'v', 'teb_ucanyon', 'teb_vcanyon'))
+                speed = math.sqrt(u*u + v*v)
+                if speed < .1:
+                    if uc != 0. or vc != 0. or rec.data[top] != ref[top] or rec.data[canyon] != ref[canyon]:
+                        raise AssertionError(f'{profile}: wrong calm profile at {rec.meta}')
+                elif not math.isclose(math.hypot(uc, vc), rec.data[canyon], rel_tol=1.e-12):
+                    raise AssertionError(f'{profile}: missing directional transport at {rec.meta}')
+            # Interleave calm and moving air in one block and compare each
+            # column against a separate process, including after permutation.
+            mixed = dict(cfg, nvec=3, scenario='SINGLE', parameter='u', perturb_column=2,
+                         from_step=0, delta=1., permute_step=7)
+            block = self.run(**mixed)
+            refs = self.refs(mixed, [2])
+            self.comparisons += compare_reference(block, {1: run, 2: refs[2], 3: run})
+            self.record('calm_wind', profile=profile, substeps=len(run.after), nvec=3)
 
 
 def main():

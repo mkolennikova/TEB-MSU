@@ -286,8 +286,9 @@ has negative `v` and a west wind (270°) has positive `u`.
 
 For legacy `src_ctrl` forcing files encoded as the direction the wind blows
 **toward**, convert the angles once by adding 180° modulo 360°.
-Both drivers derive the [CSV direction](#37-atmospheric-forcing) from the
-interpolated components.
+Both drivers derive the [CSV direction](#37-atmospheric-forcing) and apply
+the [calm threshold](#24-cbs-and-canopy-wind) after interpolation. Opposing
+wind vectors can cancel even if both forcing records have large speeds.
 
 ## 2. Parameter notes
 
@@ -563,7 +564,8 @@ values must satisfy `0 < z0 <= 0.5*H`, `0 <= zd < H` and
 logarithm positive beyond round-off.
 
 Displacement height is measured from road level. The town drag
-coefficient determines `USTAR_TOWN`, which is used by the Wang wind scheme.
+coefficient determines `USTAR_TOWN`. The [Wang profile](schemes/TEB_MSU_wind.md#2-canopy-profile-and-wall-exchange)
+is independent of the previous friction velocity at zero pressure gradient.
 
 In `src_dev`, each entry independently accepts a fixed length, a height
 expression or a Macdonald scheme. Existing namelists can still use
@@ -643,17 +645,23 @@ use the `teb_tau_hw_*` names. See the [CBS scheme description](schemes/TEB_MSU_C
 profile. The expanded `teb_ctype_wind` selector in `src_dev` appears in
 `parameters.csv`. The Wang profile evaluates `U_CANYON` at half building height and `U_CAN_PED` /
 `U_CAN_10M` at 1.1 m / 10 m above the road. These height-specific outputs are
-undefined above roof level.
+undefined at or above roof level.
+
+**Calm wind.** Both trees select `CALM` when the magnitude of the forcing
+vector is strictly below 0.1 m/s. The scalar speed used for the profile
+and exchange is then 0.1 m/s. The host receives zero `teb_ucanyon` and
+`teb_vcanyon`, while `teb_wind_canyon` (`U_CANYON`) retains the scalar
+profile speed. At exactly 0.1 m/s the wind has a direction.
 
 **Frontal area index (FAI).** A scalar `teb_fai` applies to all eight
 directions. Eight bare values give a common directional profile in both
 trees. In `src_dev`, `teb_fai(:)` gives one isotropic value per cell and
 `teb_fai(i,:)` sets the profile of cell `i`. See the
 [profile and migration rules](#21-input-rules). Both drivers require
-positive FAI for every wind scheme, including `DEF`. The Wang calculation
-divides by the FAI of the selected direction.
+positive FAI for every wind scheme, including `DEF`.
 
-`WANG` uses the wind direction modulo 180°. The eight sectors are centred
+In `CALM`, `WANG` uses the arithmetic mean of this cell's eight indices.
+Otherwise it uses the wind direction modulo 180°. The eight sectors are centred
 at 0°, 22.5°, 45°, 67.5°, 90°, 112.5°, 135° and 157.5°, respectively.
 In `src_dev`, the Macdonald town roughness schemes use the mean over the
 eight directions for the current cell.
@@ -1051,17 +1059,15 @@ The offline drivers report forcing used by the last model substep, at
 `time-dt`. All offline cells receive the same atmospheric series.
 
 Both trees and the `src_dev` library compute speed and direction from the
-reported components `Forc_U=u` and `Forc_V=v`. For nonzero wind, `Forc_DIR`
+reported components `Forc_U=u` and `Forc_V=v`. At speeds of at least 0.1 m/s, `Forc_DIR`
 is `modulo(180 + atan2(u,v) * 180/pi, 360)` with `atan2` in radians.
 The offline drivers [interpolate the components](#13-tebforcing)
 before computing these two fields. See the
 [library migration note](TEB_MSU_containers.md#3-container-layer-teb_host-module)
 for the change to `TEB_LOG_INIT`.
 
-The CSV convention for calm air applies when a sample reaches the writer.
-With `teb_ctype_wind='DEF'`, an exactly calm substep can stop either tree
-earlier in `URBAN_DRAG`, where the wall conductance is divided by the
-canyon wind speed.
+In [calm air](#24-cbs-and-canopy-wind) the forcing columns preserve the
+original components and speed, including a nonzero speed below 0.1 m/s.
 
 Both offline drivers pass the full rain and snow rates in `prr_con`
 and `prs_con`. The two CSV precipitation fields use those arguments
@@ -1074,8 +1080,8 @@ API, those rates are excluded from `Forc_RAIN` and `Forc_SNOW`.
 | `Forc_QA` | kg/m³ | Air water-vapor density, `Forc_QV*Forc_RHOA`. |
 | `Forc_QV` | kg/kg | Air specific humidity passed to TEB. |
 | `Forc_U`, `Forc_V` | m/s | Eastward and northward components of the forcing wind. |
-| `Forc_WIND` | m/s | Wind speed `sqrt(Forc_U² + Forc_V²)`, zero in calm air. |
-| `Forc_DIR` | ° | Direction from which the wind blows, clockwise from true north in [0°, 360°). A zero wind vector gives `XUNDEF`. |
+| `Forc_WIND` | m/s | Wind speed `sqrt(Forc_U² + Forc_V²)` before the minimum speed is applied. |
+| `Forc_DIR` | ° | Direction from which the wind blows, clockwise from true north in [0°, 360°). `XUNDEF` (`1.E+20`) if `Forc_WIND < 0.1` m/s. |
 | `Forc_PS` | Pa | Pressure at the forcing level. |
 | `Forc_RHOA` | kg/m³ | Air density at the forcing level. |
 | `Forc_RAIN`, `Forc_SNOW` | kg/(m² s) | Rain and snow precipitation rates. |

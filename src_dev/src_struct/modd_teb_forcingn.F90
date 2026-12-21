@@ -19,7 +19,7 @@
 !!        and the CO2 concentration;
 !!      * derived quantities, computed once per sub-step by TEB_FILL_FORCING of
 !!        TEB_HOST: the pressure and the Exner functions at the forcing level,
-!!        the air density, the wind speed, the solar time and the sun position,
+!!        the air density, the solar time and the sun position,
 !!        and the direct/diffuse partition of the circumsolar model.
 !!
 !!    TEB_FILL_FORCING copies the UTC timestamp and fills the workspace
@@ -38,6 +38,7 @@
 !!        sub-step.
 !!      12/2026 -- mvarentsov
 !!        Carry the UTC timestamp with the forcing.
+!!        Retain the wind components and diagnose speed in CALL_DRIVER.
 !!------------------------------------------------------------------------------
 USE MODD_TYPE_DATE_SURF, ONLY : DATE_TIME
 IMPLICIT NONE
@@ -73,7 +74,6 @@ TYPE TEB_FORCING_t
   REAL, POINTER, DIMENSION(:)   :: XEXNS    ! Exner function at the surface              (-)
   REAL, POINTER, DIMENSION(:)   :: XEXNA    ! Exner function at the forcing level        (-)
   REAL, POINTER, DIMENSION(:)   :: XRHOA    ! air density at the forcing level           (kg/m3)
-  REAL, POINTER, DIMENSION(:)   :: XVMOD    ! wind speed at the forcing level            (m/s)
   REAL, POINTER, DIMENSION(:)   :: XTSUN    ! solar time                                 (s)
   REAL, POINTER, DIMENSION(:)   :: XZENITH  ! solar zenithal angle                       (rad)
   REAL, POINTER, DIMENSION(:)   :: XAZIM    ! solar azimuthal angle                      (rad)
@@ -110,7 +110,6 @@ NULLIFY(YTEB_FORCING%XPA)
 NULLIFY(YTEB_FORCING%XEXNS)
 NULLIFY(YTEB_FORCING%XEXNA)
 NULLIFY(YTEB_FORCING%XRHOA)
-NULLIFY(YTEB_FORCING%XVMOD)
 NULLIFY(YTEB_FORCING%XTSUN)
 NULLIFY(YTEB_FORCING%XZENITH)
 NULLIFY(YTEB_FORCING%XAZIM)
@@ -146,7 +145,6 @@ ALLOCATE(YTEB_FORCING%XPA(KB))
 ALLOCATE(YTEB_FORCING%XEXNS(KB))
 ALLOCATE(YTEB_FORCING%XEXNA(KB))
 ALLOCATE(YTEB_FORCING%XRHOA(KB))
-ALLOCATE(YTEB_FORCING%XVMOD(KB))
 ALLOCATE(YTEB_FORCING%XTSUN(KB))
 ALLOCATE(YTEB_FORCING%XZENITH(KB))
 ALLOCATE(YTEB_FORCING%XAZIM(KB))
@@ -176,7 +174,6 @@ DEALLOCATE(YTEB_FORCING%XPA)
 DEALLOCATE(YTEB_FORCING%XEXNS)
 DEALLOCATE(YTEB_FORCING%XEXNA)
 DEALLOCATE(YTEB_FORCING%XRHOA)
-DEALLOCATE(YTEB_FORCING%XVMOD)
 DEALLOCATE(YTEB_FORCING%XTSUN)
 DEALLOCATE(YTEB_FORCING%XZENITH)
 DEALLOCATE(YTEB_FORCING%XAZIM)

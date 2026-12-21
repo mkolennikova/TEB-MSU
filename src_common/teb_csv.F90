@@ -14,6 +14,7 @@
 !!        Share CSV timestamps, numeric columns and material profile output.
 !!        Build each main header once and check row widths before writing.
 !!        Share solar and forcing columns with meteorological wind direction.
+!!        Suppress direction below the forcing wind threshold.
 !-------------------------------------------------------------------------------
 MODULE TEB_CSV
 IMPLICIT NONE
@@ -123,12 +124,13 @@ REAL, INTENT(IN)               :: pi     ! Model value of pi
 REAL, INTENT(IN)               :: undef  ! Model missing value for direction in calm air
 !
 !* 0.2 Local variables
+REAL, PARAMETER :: XVMIN_FORC = 0.1  ! Same calm threshold as both column drivers (m/s)
 REAL :: wind      ! Wind speed (m/s)
 REAL :: wind_dir  ! Direction from which the wind blows, clockwise from north (degrees)
 
-!* 1. Avoid ATAN2 at the origin and preserve the offline wind convention.
+!* 1. Report the input speed even when the model suppresses direction.
 wind = SQRT(u**2 + v**2)
-IF (u == 0. .AND. v == 0.) THEN
+IF (wind < XVMIN_FORC) THEN
   wind_dir = undef
 ELSE
   wind_dir = MODULO(180. + ATAN2(u, v)*180./pi, 360.)

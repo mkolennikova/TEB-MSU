@@ -75,6 +75,8 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IHOUR, IMIN, ISEC, &
 !      12/2026 -- mvarentsov
 !        Read the traffic UTC offset from the current column.
 !        Pass read-only options and use the timestamp in the forcing.
+!        Diagnose speed and direction from the wind components and apply
+!        the calm threshold before the canyon profile and surface exchange.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -190,8 +192,10 @@ REAL,DIMENSION(1)  :: ZD_WALL_LAYERS  ! Thickness            of 1-4 wall layers
 REAL,DIMENSION(1)  :: ZD_ROOF_LAYERS  ! Thickness            of 1-4 roof layers                                                        
 
 ! Wind calculation
-REAL,DIMENSION(1)  :: ZDIR            ! Wind direction (degrees)
-REAL               :: XPII
+REAL, PARAMETER    :: XVMIN_FORC = 0.1 ! Minimum forcing speed for the physics (m/s)
+REAL               :: ZVMOD_RAW        ! Speed of the input vector (m/s)
+REAL               :: ZDIR             ! Wind from true north (degrees clockwise), XUNDEF in calm air
+LOGICAL            :: LCALM            ! No directional transport below XVMIN_FORC
 REAL,DIMENSION(1:9):: ZU_CANYON_WANG  ! hor. wind in canyon due to Wang
 REAL,DIMENSION(1)  :: ZU_CAN_PED      ! hor. wind at pedestrian height (1.1 m) due to Wang
 REAL,DIMENSION(1)  :: ZU_CAN_10M      ! hor. wind at 10 m height due to Wang
@@ -522,10 +526,8 @@ ENDIF
 ! -----------------------------------------------------------
 ! Forcing of the sub-step
 ! -----------------------------------------------------------
-!* the atmospheric forcing (raw values, pressure/Exner/density at the forcing
-!* level, wind speed, solar time and sun position, circumsolar partition of the
-!* shortwave) is filled once per sub-step by TEB_FILL_FORCING of TEB_HOST;
-!* only the previous-step copies and the clock are set here
+!* TEB_FILL_FORCING supplies the atmospheric inputs and solar geometry.
+!* Save the previous surface diagnostics before computing the wind profile.
 DMT%XTS_ROOF(1:1)         = 0.
 DMT%XTS_ROAD(1:1)         = 0.
 DMT%XTS_WALL_A(1:1)       = 0.
@@ -595,9 +597,20 @@ IF (LTOWN_DYNCORR) THEN
   ENDIF
 ENDIF
 
+! Use the unmodified components to decide whether a direction is defined.
+! The speed floor applies to the scalar wind used by the physics only.
+ZVMOD_RAW = SQRT(FORC%XU(1)**2 + FORC%XV(1)**2)
+LCALM = ZVMOD_RAW < XVMIN_FORC
+DMT%XWIND_FORC(1) = MAX(ZVMOD_RAW, XVMIN_FORC)
+IF (LCALM) THEN
+  ZDIR = XUNDEF
+ELSE
+  ZDIR = MODULO(180. + 180. / XPI * ATAN2(FORC%XU(1), FORC%XV(1)), 360.)
+END IF
+
 ! Wind speed at the top of the canyon (roof level), from the logarithmic
 ! profile referenced to the displacement height used in this step.
-DMT%XWIND_TOP(1:1) = FORC%XVMOD(1:1) * LOG( (        TPARAMS%XBLD_HEIGHT(icell:icell) - DMT%XZD_TOWN(1:1)) / DMT%XZ0_TOWN(1:1))   &
+DMT%XWIND_TOP(1:1) = DMT%XWIND_FORC(1:1) * LOG( (TPARAMS%XBLD_HEIGHT(icell:icell) - DMT%XZD_TOWN(1:1)) / DMT%XZ0_TOWN(1:1)) &
   / LOG( (FORC%XZREF(1:1) + TPARAMS%XBLD_HEIGHT(icell:icell) - DMT%XZD_TOWN(1:1)) / DMT%XZ0_TOWN(1:1))
 IF (TOPTS%CTYPE_WIND == 'DEF') THEN
   ZWAKE                 = 1. + (2./XPI-1.) * 2. * (TPARAMS%XCAN_HW_RATIO(icell:icell)-0.5)
@@ -606,23 +619,27 @@ IF (TOPTS%CTYPE_WIND == 'DEF') THEN
   DMT%XU_CAN_PED(1:1)   = DMT%XWIND_CANYON(1:1)
   DMT%XU_CAN_10M(1:1)   = DMT%XWIND_CANYON(1:1)
 ELSEIF (TOPTS%CTYPE_WIND == 'WANG') THEN
-  CALL WIND_CALCULATION_WANG(icell, iblock, TPARAMS%XBLD_HEIGHT(icell:icell), DMT%XUSTAR_TOWN(1:1), DMT%XWIND_TOP(1:1), FORC%XU(1:1), FORC%XV(1:1), TPARAMS%XFAI(icell:icell,:), ZU_CANYON_WANG, ZU_CAN_PED, ZU_CAN_10M)
+  CALL WIND_CALCULATION_WANG(icell, iblock, TPARAMS%XBLD_HEIGHT(icell:icell), DMT%XUSTAR_TOWN(1:1), &
+                             DMT%XWIND_TOP(1:1), ZDIR, TPARAMS%XFAI(icell:icell,:), ZU_CANYON_WANG, &
+                             ZU_CAN_PED, ZU_CAN_10M)
   DMT%XWIND_CANYON(1:1) = ZU_CANYON_WANG(5)
   DMT%XU_CAN_PED(1:1)   = ZU_CAN_PED(1:1)
   DMT%XU_CAN_10M(1:1)   = ZU_CAN_10M(1:1)
 ENDIF
 
-! Calculate Wind Direction from U and V components
-! Forcing for TERRA to use Garden
-XPII = 2.*ASIN(1.)
-ZDIR = MOD(180. + 180. / XPII * atan2(FORC%XU(1),FORC%XV(1)),360.) 
-DMT%XUCANYON(1:1) = -DMT%XWIND_CANYON(1)*SIN(ZDIR*XPII/180)
-DMT%XVCANYON(1:1) = -DMT%XWIND_CANYON(1)*COS(ZDIR*XPII/180)	
+! Keep the vector passed to the external garden zero in calm air.
+IF (LCALM) THEN
+  DMT%XUCANYON(1) = 0.
+  DMT%XVCANYON(1) = 0.
+ELSE
+  DMT%XUCANYON(1) = -DMT%XWIND_CANYON(1) * SIN(ZDIR*XPI/180.)
+  DMT%XVCANYON(1) = -DMT%XWIND_CANYON(1) * COS(ZDIR*XPI/180.)
+END IF
 
 
 ZPEW_A_COEF        = 0.
 ZPEW_A_COEF_LOWCAN = 0.
-ZPEW_B_COEF        = FORC%XVMOD(1:1)
+ZPEW_B_COEF        = DMT%XWIND_FORC(1:1)
 ZPEW_B_COEF_LOWCAN = DMT%XWIND_CANYON(1:1)
 	
 ! -----------------------------------------------------------
@@ -685,7 +702,8 @@ TSTATE%TSNOW_ROAD%TS(icell)      = TSTATE%TSNOW_ROAD%TS(icell)
 
 !* XTSTOWN_S_NOW is initialized after TEB_GARDEN by teb_interface at ntstep == 0
 
-DMT%XQSTOWN_S(1:1)    = FORC%XQA(1:1) * FORC%XEXNS(1:1) / FORC%XEXNA(1:1) + DMT%XLE_TOWN(1) / (FORC%XRHOA(1:1) * XLVTT * DMT%XTCH_TOWN(1) * FORC%XVMOD(1:1))
+DMT%XQSTOWN_S(1:1) = FORC%XQA(1:1) * FORC%XEXNS(1:1) / FORC%XEXNA(1:1) &
+                   + DMT%XLE_TOWN(1) / (FORC%XRHOA(1:1) * XLVTT * DMT%XTCH_TOWN(1) * DMT%XWIND_FORC(1:1))
 
 DMT%XWSTOWN(1:1)      = (TSTATE%XWS_ROOF(icell) * TPARAMS%XBLD(icell:icell) + TSTATE%XWS_ROAD(icell:icell) * TPARAMS%XROAD(icell:icell)) * 0.001
 !DMT%XRUNOFF_TOWN(1:1)  = DMT%XRUNOFF_TOWN(1) * dt

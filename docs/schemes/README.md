@@ -8,6 +8,7 @@ Descriptions of the current TEB-MSU physics and diagnostics.
 | [Diagnostic garden and greenroof](TEB_MSU_garden_diagnostic_scheme.md) | Surface energy balance, proxy models and external-surface modes. |
 | [Pedestrian MRT and UTCI](TEB_MSU_MRT_pedestrian_scheme.md) | Canyon and rooftop radiation exposure and canyon thermal comfort. |
 | [Dynamic town aerodynamics](TEB_MSU_dynamic_town_aerodynamics.md) | Stability-dependent town roughness and displacement height. |
+| [Forcing and canopy wind](TEB_MSU_wind.md) | Calm winds, Wang FAI selection, canyon components and wall exchange. |
 | [Trace snowfall filtering](TEB_MSU_snow_check.md) | Snow-cover initialization and snow-radiation/diagnostic guards. |
 
 [Variables and output](../TEB_MSU_variables_description.md) ·

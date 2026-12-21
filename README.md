@@ -227,8 +227,9 @@ The suite checks `nvec=1,2,7,16,31`, explicit parameter lists, the window
 shading default, mandatory file-forcing fields, cell lists and profiles
 with `nvec=8` for FAI and `nvec=5` for materials,
 independent reference processes, masks, permutations, all three CSV streams and
-restart inside a runoff interval. Wind tests cover the four cardinal directions
-and interpolation across north. Instrumented external API copies check both
+restart inside a runoff interval. Wind tests cover cardinal directions,
+interpolation across north, calm and moving air in one block, directional
+FAI. Instrumented external API copies check both
 inter-step memory loads and their deliberate removal. `--quick` reduces the
 main size matrix; `--exe` uses an existing matching build, and
 `--skip-memory-probe` omits instrumentation. All generated files stay below
@@ -289,7 +290,7 @@ the historical garden and greenroof proxies; CBS remains disabled.
 | `tests/` | Test cases; `tests/CAPITOUL/` is the reference case: `namelist/`, `input/` (ASCII forcing) and `output_ref/` |
 | `build/` | Build output of `make`: `obj_dev/`, `obj_ctrl/`, `logs/` (the `make` logs) and the executables; created automatically and not tracked |
 | `docs/` | [Variables and output](docs/TEB_MSU_variables_description.md), [containers and API](docs/TEB_MSU_containers.md), [inherited source defects](docs/TEB_MSU_source_defects.md), and [change history](docs/TEB_MSU_change_history.md) |
-| [docs/schemes/](docs/schemes/README.md) | Physical schemes: CBS surface exchange, diagnostic garden and greenroof, pedestrian MRT/UTCI, dynamic town aerodynamics, and trace snowfall filtering |
+| [docs/schemes/](docs/schemes/README.md) | [Forcing and canopy wind](docs/schemes/TEB_MSU_wind.md), CBS surface exchange, diagnostic garden and greenroof, pedestrian MRT/UTCI, dynamic town aerodynamics and trace snowfall filtering |
 | `illustrations/` | Model diagrams in `img/` and drawing scripts in `draw/` |
 | `img/` | Images used by `README.md` and `TEB_sandbox.ipynb`: the project logo `TEB-MSU_logo_v3.png` (the editable design sources are kept outside the repository, see `/logo_design/` in `.gitignore`) |
 | `TEB_sandbox.ipynb` | Step-by-step pipeline notebook: Google Colab and local (Windows) build and run |
@@ -357,7 +358,9 @@ Time series use a semicolon separator and start with `time`, the end of
 the forcing interval in UTC (e.g. `2004-02-20 00:30:00`). Both trees write
 the main CSV header with the first sample. Shared columns have the same
 relative order. Both main files report `Forc_WIND` and the meteorological
-wind direction `Forc_DIR` immediately after `Forc_V`. The emulator and
+wind direction `Forc_DIR` immediately after `Forc_V`. Below 0.1 m/s the CSV
+retains the input speed and reports `XUNDEF` for direction. The physics
+uses a minimum forcing speed of 0.1 m/s. The emulator and
 runoff names above apply to one block with one cell. See the
 [output reference](docs/TEB_MSU_variables_description.md#31-files-and-time-sampling)
 for block suffixes, optional streams and metadata.

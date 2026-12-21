@@ -81,6 +81,8 @@
 !!        Apply separate thermal roughness rules for road, roof and town.
 !!        Use the road-weighted COSMO-TEB buoyancy term without mixed ground
 !!        temperature in the canyon convective-speed iteration.
+!!      12/2026 -- mvarentsov
+!!        Guard the wall transfer coefficient at zero canyon wind.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -512,9 +514,12 @@ IF (TOP%CCH_BEM == "DOE-2") THEN
 ELSE
   PAC_WALL(:) = ( 11.8 + 4.2 * PU_CANYON(:) ) / XCPD / PRHOA(:)
 END IF
-PCH_WALL(:) = PAC_WALL(:) / PU_CANYON(:)
-!PAC_WALL(:) = PAC_WALL(:) * 2.
-!PCH_WALL(:) = PCH_WALL(:) * 2.
+! The wall conductance remains defined even when it cannot be normalized.
+WHERE (PU_CANYON(:) > 0.)
+  PCH_WALL(:) = PAC_WALL(:) / PU_CANYON(:)
+ELSEWHERE
+  PCH_WALL(:) = XUNDEF
+END WHERE
 !
 !*      8.2    aerodynamical conductance for roads
 !              -----------------------------------

@@ -44,6 +44,7 @@
 !!        Use caller-owned TEB options for deriving column geometry.
 !!        Apply resolved town length rules without reading text per column.
 !!        Use the shared canyon geometry for the host wall area index.
+!!        Leave wind speed and direction to the column driver.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
@@ -384,15 +385,10 @@ SUBROUTINE TEB_FILL_FORCING (KSTART, KEND, KYEAR, KMONTH, KDAY, PZTIME, &
                              PLW, PDIR_SW, PDIF_SW, PZREF, PUREF)
 !!****  *TEB_FILL_FORCING* - fill the forcing container of one sub-step
 !!
-!!    The raw forcing of the window KSTART:KEND is copied from the host arrays
-!!    and the derived quantities are computed here, once per sub-step: the
-!!    pressure, the Exner functions and the density at the forcing level, the
-!!    wind speed, the solar time and the sun position (SUNPOS) and the direct /
-!!    diffuse partition of the circumsolar model (CIRCUMSOLAR_RAD).
-!!
-!!    The formulas, their order and the XUNDEF fallbacks are the ones of
-!!    CALL_DRIVER before the container existed, so that the forcing seen by the
-!!    physics is bit-for-bit the same.
+!!    Copy the atmospheric inputs for KSTART:KEND, including both wind
+!!    components. Derive pressure, Exner functions, density, solar time,
+!!    sun position (SUNPOS) and the direct/diffuse partition of radiation
+!!    (CIRCUMSOLAR_RAD). CALL_DRIVER diagnoses the wind from the components.
 !!
 INTEGER,            INTENT(IN) :: KSTART, KEND           ! window of the block
 INTEGER,            INTENT(IN) :: KYEAR, KMONTH, KDAY    ! date (UTC)
@@ -446,10 +442,9 @@ END IF
 IF (MINVAL(FORC%XDIR_SW(KSTART:KEND,1)) == XUNDEF) FORC%XDIR_SW(KSTART:KEND,1) = 0.
 IF (MINVAL(FORC%XSCA_SW(KSTART:KEND,1)) == XUNDEF) FORC%XSCA_SW(KSTART:KEND,1) = 0.
 !
-!* Exner functions and wind speed
+!* Exner functions at the surface and the forcing level
 FORC%XEXNS(KSTART:KEND) = (FORC%XPS(KSTART:KEND)/XP00)**(XRD/XCPD)
 FORC%XEXNA(KSTART:KEND) = (FORC%XPA(KSTART:KEND)/XP00)**(XRD/XCPD)
-FORC%XVMOD(KSTART:KEND) = SQRT(FORC%XU(KSTART:KEND)**2 + FORC%XV(KSTART:KEND)**2)
 !
 !* sun position
 CALL SUNPOS(KYEAR, KMONTH, KDAY, PZTIME, PLON(KSTART:KEND), PLAT(KSTART:KEND), &

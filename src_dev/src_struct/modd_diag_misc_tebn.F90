@@ -42,6 +42,8 @@
 !!        Record town roughness, displacement height and stability by step.
 !!        Store pedestrian sun/shade classes and area-weighted surface fluxes.
 !!        Carry outdoor UTCI and its effective reference-height wind.
+!!      12/2026 -- mvarentsov
+!!        Store the effective wind speed at the forcing level.
 !             ------------
 !
 !
@@ -294,6 +296,7 @@ TYPE DIAG_MISC_TEB_t
   REAL, POINTER, DIMENSION(:)   :: XU_CAN_PED           ! teb_u_can_ped (CSV U_CAN_PED) - OUT wind speed at pedestrian height (1.1 m) [m/s] (Wang scheme, XUNDEF above roof level)
   REAL, POINTER, DIMENSION(:)   :: XVCANYON             ! teb_vcanyon - OUT v-wind component of wind inside the canyon
   REAL, POINTER, DIMENSION(:)   :: XWIND_CANYON         ! teb_wind_canyon (CSV U_CANYON) - OUT Wind speed in canyon
+  REAL, POINTER, DIMENSION(:)   :: XWIND_FORC           ! Effective forcing wind speed for this substep (m/s)
   REAL, POINTER, DIMENSION(:)   :: XWIND_TOP            ! teb_wind_top (CSV WIND_TOP) - OUT Wind speed at canyon top (m/s)
   REAL, POINTER, DIMENSION(:)   :: XWSNOW_TOWN          ! teb_wsnow_town - OUT town snow (& liq. water) content (m H2O)
   REAL, POINTER, DIMENSION(:)   :: XWSNOW_TOWN_NOW      ! teb_wsnow_town_now - OUT town snow (& liq. water) content (m H2O) at previous time-step
@@ -449,6 +452,7 @@ NULLIFY(YDIAG_MISC_TEB%XU_CAN_10M)
 NULLIFY(YDIAG_MISC_TEB%XU_CAN_PED)
 NULLIFY(YDIAG_MISC_TEB%XVCANYON)
 NULLIFY(YDIAG_MISC_TEB%XWIND_CANYON)
+NULLIFY(YDIAG_MISC_TEB%XWIND_FORC)
 NULLIFY(YDIAG_MISC_TEB%XWIND_TOP)
 NULLIFY(YDIAG_MISC_TEB%XWSNOW_TOWN)
 NULLIFY(YDIAG_MISC_TEB%XWSNOW_TOWN_NOW)

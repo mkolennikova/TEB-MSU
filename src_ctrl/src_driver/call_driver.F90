@@ -83,6 +83,8 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !        Resolve town lengths with the same routine as the input checks.
 !        Preserve the host's rated HVAC air flow at cold start.
 !        Write the applied layers with the shared material profile writer.
+!        Diagnose speed and direction from the wind components and apply
+!        the calm threshold before the canyon profile and surface exchange.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -421,8 +423,10 @@ REAL,DIMENSION(1)  :: ZD_ROOF_LAYERS          ! Thickness            of 1-4 roof
 
 ! Wind calculation
 REAL,DIMENSION(1)  :: ZU_TOP          ! Wind speed at canyon top (m/s)
-REAL,DIMENSION(1)  :: ZDIR            ! Wind direction (degrees)
-REAL               :: XPII
+REAL, PARAMETER    :: XVMIN_FORC = 0.1 ! Minimum forcing speed for the physics (m/s)
+REAL               :: ZVMOD_RAW        ! Speed of the input vector (m/s)
+REAL               :: ZDIR             ! Wind from true north (degrees clockwise), XUNDEF in calm air
+LOGICAL            :: LCALM            ! No directional transport below XVMIN_FORC
 REAL,DIMENSION(1:9):: ZU_CANYON_WANG  ! hor. wind in canyon due to Wang
 
 REAL,DIMENSION(1)  :: ZVMOD_TS  ! Wind speed at forcing level limited with wind_threshold (m/s)
@@ -440,7 +444,7 @@ REAL,DIMENSION(1)  :: ZPEW_A_COEF         ! implicit coefficients
 REAL,DIMENSION(1)  :: ZPEW_B_COEF         ! for wind coupling                            
 REAL,DIMENSION(1)  :: ZPEW_A_COEF_LOWCAN  !                                             
 REAL,DIMENSION(1)  :: ZPEW_B_COEF_LOWCAN  !                                             
-REAL,DIMENSION(1)  :: ZVMOD               ! Module of wind speed at the top of the canyon
+REAL,DIMENSION(1)  :: ZVMOD               ! Effective speed at the forcing level (m/s)
 REAL,DIMENSION(1)  :: ZCD                 ! drag coefficient                             
 REAL,DIMENSION(1)  :: ZCDN                ! neutral drag coefficient    
 REAL,DIMENSION(1)  :: ZAC_ROOF            ! roof aerodynamical conductance        
@@ -1238,7 +1242,16 @@ ZTSCA_SW(:,1) = XSCA_SW(:,1) * (1. - ZF1_o_B)
 ! -----------------------------------------------------------
 ! Calculation of Wind Speed inside the canyon
 ! -----------------------------------------------------------
-ZVMOD = SQRT(XU**2+XV**2)
+! Use the unmodified components to decide whether a direction is defined.
+! The speed floor applies to the scalar wind used by the physics only.
+ZVMOD_RAW = SQRT(XU(1)**2 + XV(1)**2)
+LCALM = ZVMOD_RAW < XVMIN_FORC
+ZVMOD(1) = MAX(ZVMOD_RAW, XVMIN_FORC)
+IF (LCALM) THEN
+  ZDIR = XUNDEF
+ELSE
+  ZDIR = MODULO(180. + 180. / XPI * ATAN2(XU(1), XV(1)), 360.)
+END IF
 IF (ITYPE_WIND(1) == 0) THEN
   ZWAKE = 1. + (2./XPI-1.) * 2. * (ZCAN_HW_RATIO-0.5)
   ZWAKE = MAX(MIN(ZWAKE,1.),2./XPI)
@@ -1263,16 +1276,19 @@ ELSEIF (ITYPE_WIND(1) == 1) THEN
   ZU_TOP = ZVMOD * LOG( (   ZBLD_HEIGHT-XZD_TOWN) / ZZ0U)   &
     / LOG( (ZZREF + ZBLD_HEIGHT-XZD_TOWN) / ZZ0U)
 #endif
-  CALL WIND_CALCULATION_WANG(icell, iblock, ZBLD_HEIGHT, ZUSTAR_TOWN, ZU_TOP, XU, XV, ZFAI, ZU_CANYON_WANG, ZU_CAN_PED, ZU_CAN_10M)
+  CALL WIND_CALCULATION_WANG(icell, iblock, ZBLD_HEIGHT, ZUSTAR_TOWN, ZU_TOP, ZDIR, ZFAI, &
+                             ZU_CANYON_WANG, ZU_CAN_PED, ZU_CAN_10M)
   ZU_CANYON = ZU_CANYON_WANG(5)
 ENDIF
 
-! Calculate Wind Direction from U and V components
-! Forcing for TERRA to use Garden
-XPII = 2.*ASIN(1.)
-ZDIR = MOD(180. + 180. / XPII * atan2(XU,XV),360.) 
-XU_CANYON = -ZU_CANYON*SIN(ZDIR*XPII/180)
-XV_CANYON = -ZU_CANYON*COS(ZDIR*XPII/180)	
+! Keep the vector passed to the external garden zero in calm air.
+IF (LCALM) THEN
+  XU_CANYON(1) = 0.
+  XV_CANYON(1) = 0.
+ELSE
+  XU_CANYON(1) = -ZU_CANYON(1) * SIN(ZDIR*XPI/180.)
+  XV_CANYON(1) = -ZU_CANYON(1) * COS(ZDIR*XPI/180.)
+END IF
 
 ZU_LOWCAN = ZU_CANYON 
 ZT_LOWCAN = ZT_CANYON 

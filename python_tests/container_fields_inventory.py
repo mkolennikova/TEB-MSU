@@ -161,7 +161,7 @@ CATEGORY = {
             'TTIME', 'XU', 'XV', 'XTA', 'XQA', 'XPS', 'XZS',
             'XRAIN', 'XSNOW', 'XLW', 'XDIR_SW', 'XSCA_SW', 'XZREF', 'XUREF', 'XCO2',
             # derived once per sub-step by TEB_FILL_FORCING
-            'XPA', 'XEXNS', 'XEXNA', 'XRHOA', 'XVMOD', 'XTSUN', 'XZENITH', 'XAZIM',
+            'XPA', 'XEXNS', 'XEXNA', 'XRHOA', 'XTSUN', 'XZENITH', 'XAZIM',
         },
     },
     'TEB_EXT_SURF_t': {
