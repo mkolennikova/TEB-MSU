@@ -20,6 +20,8 @@ The category of every live field is listed in `CATEGORY` below (the contract);
 the script verifies that
 
   * the TEB and BEM parameter types inherit the expected input fields,
+  * each parameter in these types has a writer in the preparation code
+    when --enforce-param is used,
   * every declared field is either categorised or reported as `dead`, and
   * no categorised field has become `dead` (otherwise the table is stale).
 
@@ -39,6 +41,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -47,15 +50,17 @@ MODEL_DIR = HERE.parent
 #: bookkeeping files of every type: a reference there does not count as a use
 BOOKKEEPING = {'alloc_teb_struct.F90', 'dealloc_teb_struct.F90'}
 
-#: The driver and host populate parameter and flux fields for the active column.
-OWNERS = {'run_teb_offline.F90', 'call_driver.F90', 'teb_host.F90',
-          # these four fill their own local scratch container (morphology, window optics)
-          'bem_morpho_struct.F90', 'bem_morpho.F90',
-          'window_data_struct.F90', 'window_data.F90'}
-
-#: The option reader builds the caller-owned options before the first step.
+#: Match assignments to the declaring type. Geometry may be derived in
+#: BEM_MORPHO, but it must never overwrite an inherited column input.
 OWNER_BY_TYPE = {
-    typ: {'teb_options_io.F90'} for typ in ('TEB_OPTIONS_t', 'BEM_OPTIONS_t')
+    'TEB_OPTIONS_t': {'teb_options_io.F90'},
+    'BEM_OPTIONS_t': {'teb_options_io.F90'},
+    'TEB_PARAMS_INP_t': {'teb_host.F90', 'modd_teb_paramsn.F90', 'sfc_teb.F90'},
+    'BEM_PARAMS_INP_t': {'teb_host.F90', 'modd_bem_paramsn.F90'},
+    'TEB_PARAMS_t': {'teb_host.F90', 'bem_morpho.F90'},
+    'BEM_PARAMS_t': {'bem_morpho.F90'},
+    'TEB_PANEL_t': {'teb_host.F90'},
+    'TEB_IRRIG_t': {'teb_host.F90'},
 }
 
 #: type -> (module file, code prefix); the prefix is the name of the variable
@@ -112,14 +117,15 @@ CATEGORY = {
             'XALB_ROAD', 'XEMIS_ROAD', 'XZ0_ROAD', 'XHC_ROAD', 'XTC_ROAD', 'XD_ROAD',
             'XALB_WALL', 'XEMIS_WALL', 'XHC_WALL', 'XTC_WALL', 'XD_WALL', 'XZ0_SNOW',
             'XRESIDENTIAL', 'XDT_RES', 'XDT_OFF', 'NUTC_HOUR', 'XFAI',
+            'XROUGH_DOE_ROOF', 'XROUGH_DOE_WALL',
         },
         'flux': {'XLE_TRAFFIC', 'XH_INDUSTRY', 'XLE_INDUSTRY', 'XH_TRAFFIC_MEAN'},
     },
     'TEB_PARAMS_t': {
         'param': {
             'XROAD', 'XWALL_O_HOR', 'XROAD_O_GRND', 'XGARDEN_O_GRND', 'XWALL_O_GRND',
-            'XWALL_O_BLD', 'XSVF_ROAD', 'XSVF_GARDEN', 'XSVF_WALL', 'XZ0_TOWN', 'XZD_TOWN',
-            'XROUGH_DOE_ROOF', 'XROUGH_DOE_WALL',
+            'XWALL_O_BLD', 'XSVF_ROAD', 'XSVF_GARDEN', 'XSVF_WALL',
+            'XZ0_TOWN_NEUTRAL', 'XZD_TOWN_NEUTRAL',
         },
     },
     'BEM_OPTIONS_t': {
@@ -140,13 +146,13 @@ CATEGORY = {
     'BEM_PARAMS_INP_t': {
         'param': {
             'XTCOOL_TARGET', 'XTHEAT_TARGET', 'XGR', 'XINF', 'XV_VENT', 'XCAP_SYS_HEAT', 'XCOP_RAT',
+            'XHC_FLOOR', 'XTC_FLOOR', 'XD_FLOOR',
+            'XF_WASTE_CAN', 'XEFF_HEAT', 'XQIN', 'XQIN_FRAD', 'XSHGC', 'XSHGC_SH',
+            'XU_WIN', 'XFLOOR_HEIGHT', 'XF_WATER_COND', 'XQIN_FLAT', 'XHR_TARGET',
         },
     },
     'BEM_PARAMS_t': {
         'param': {
-            'XHC_FLOOR', 'XTC_FLOOR', 'XD_FLOOR',
-            'XF_WASTE_CAN', 'XEFF_HEAT', 'XQIN', 'XQIN_FRAD', 'XSHGC', 'XSHGC_SH',
-            'XU_WIN', 'XFLOOR_HEIGHT', 'XF_WATER_COND', 'XQIN_FLAT', 'XHR_TARGET',
             'XN_FLOOR', 'XGLAZ_O_BLD', 'XMASS_O_BLD', 'XFLOOR_HW_RATIO',
             'XF_FLOOR_MASS', 'XF_FLOOR_WALL', 'XF_FLOOR_WIN', 'XF_FLOOR_ROOF',
             'XF_WALL_FLOOR', 'XF_WALL_MASS', 'XF_WALL_WIN',
@@ -235,23 +241,52 @@ def sources(tree: Path) -> dict:
     return out
 
 
+@lru_cache(maxsize=None)
+def source_code(text: str) -> str:
+    """Remove comments and quoted diagnostic labels, then join continuations."""
+    text = re.sub(r"""'[^'\n]*(?:''[^'\n]*)*'|"[^"\n]*(?:""[^"\n]*)*"|![^\n]*""", ' ', text)
+    return re.sub(r'&\s*\n\s*&?', ' ', text)
+
+
+@lru_cache(maxsize=None)
+def parameter_outputs(code: str) -> set:
+    """Identify output arguments of the two calls that fill TPARAMS fields."""
+    output_indices = {'URB_AERO_PARAMS': (-2, -1), 'COPY_MATERIAL_PROFILE': (0,)}
+    outputs = set()
+    for name, args in re.findall(r'\bCALL\s+(URB_AERO_PARAMS|COPY_MATERIAL_PROFILE)\s*\((.*)\)', code, re.I):
+        # These calls use array sections. Strip their subscripts before
+        # splitting arguments so commas in XFAI(K:K,:) stay inside one item.
+        actuals = re.sub(r'\([^()]*\)', '', args).split(',')
+        for index in output_indices[name.upper()]:
+            outputs.add(actuals[index].strip().upper())
+    return outputs
+
+
 def scan(field: str, prefix: str, src: dict, own_module: str, parent: str = '') -> tuple:
     """(references outside the bookkeeping, files that assign to the field)."""
     # TPARAMS%XBLD and TPARAMS%TEB_PARAMS_INP_t%XBLD refer to the same field.
     component = rf'(?i:{parent}%)?' if parent else ''
     pattern = rf'\b{prefix}%{component}{field}\b'
-    use = re.compile(pattern)
-    write = re.compile(pattern + r'\s*(\([^)]*\))?\s*=[^=]')
+    use = re.compile(pattern, re.I)
+    write = re.compile(pattern + r'\s*(\([^)]*\))?\s*=(?!=)', re.I)
     refs, writers = 0, []
     for name, text in src.items():
-        if name == own_module or name in BOOKKEEPING:
+        if name in BOOKKEEPING:
             continue
-        # A diagnostic label can contain "TOPTS%FIELD =" before the read.
-        text = re.sub(r"""'[^'\n]*(?:''[^'\n]*)*'|"[^"\n]*(?:""[^"\n]*)*"|![^\n]*""", ' ', text)
+        text = source_code(text)
+        if name == own_module:
+            # Count defaults as writes, but require an independent use to
+            # keep a field live. Ignore pointer bookkeeping in the module.
+            if parent:
+                defaults = re.search(r'(?ims)^SUBROUTINE \w+_PARAMS_SET_DEFAULTS\b(.*?)^END SUBROUTINE', text)
+                if defaults and re.search(rf'(?im)^\s*Y\w+%{field}\b\s*(?:\([^)]*\))?\s*=(?!=)', defaults[1]):
+                    writers.append(name)
+            continue
         found = use.findall(text)
         if found:
             refs += len(found)
-            if write.search(text):
+            if write.search(text) or (prefix == 'TPARAMS' and
+                                      any(use.fullmatch(arg) for arg in parameter_outputs(text))):
                 writers.append(name)
     return refs, writers
 
@@ -276,8 +311,7 @@ def main() -> int:
     ap.add_argument('--strict', action='store_true',
                     help='treat dead fields as an error (the gate of the cleanup step)')
     ap.add_argument('--enforce-param', action='store_true',
-                    help='treat param/flux fields assigned outside the driver or the'
-                         ' container layer as an error (the gate of the namelist-container step)')
+                    help='reject missing TEB/BEM parameter writers or assignments outside the owning modules')
     args = ap.parse_args()
 
     tree = (MODEL_DIR / args.tree).resolve()
@@ -311,7 +345,9 @@ def main() -> int:
             counts[typ][cat] = counts[typ].get(cat, 0) + 1
             if cat in ('param', 'flux'):
                 stray = sorted({w for w in writers
-                                if w not in OWNER_BY_TYPE.get(typ, OWNERS)})
+                                if w not in OWNER_BY_TYPE[owner]})
+                if typ in PARENTS and not writers:
+                    stray.append('no writer')
                 if stray:
                     violations.append((typ, field, cat, ','.join(stray)))
 
@@ -339,11 +375,12 @@ def main() -> int:
                 '| type | field | refs | written by |', '| --- | --- | --- | --- |']
         for typ, field, _c, refs, writers, _cmt, _owner in sel:
             out.append(f'| `{typ}` | `{field}` | {refs} | {writers or "-"} |')
-    out += ['', '## Contract: assignments outside the owner', '',
+    out += ['', '## Parameter and flux writers', '',
             'The host loads column parameters and fluxes before each physics call.'
-            ' The BEM morphology and window routines also fill local workspaces.'
+            ' BEM_MORPHO writes only derived geometry. WINDOW_DATA updates BSTATE.'
             ' The library reader builds `TOPTS` and `BOPTS` before the first step.'
-            ' The ownership check applies to `param` and `flux` fields.', '']
+            ' The ownership check covers `param` and `flux` fields, including the outputs of'
+            ' `URB_AERO_PARAMS` and `COPY_MATERIAL_PROFILE`.', '']
     if violations:
         out += ['| type | field | category | assigned by |', '| --- | --- | --- | --- |']
         out += [f'| `{t}` | `{f}` | {c} | {w} |' for t, f, c, w in violations]
@@ -365,7 +402,7 @@ def main() -> int:
     if dead:
         print('  dead to remove: ' + ', '.join(f'{t}:{f}' for t, f in dead))
     if violations:
-        print(f'  contract: {len(violations)} param/flux/work fields assigned outside the driver:')
+        print(f'  contract: {len(violations)} param/flux fields with missing or unexpected writers:')
         for typ, field, cat, files in violations[:8]:
             print(f'    {typ}:{field} ({cat}) <- {files}')
         if len(violations) > 8:

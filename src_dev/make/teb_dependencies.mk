@@ -36,6 +36,7 @@ $(OBJDIR)/sfc_teb.o: src_api/sfc_teb.F90 \
     $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_surf_par.o \
+    $(OBJDIR)/modi_window_data.o \
     $(OBJDIR)/modi_ini_csts.o
 
 $(OBJDIR)/teb_host.o: src_api/teb_host.F90 \
@@ -54,10 +55,9 @@ $(OBJDIR)/teb_host.o: src_api/teb_host.F90 \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_tebn.o \
     $(OBJDIR)/modi_alloc_teb_struct.o \
-    $(OBJDIR)/modi_bem_morpho_struct.o \
+    $(OBJDIR)/modi_bem_morpho.o \
     $(OBJDIR)/modi_dealloc_teb_struct.o \
     $(OBJDIR)/modi_diag_misc_teb_util.o \
-    $(OBJDIR)/modi_window_data_struct.o \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/modd_surf_par.o \
     $(OBJDIR)/mode_thermos.o
@@ -102,8 +102,6 @@ $(OBJDIR)/call_driver.o: src_driver/call_driver.F90 \
     $(OBJDIR)/modd_teb_paneln.o \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_tebn.o \
-    $(OBJDIR)/modi_bem_morpho_struct.o \
-    $(OBJDIR)/modi_window_data_struct.o \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/modd_surf_atm.o \
     $(OBJDIR)/modd_surf_par.o \
@@ -163,12 +161,6 @@ $(OBJDIR)/alloc_teb_struct.o: src_struct/alloc_teb_struct.F90 \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_tebn.o
 
-$(OBJDIR)/bem_morpho_struct.o: src_struct/bem_morpho_struct.F90 \
-    $(OBJDIR)/modd_bem_paramsn.o \
-    $(OBJDIR)/modd_bemn.o \
-    $(OBJDIR)/modd_tebn.o \
-    $(OBJDIR)/modi_bem_morpho.o
-
 $(OBJDIR)/dealloc_teb_struct.o: src_struct/dealloc_teb_struct.F90 \
     $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/modd_bemn.o \
@@ -223,8 +215,6 @@ $(OBJDIR)/modi_alloc_teb_struct.o: src_struct/modi_alloc_teb_struct.F90 \
     $(OBJDIR)/modd_teb_paramsn.o \
     $(OBJDIR)/modd_tebn.o
 
-$(OBJDIR)/modi_bem_morpho_struct.o: src_struct/modi_bem_morpho_struct.f90
-
 $(OBJDIR)/modi_dealloc_teb_struct.o: src_struct/modi_dealloc_teb_struct.F90 \
     $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/modd_bemn.o \
@@ -235,13 +225,6 @@ $(OBJDIR)/modi_dealloc_teb_struct.o: src_struct/modi_dealloc_teb_struct.F90 \
 
 $(OBJDIR)/modi_diag_misc_teb_util.o: src_struct/modi_diag_misc_teb_util.F90 \
     $(OBJDIR)/modd_diag_misc_tebn.o
-
-$(OBJDIR)/modi_window_data_struct.o: src_struct/modi_window_data_struct.f90
-
-$(OBJDIR)/window_data_struct.o: src_struct/window_data_struct.F90 \
-    $(OBJDIR)/modd_bem_paramsn.o \
-    $(OBJDIR)/modd_bemn.o \
-    $(OBJDIR)/modi_window_data.o
 
 $(OBJDIR)/avg_urban_fluxes.o: src_teb/avg_urban_fluxes.F90 \
     $(OBJDIR)/modd_bem_paramsn.o \
@@ -273,7 +256,7 @@ $(OBJDIR)/bem.o: src_teb/bem.F90 \
 
 $(OBJDIR)/bem_morpho.o: src_teb/bem_morpho.F90 \
     $(OBJDIR)/modd_bem_paramsn.o \
-    $(OBJDIR)/modd_bemn.o
+    $(OBJDIR)/modd_teb_paramsn.o
 
 $(OBJDIR)/bld_e_budget.o: src_teb/bld_e_budget.F90 \
     $(OBJDIR)/hook.o \
@@ -399,7 +382,7 @@ $(OBJDIR)/modi_bem.o: src_teb/modi_bem.f90 \
 
 $(OBJDIR)/modi_bem_morpho.o: src_teb/modi_bem_morpho.f90 \
     $(OBJDIR)/modd_bem_paramsn.o \
-    $(OBJDIR)/modd_bemn.o
+    $(OBJDIR)/modd_teb_paramsn.o
 
 $(OBJDIR)/modi_bld_e_budget.o: src_teb/modi_bld_e_budget.f90
 
@@ -886,10 +869,8 @@ TEB_MODULES_modd_teb_paramsn := modd_teb_params_n
 TEB_MODULES_modd_tebn := modd_teb_n
 TEB_MODULES_modd_type_snow := modd_type_snow
 TEB_MODULES_modi_alloc_teb_struct := modi_alloc_teb_struct
-TEB_MODULES_modi_bem_morpho_struct := modi_bem_morpho_struct
 TEB_MODULES_modi_dealloc_teb_struct := modi_dealloc_teb_struct
 TEB_MODULES_modi_diag_misc_teb_util := modi_diag_misc_teb_util
-TEB_MODULES_modi_window_data_struct := modi_window_data_struct
 TEB_MODULES_hook := parkind1 yomhook
 TEB_MODULES_modd_bem_cst := modd_bem_cst
 TEB_MODULES_modd_csts := modd_csts
@@ -990,7 +971,6 @@ COMMON_MODULES := \
     modi_avg_urban_fluxes \
     modi_bem \
     modi_bem_morpho \
-    modi_bem_morpho_struct \
     modi_bld_e_budget \
     modi_bld_occ_calendar \
     modi_call_driver \
@@ -1037,7 +1017,6 @@ COMMON_MODULES := \
     modi_wall_layer_e_budget \
     modi_wind_threshold \
     modi_window_data \
-    modi_window_data_struct \
     modi_window_e_budget \
     modi_window_shading \
     modi_window_shading_availability \
@@ -1089,6 +1068,7 @@ $(OFFLINE_OBJDIR)/teb_offline_surfaces.o: src_offline/teb_offline_surfaces.F90 \
     $(OBJDIR)/sfc_teb.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
 $(OFFLINE_OBJDIR)/teb_offline_output.o: src_offline/teb_offline_output.F90 \
+    $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/sfc_teb.o \
     $(OBJDIR)/teb_csv.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o

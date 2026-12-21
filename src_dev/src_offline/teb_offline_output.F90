@@ -15,11 +15,12 @@
 !!        Report nominal road, roof and snow roughness by column.
 !!        Report heat roughness selectors alongside vegetation ratios.
 !!        Share CSV formatting while keeping emulator and runoff files local.
+!!        Use the building input defaults for the floor material profile.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_OUTPUT
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
 USE TEB_OFFLINE_HOST, ONLY: TEB_BLOCK, BLOCK_CONFIG, active
-USE TEB_HOST, ONLY: TEB_DEFAULT_D_FLOOR, TEB_DEFAULT_HCAP_FLOOR, TEB_DEFAULT_HCON_FLOOR
+USE MODD_BEM_PARAMS_n, ONLY: BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, BEM_PARAMS_SET_DEFAULTS, DEALLOC_BEM_PARAMS_INP
 USE TEB_CSV, ONLY: CSV_ADD, CSV_TIMESTAMP, CSV_MATERIAL_HEADER, WRITE_MATERIAL_PROFILE
 USE MODD_PROXI_SVAT_PAR, ONLY: proxy_phu_gdn, proxy_phu_grf
 IMPLICIT NONE
@@ -200,6 +201,7 @@ TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
 TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 CHARACTER(LEN=*),INTENT(IN)::z0h_specs(5),town_specs(2)
 INTEGER::unit,rc,b,j,k
+TYPE(BEM_PARAMS_INP_t) :: YBUILDING  ! Shared floor inputs before the first physics call
 OPEN(NEWUNIT=unit,FILE=prefix//'cells.csv',STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
 CALL check_write(rc)
 WRITE(unit,'(A)') 'block;cell;position;active'
@@ -330,6 +332,8 @@ CLOSE(unit)
 OPEN(NEWUNIT=unit,FILE=prefix//'materials.csv',STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
 CALL check_write(rc)
 WRITE(unit,'(A)') CSV_MATERIAL_HEADER
+CALL ALLOC_BEM_PARAMS_INP(YBUILDING)
+CALL BEM_PARAMS_SET_DEFAULTS(YBUILDING)
 DO b=1,SIZE(blocks)
   DO j=1,blocks(b)%nvec
     ASSOCIATE(materials=>blocks(b)%materials)
@@ -337,9 +341,11 @@ DO b=1,SIZE(blocks)
       CALL write_material_profile(unit,b,ids(j,b),'rd',materials%d_rd(j,:),materials%hcap_rd(j,:),materials%hcon_rd(j,:))
       CALL write_material_profile(unit,b,ids(j,b),'wl',materials%d_wl(j,:),materials%hcap_wl(j,:),materials%hcon_wl(j,:))
     END ASSOCIATE
-    CALL write_material_profile(unit,b,ids(j,b),'fl',TEB_DEFAULT_D_FLOOR,TEB_DEFAULT_HCAP_FLOOR,TEB_DEFAULT_HCON_FLOOR)
+    CALL write_material_profile(unit,b,ids(j,b),'fl',YBUILDING%XD_FLOOR(1,:), &
+                                YBUILDING%XHC_FLOOR(1,:),YBUILDING%XTC_FLOOR(1,:))
   END DO
 END DO
+CALL DEALLOC_BEM_PARAMS_INP(YBUILDING)
 CLOSE(unit)
 END SUBROUTINE
 

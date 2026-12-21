@@ -5,6 +5,8 @@
 !!      10/2026 -- mvarentsov
 !!        Update the explicit WINDOW_E_BUDGET interface for separate
 !!        static-parameter and prognostic-state containers.
+!!      12/2026 -- mvarentsov
+!!        Declare BPARAMS read-only in the WINDOW_E_BUDGET interface.
 !!------------------------------------------------------------------------------
 MODULE MODI_WINDOW_E_BUDGET
 INTERFACE
@@ -17,7 +19,7 @@ SUBROUTINE WINDOW_E_BUDGET(BSTATE, PEMIS_WIN, PLW_W_TO_WIN, PLW_R_TO_WIN, PLW_G_
 USE MODD_BEM_n, ONLY : BEM_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 TYPE(BEM_t), INTENT(INOUT) :: BSTATE
 REAL, DIMENSION(:), INTENT(IN)    :: PEMIS_WIN      ! window emissivity

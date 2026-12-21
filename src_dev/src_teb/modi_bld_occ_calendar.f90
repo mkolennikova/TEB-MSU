@@ -5,6 +5,8 @@
 !!      10/2026 -- mvarentsov
 !!        Update the explicit BLD_OCC_CALENDAR interface for separate
 !!        static-parameter and prognostic-state containers.
+!!      12/2026 -- mvarentsov
+!!        Declare BPARAMS read-only in the BLD_OCC_CALENDAR interface.
 !!------------------------------------------------------------------------------
 MODULE MODI_BLD_OCC_CALENDAR
 INTERFACE
@@ -16,7 +18,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
 TYPE(TEB_PARAMS_t), INTENT(IN) :: TPARAMS
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 TYPE(DATE_TIME), INTENT(IN) :: TPTIME
 REAL,   DIMENSION(:) , INTENT(IN) :: PTSUN          ! current solar time  (s, UTC)

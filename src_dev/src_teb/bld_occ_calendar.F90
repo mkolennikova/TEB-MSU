@@ -24,6 +24,8 @@ SUBROUTINE BLD_OCC_CALENDAR(TPTIME, PTSUN, TSTATE, BSTATE, PQIN_FRAC, PTCOOL_TAR
 !!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
+!!      12/2026 -- mvarentsov
+!!        Read setpoints and internal gains from the building inputs.
 USE MODD_TEB_n, ONLY : TEB_t
 USE MODD_BEM_n, ONLY : BEM_t
 !
@@ -40,7 +42,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
 TYPE(TEB_PARAMS_t), INTENT(IN) :: TPARAMS
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 !
 !! 1. declaration of arguments

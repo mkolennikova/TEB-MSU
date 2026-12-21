@@ -3,28 +3,20 @@
 !SFX_LIC version 1. See LICENSE, CeCILL-C_V1-en.txt and CeCILL-C_V1-fr.txt  
 !SFX_LIC for details. version 1.
 !#####################################################################
-SUBROUTINE BEM_MORPHO(PBLD, PWALL_O_HOR, PBLD_HEIGHT, PWALL_O_BLD, BSTATE, BPARAMS)
+SUBROUTINE BEM_MORPHO(TPARAMS, BPARAMS)
 !#####################################################################
 !
 !!**** *BEM_MORPHO 
 !!
 !!    PURPOSE
 !!    -------
-!! compute morphometric parameter of the building for BEM
-!! 
+!!    Calculate the opaque wall and glazing areas, number of floors,
+!!    internal mass area and indoor view factors. Preserve all inputs.
+!!
 !!**  METHOD
 !!    ------
-!!
-!!    EXTERNAL
-!!    --------
-!!
-!!
-!!    IMPLICIT ARGUMENTS
-!!    ------------------
-!!
-!!    REFERENCE
-!!    ---------
-!!
+!!    Limit the nominal storey height locally for the floor count. The
+!!    floor and roof see each other only in a single-storey building.
 !!
 !!    AUTHOR
 !!    ------
@@ -37,66 +29,37 @@ SUBROUTINE BEM_MORPHO(PBLD, PWALL_O_HOR, PBLD_HEIGHT, PWALL_O_BLD, BSTATE, BPARA
 !!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
+!!      12/2026 -- mvarentsov
+!!        Derive geometry in the host containers without changing inputs.
 !-------------------------------------------------------------------------------
 !
 !*       0.    DECLARATIONS
 !              ------------
 !
-USE MODD_BEM_n, ONLY : BEM_t
-!
+USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
-
 !
 !*       0.1   Declarations of arguments
 !              -------------------------
 !
-REAL, DIMENSION(:),   INTENT(IN)  :: PBLD         ! Urban horizontal building density
-REAL, DIMENSION(:),   INTENT(IN)  :: PWALL_O_HOR  ! Wall to horizontal surface ratio
-REAL, DIMENSION(:),   INTENT(IN)  :: PBLD_HEIGHT  ! Average building height [m]
-REAL, DIMENSION(:),   INTENT(OUT) :: PWALL_O_BLD  ! wall surface per ground building surface [m2(wall)/m2(bld)]
-TYPE(BEM_t), INTENT(INOUT) :: BSTATE
+TYPE(TEB_PARAMS_t), INTENT(INOUT) :: TPARAMS  ! Set opaque wall area per unit footprint
+TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS  ! Set indoor geometry and view factors
 !
-!*      0.2    Declarations of local variables 
+!*       0.2   Declarations of local variables
 !
-REAL, DIMENSION(SIZE(PBLD)):: ZF_AUX2  ! Auxiliar view factor
-!
-!RJ: missing declaration
-INTEGER :: JJ
+REAL, DIMENSION(SIZE(TPARAMS%XBLD)) :: ZFLOOR_HEIGHT  ! Effective storey height (m)
+REAL, DIMENSION(SIZE(TPARAMS%XBLD)) :: ZF_AUX2        ! Auxiliary view factor (-)
 !
 !------------------------------------------------------------------------------
 !
-!*    1.   Verify floor height
-!          -------------------
+!*       1.    Floor count, relative surface areas and view factors
+!              ---------------------------------------------------
 !
-DO JJ=1,SIZE(PBLD)
-  IF (BPARAMS%XFLOOR_HEIGHT(JJ) < 2.5) THEN
-!    WRITE(ILUOUT,*) 'WARNING: BPARAMS%XFLOOR_HEIGHT low ',BPARAMS%XFLOOR_HEIGHT(JJ),' grid mesh number ',JJ
-    BPARAMS%XFLOOR_HEIGHT(JJ) = 2.5
-  ENDIF
-  IF (BPARAMS%XFLOOR_HEIGHT(JJ) > PBLD_HEIGHT(JJ)) THEN
-!    WRITE(ILUOUT,*) 'WARNING: BPARAMS%XFLOOR_HEIGHT higher than PBLD_HEIGHT ',BPARAMS%XFLOOR_HEIGHT(JJ),' grid mesh number ',JJ, &
-!                    'set to PBLD_HEIGHT'
-    BPARAMS%XFLOOR_HEIGHT(JJ) = PBLD_HEIGHT(JJ)
-  ENDIF
-!
-!*    1.   Verify location of HVAC release for very extended buildings
-!          -----------------------------------------------------------
-!
-  IF (PBLD(JJ) > 0.9999 .AND. BPARAMS%XF_WASTE_CAN(JJ) > 0.) THEN
-!    WRITE(ILUOUT,*) 'WARNING: BPARAMS%XF_WASTE_CAN cannot be higher than 0. while PBLD is 0.9999',BPARAMS%XF_WASTE_CAN(JJ), &
-!                    ' grid mesh number ',JJ,' set to 0.'
-    BPARAMS%XF_WASTE_CAN(JJ) = 0.
-  ENDIF
-END DO
-!
-!*       1.    floor number, relative surf. and view factors caculation
-!              --------------------------------------------------------
-!
-BPARAMS%XN_FLOOR(:) = FLOAT(NINT(PBLD_HEIGHT(:) / BPARAMS%XFLOOR_HEIGHT(:) ))
-PWALL_O_BLD(:) = PWALL_O_HOR(:) * (1. - BPARAMS%XGR(:)) / PBLD(:)  ! [m2(wall)/m2(bld)]
-BPARAMS%XGLAZ_O_BLD(:) = PWALL_O_HOR(:) * BPARAMS%XGR(:)        / PBLD(:)  ! [m2(win)/m2(bld)]
+ZFLOOR_HEIGHT(:)       = MIN(TPARAMS%XBLD_HEIGHT(:), MAX(2.5, BPARAMS%XFLOOR_HEIGHT(:)))
+BPARAMS%XN_FLOOR(:)    = FLOAT(NINT(TPARAMS%XBLD_HEIGHT(:) / ZFLOOR_HEIGHT(:)))
+TPARAMS%XWALL_O_BLD(:) = TPARAMS%XWALL_O_HOR(:) * (1. - BPARAMS%XGR(:)) / TPARAMS%XBLD(:)
+BPARAMS%XGLAZ_O_BLD(:) = TPARAMS%XWALL_O_HOR(:) * BPARAMS%XGR(:) / TPARAMS%XBLD(:)
 
 WHERE(BPARAMS%XN_FLOOR > 1.5)
   !* more than 1 floor level -> the floor and the roof don't see each other
@@ -115,7 +78,7 @@ WHERE(BPARAMS%XN_FLOOR > 1.5)
   !  |---------------------|
   !
   BPARAMS%XMASS_O_BLD(:) = 2 * (BPARAMS%XN_FLOOR(:) - 1.)                      ! [m2(mass)/m2(bld)]
-  BPARAMS%XFLOOR_HW_RATIO(:) = PWALL_O_HOR(:) / BPARAMS%XN_FLOOR(:) / PBLD(:) / 2.
+  BPARAMS%XFLOOR_HW_RATIO(:) = TPARAMS%XWALL_O_HOR(:) / BPARAMS%XN_FLOOR(:) / TPARAMS%XBLD(:) / 2.
   !
   BPARAMS%XF_FLOOR_MASS(:) = (BPARAMS%XFLOOR_HW_RATIO(:)**2 + 1.)**0.5  - BPARAMS%XFLOOR_HW_RATIO(:)
   BPARAMS%XF_FLOOR_WALL(:) = (1. - BPARAMS%XF_FLOOR_MASS(:)) * (1. - BPARAMS%XGR(:))
@@ -134,7 +97,7 @@ WHERE(BPARAMS%XN_FLOOR > 1.5)
   BPARAMS%XF_WIN_WIN  (:) = (1. - BPARAMS%XF_WIN_FLOOR(:) * 2. - BPARAMS%XF_WIN_MASS(:) ) * BPARAMS%XGR(:)
   !
   BPARAMS%XF_MASS_FLOOR(:) = BPARAMS%XF_FLOOR_MASS(:) / BPARAMS%XMASS_O_BLD(:)
-  BPARAMS%XF_MASS_WALL (:) = PWALL_O_BLD(:) * BPARAMS%XF_WALL_MASS(:) / BPARAMS%XMASS_O_BLD(:)
+  BPARAMS%XF_MASS_WALL (:) = TPARAMS%XWALL_O_BLD(:) * BPARAMS%XF_WALL_MASS(:) / BPARAMS%XMASS_O_BLD(:)
   BPARAMS%XF_MASS_WIN  (:) = BPARAMS%XGLAZ_O_BLD (:) * BPARAMS%XF_WIN_MASS(:)  / BPARAMS%XMASS_O_BLD(:)
 ELSE WHERE
   !* 1 floor level -> no mass view factors ; roof and floor see each other
@@ -147,7 +110,7 @@ ELSE WHERE
   !  |---------------------|
   !
   BPARAMS%XMASS_O_BLD(:) = 0.
-  BPARAMS%XFLOOR_HW_RATIO(:) = PWALL_O_HOR(:) / PBLD(:) / 2.
+  BPARAMS%XFLOOR_HW_RATIO(:) = TPARAMS%XWALL_O_HOR(:) / TPARAMS%XBLD(:) / 2.
   !
   BPARAMS%XF_FLOOR_ROOF(:) = (BPARAMS%XFLOOR_HW_RATIO(:)**2 + 1.)**0.5  - BPARAMS%XFLOOR_HW_RATIO(:)
   BPARAMS%XF_FLOOR_MASS(:) = 0.

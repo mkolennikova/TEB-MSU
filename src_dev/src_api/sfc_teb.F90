@@ -31,6 +31,7 @@
 !!        Accept the host's read-only TEB and BEM options and expose library
 !!        namelist readers.
 !!        Expose and validate parsed town length rules for coupled callers.
+!!        Derive geometry and window properties from completed column inputs.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -43,6 +44,7 @@ MODULE sfc_teb
 !* CALL_DRIVER has a compiler-checked module interface.
 !* Host arrays are loaded into a one-column workspace for each physics call.
 USE MODI_CALL_DRIVER, ONLY : CALL_DRIVER
+USE MODI_WINDOW_DATA, ONLY : WINDOW_DATA
 USE MODI_INI_CSTS,   ONLY : INI_CSTS
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_EXCH_VALID, TEB_Z0H_RULE_t, TEB_Z0_RATIO_VALID, TEB_VEG_RATIO_VALID, &
@@ -50,7 +52,7 @@ USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_EXCH_VALID, TEB_Z0H_RULE_t, TEB
 USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
 USE MODD_TEB_PARAMS_n, ONLY : TEB_MATERIAL_PROFILES_t
 USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options
-USE TEB_HOST, ONLY : TEB_FILL_PARAMS, TEB_FILL_DERIVED, TEB_FILL_FORCING, &
+USE TEB_HOST, ONLY : TEB_FILL_PARAMS, TEB_COMPUTE_DERIVED, TEB_FILL_FORCING, &
                     TEB_FILL_EXT, TEB_HOST_ENSURE, TPARAMS, &
                     BPARAMS, TSTATE, BSTATE, TPN, TIR, DMT, FORC, EXT, &
                     TEB_BIND_STATE, TEB_UNBIND_STATE, TEB_INIT_STATE, &
@@ -416,6 +418,11 @@ DO i = ivstart, ivend
     ERROR STOP 'TEB_INTERFACE: road, roof and snow roughness must be finite'
   IF (MIN(urb_z0_rd(i), urb_z0_rf(i), urb_z0_snow(i)) <= 0.) &
     ERROR STOP 'TEB_INTERFACE: road, roof and snow roughness must be positive'
+  IF (PRESENT(material_profiles)) THEN
+    IF (ALLOCATED(material_profiles%d_rf)) CALL COPY_MATERIAL_PROFILE(depth_rf,material_profiles%d_rf,nvec,i,'urb_d_rf')
+    IF (ALLOCATED(material_profiles%d_rd)) CALL COPY_MATERIAL_PROFILE(depth_rd,material_profiles%d_rd,nvec,i,'urb_d_rd')
+    IF (ALLOCATED(material_profiles%d_wl)) CALL COPY_MATERIAL_PROFILE(depth_wl,material_profiles%d_wl,nvec,i,'urb_d_wl')
+  END IF
   CALL TEB_FILL_PARAMS (1, 1, teb_tcool_target(i:i), &
                         teb_theat_target(i:i), teb_frac_gz(i:i), teb_bem_inf(i:i), teb_bem_vent(i:i), teb_cap_sys_heat(i:i), &
                         teb_bem_cop(i:i), teb_road_dir(i:i), &
@@ -425,15 +432,10 @@ DO i = ivstart, ivend
                         teb_zresidential(i:i), teb_dt_res(i:i), teb_dt_off(i:i), ahf_industry(i:i), &
                         teb_utc_hour, teb_fr_panel(i:i), &
                         teb_rd_irrig_start_m(i:i), teb_rd_irrig_end_m(i:i), teb_rd_irrig_start_h(i:i), &
-                        teb_rd_irrig_end_h(i:i), teb_rd_irrig_sum(i:i))
-  IF (PRESENT(material_profiles)) THEN
-    IF (ALLOCATED(material_profiles%d_rf)) CALL COPY_MATERIAL_PROFILE(depth_rf,material_profiles%d_rf,nvec,i,'urb_d_rf')
-    IF (ALLOCATED(material_profiles%d_rd)) CALL COPY_MATERIAL_PROFILE(depth_rd,material_profiles%d_rd,nvec,i,'urb_d_rd')
-    IF (ALLOCATED(material_profiles%d_wl)) CALL COPY_MATERIAL_PROFILE(depth_wl,material_profiles%d_wl,nvec,i,'urb_d_wl')
-  END IF
-  CALL TEB_FILL_DERIVED (1, 1, TOPTS, urb_hcap_rd(i:i), urb_hcap_rf(i:i), &
-                         urb_hcap_wl(i:i), urb_hcon_rd(i:i), urb_hcon_rf(i:i), urb_hcon_wl(i:i), ahf_traffic(i:i), &
-                         teb_fai(i:i,:), depth_rf, depth_rd, depth_wl)
+                        teb_rd_irrig_end_h(i:i), teb_rd_irrig_sum(i:i), &
+                        urb_hcap_rd(i:i), urb_hcap_rf(i:i), urb_hcap_wl(i:i), &
+                        urb_hcon_rd(i:i), urb_hcon_rf(i:i), urb_hcon_wl(i:i), &
+                        ahf_traffic(i:i), teb_fai(i:i,:), depth_rf, depth_rd, depth_wl)
   IF (PRESENT(material_profiles)) THEN
     CALL COPY_MATERIAL_PROFILE(TPARAMS%XHC_ROOF(1,:),material_profiles%hcap_rf,nvec,i,'urb_hcap_rf')
     CALL COPY_MATERIAL_PROFILE(TPARAMS%XTC_ROOF(1,:),material_profiles%hcon_rf,nvec,i,'urb_hcon_rf')
@@ -442,7 +444,9 @@ DO i = ivstart, ivend
     CALL COPY_MATERIAL_PROFILE(TPARAMS%XHC_WALL(1,:),material_profiles%hcap_wl,nvec,i,'urb_hcap_wl')
     CALL COPY_MATERIAL_PROFILE(TPARAMS%XTC_WALL(1,:),material_profiles%hcon_wl,nvec,i,'urb_hcon_wl')
   END IF
-  !* Recompute pressure/Exner, density, wind and solar quantities for this
+  CALL TEB_COMPUTE_DERIVED(TOPTS, TPARAMS, BPARAMS)
+  CALL WINDOW_DATA(1, BSTATE, BPARAMS)
+  !* Recompute pressure/Exner, density and solar quantities for this
   !* host column in the single-column workspace.
   CALL TEB_FILL_FORCING (1, 1, teb_year, teb_month, teb_day, teb_hour_seconds(1), lon_teb(i:i), lat_teb(i:i), &
                          u(i:i), v(i:i), t(i:i), qv(i:i), ps(i:i), prr_con(i:i), prs_con(i:i), prr_gsp(i:i), prs_gsp(i:i), &

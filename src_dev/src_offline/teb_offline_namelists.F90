@@ -426,7 +426,7 @@ c%teb_rd_irrig_start_h=teb_rd_irrig_start_h
 c%teb_rd_irrig_end_h=teb_rd_irrig_end_h
 c%teb_rd_irrig_sum=teb_rd_irrig_sum
 c%teb_utc_hour=teb_utc_hour
-! Resolve each column as in TEB_FILL_DERIVED, including the default FAI.
+! Resolve each column as in TEB_COMPUTE_DERIVED, including the default FAI.
 DO k=1,nvec
   CALL URB_AERO_PARAMS(topts%TZ0_TOWN,topts%TZD_TOWN,urb_h_bld(k:k),urb_fr_bld(k:k),c%teb_fai(k:k,:),z0,zd)
   CALL check_town_lengths(path,o,k,urb_h_bld(k),z0(1),zd(1))

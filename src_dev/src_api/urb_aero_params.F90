@@ -13,7 +13,7 @@
 !!    teb_ctype_z0_town and teb_ctype_zd_town.
 !!
 !!    Moved out of MODI_CALL_DRIVER (P-C1b) so that the container layer TEB_HOST
-!!    can derive the aerodynamic parameters in TEB_FILL_DERIVED.
+!!    can derive the aerodynamic parameters in TEB_COMPUTE_DERIVED.
 !
 !!    MODIFICATIONS
 !!    -------------

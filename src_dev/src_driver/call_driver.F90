@@ -78,6 +78,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IHOUR, IMIN, ISEC, &
 !        Diagnose speed and direction from the wind components and apply
 !        the calm threshold before the canyon profile and surface exchange.
 !        Recover town humidity using the wind that normalizes PCH_TWN.
+!        Read prepared parameters and use neutral lengths to start each step.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -98,8 +99,6 @@ USE MODI_SUNPOS
 USE MODI_TEB_GARDEN
 USE MODI_URBAN_MRT
 USE MODE_URBAN_UTCI, ONLY : CANYON_UTCI
-USE MODI_WINDOW_DATA_STRUCT
-USE MODI_BEM_MORPHO_STRUCT
 USE MODI_CIRCUMSOLAR_RAD
 USE WIND_PROFILE_WANG
 USE MODI_WIND_THRESHOLD
@@ -115,9 +114,9 @@ USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 USE TEB_LOG, ONLY : TEB_LOG_VERBOSE_FIRST
 IMPLICIT NONE
 TYPE(TEB_OPTIONS_t), INTENT(IN)    :: TOPTS
-TYPE(TEB_PARAMS_t),  INTENT(INOUT) :: TPARAMS
+TYPE(TEB_PARAMS_t),  INTENT(IN)    :: TPARAMS  ! Surface inputs and derived geometry
 TYPE(BEM_OPTIONS_t), INTENT(IN)    :: BOPTS
-TYPE(BEM_PARAMS_t),  INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t),  INTENT(IN)    :: BPARAMS  ! Building inputs and indoor geometry
 ! ---------------------------------------------------------------
 ! Declaration of variables 
 ! ---------------------------------------------------------------
@@ -226,141 +225,8 @@ REAL :: ZRSNOW_RF_TERM, ZRSNOW_RD_TERM
 
 REAL,DIMENSION(1)  :: ZWAKE  ! reduction of average wind speed                
 
-! Anthropogenic heat fluxes                                                                           
-
-! New arguments created after BEM                                                                                                                                       ! ||   ||            
-REAL, DIMENSION(1) :: PFLOOR_HEIGHT  ! Floor height (m)                           
-!* latent waste heat of the buildings, per horizontal surface area (as the
-!* sensible one DMT%XH_WASTE(1)): it is added to the wall/roof latent fluxes and to the
-!* canyon humidity by URBAN_FLUXES/AVG_URBAN_FLUXES
- 
-
-! New argument for the UTCI calculation                                               
-                                                                                    
-! Solar panels                                                                        
-
-! Road watering                                                                       
-                                                                                
-! New arguments for shading, schedule or natural ventilation                          
-REAL, DIMENSION(1)  :: ZN_FLOOR  ! Number of floors                           
-
-!                                                                                    
-!                                                                                     
-!============================================================                        
-!============================================================                         
-!============================================================            
-!============================================================           
-!             PARAMETERS SETUP : CAPITOUL CASE                        
-!============================================================         
-!============================================================          
-!============================================================           
-!============================================================
-!
-! Main TEB options
-!
-!============================================================
-!============================================================
-! TEB option for z0h roof & road: 'MASC95' : Mascart et al,1995; 
-!                                 'BRUT82' : Brustaert,1982; 
-!                                 'KAND07' : Kanda,2007
-!
-!
-!============================================================
-!============================================================
-! Urban geometry
-!============================================================
-!============================================================
-!ZZ0         = TPARAMS%XBLD_HEIGHT(icell:icell) * 0.075   ! Roughness length (m)
-! TEB_FILL_DERIVED resolves the town roughness and displacement height.
-! The offline namelist supplies teb_ctype_z0_town and teb_ctype_zd_town.
-
-!
-!============================================================
-!============================================================
-
-! 
-!============================================================
-!============================================================
-! 
-!============================================================
-!============================================================
-! solar panels
-!============================================================
-!============================================================
-!============================================================
-!============================================================
-! Parameters for Building Energy Module (BEM)
-!============================================================
-!============================================================
-!
-!=============================================================
-! Building configuration
-!=============================================================
-!
-PFLOOR_HEIGHT = 3.0     ! Floor height (m)
-!
-!=============================================================
-! windows
-!=============================================================
-!
-!
-!=============================================================
-! Shading devices
-!=============================================================
-!
-!
-!=============================================================
-! HVAC system
-!=============================================================
-!
-!
-!=============================================================
-! Internal target temperatures
-!=============================================================
-!
-!=============================================================
-! Heating system
-!=============================================================
-!
-!
-!=============================================================
-! Cooling system
-!=============================================================
-!
-BSTATE%XT_ADP = 285.66  ! Apparatus dewpoint temperature of the
-!=============================================================
-! convection coefficients option
-!=============================================================
-!
-!
-!===========================================================================
-!===========================================================================
-!===========================================================================
-!===========================================================================
-! END OF PARAMETERS SETUP
-!===========================================================================
-!===========================================================================
-!===========================================================================
-!===========================================================================
-!
-!                  Check First time-step values below
-!
-!                               ||   ||
-!                               ||   ||
-!                              \\     //
-!                               \\   //
-!                                \\ //
-!                                 \\/
-!
-!===========================================================================
-!===========================================================================
-!===========================================================================
-!===========================================================================
-! Inizialization for first time-step
-!===========================================================================
-!===========================================================================
-!===========================================================================
-!===========================================================================
+! The host has prepared the parameters. Initialize the cooling coil state.
+BSTATE%XT_ADP = 285.66  ! Apparatus dew point temperature (K)
 
 IF (TEB_LOG_VERBOSE_FIRST()) THEN
   !-------------------------------------------------------------------
@@ -427,8 +293,8 @@ IF (TEB_LOG_VERBOSE_FIRST()) THEN
   PRINT*, '    TOPTS%CTYPE_WIND    = ', TOPTS%CTYPE_WIND
   PRINT*, '    TPARAMS%XFAI(icell:icell,:)          = ', TPARAMS%XFAI(icell,:)
   PRINT*, '  Aerodynamics of the urban surface:'
-  PRINT*, '    urb_z0_town   = ', ' -> z0   = ', TPARAMS%XZ0_TOWN(icell), ' m'
-  PRINT*, '    urb_zd_town   = ', ' -> zd   = ', TPARAMS%XZD_TOWN(icell), ' m'
+  PRINT*, '    urb_z0_town   = ', ' -> z0   = ', TPARAMS%XZ0_TOWN_NEUTRAL(icell), ' m'
+  PRINT*, '    urb_zd_town   = ', ' -> zd   = ', TPARAMS%XZD_TOWN_NEUTRAL(icell), ' m'
   PRINT*, '  Anthropogenic heat:'
   PRINT*, '    TPARAMS%XH_TRAFFIC_MEAN(icell:icell)    = ', TPARAMS%XH_TRAFFIC_MEAN(icell)
   PRINT*, '    ZH_INDUSTRY   = ', TPARAMS%XH_INDUSTRY(icell)
@@ -542,9 +408,9 @@ DMT%XRSNOW_TOWN_NOW(1:1)  = DMT%XRSNOW_TOWN(1:1)
 DMT%XHSNOW_TOWN_NOW(1:1)  = DMT%XHSNOW_TOWN(1:1)
 ! Calculation of Wind Speed inside the canyon
 ! -----------------------------------------------------------
-DMT%XZ0_TOWN_NEUTRAL(1) = TPARAMS%XZ0_TOWN(icell)
+DMT%XZ0_TOWN_NEUTRAL(1) = TPARAMS%XZ0_TOWN_NEUTRAL(icell)
 DMT%XZ0_TOWN(1) = DMT%XZ0_TOWN_NEUTRAL(1)
-DMT%XZD_TOWN_NEUTRAL(1) = TPARAMS%XZD_TOWN(icell)
+DMT%XZD_TOWN_NEUTRAL(1) = TPARAMS%XZD_TOWN_NEUTRAL(icell)
 DMT%XZD_TOWN(1) = DMT%XZD_TOWN_NEUTRAL(1)
 DMT%XZ0_TOWN_S(1) = 0.
 DMT%XZ0_TOWN_NEUTRAL_FALLBACK(1) = 0.

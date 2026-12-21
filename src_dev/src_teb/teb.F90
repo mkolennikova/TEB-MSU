@@ -208,6 +208,8 @@
 !!      12/2026 -- mvarentsov
 !!        Pass resolved vegetation ratios to urban drag.
 !!        Use the forcing timestamp for road watering, BEM and urban drag.
+!!        Use the driver's effective town lengths for surface exchange.
+!!        Pass the prepared building parameters as inputs to TEB.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -249,7 +251,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
 TYPE(TEB_PARAMS_t), INTENT(IN) :: TPARAMS
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 !
 !*      0.1    Declarations of arguments
@@ -502,8 +504,6 @@ REAL, DIMENSION(SIZE(PTA)) :: ZTS_WL_B  ! wall B surface temperature
 REAL, DIMENSION(SIZE(PTA)) :: ZTS_WL  ! averaged wall surface temperature 
 !                                            ! at previous time-step
 REAL, DIMENSION(SIZE(PTA)) :: ZTS_RF  ! roof surface temperature 
-REAL, POINTER :: ZZ0_TOWN(:) ! town momentum roughness for this step
-REAL, POINTER :: ZZD_TOWN(:) ! town displacement height for this step
 !                                            ! at previous time-step
 REAL, DIMENSION(SIZE(PTA),SIZE(TSTATE%XT_WALL_A,2)) :: ZT_WL  ! averaged wall surface temperature 
 !
@@ -650,10 +650,7 @@ ZWS_RD_MAX(:) = ZWS_RD_MAX(:) * PDF_RD(:)
 !*      3.     Surface drag
 !              ------------
 !
-ZZ0_TOWN => TPARAMS%XZ0_TOWN
-IF (TOPTS%CTYPE_Z0_TOWN_DYNCORR == 'ZIL2008') ZZ0_TOWN => DMT%XZ0_TOWN
-ZZD_TOWN => TPARAMS%XZD_TOWN
-IF (TOPTS%CTYPE_ZD_TOWN_DYNCORR == 'ZIL2008') ZZD_TOWN => DMT%XZD_TOWN
+! CALL_DRIVER supplies the effective lengths, including any stability correction.
 CALL URBAN_DRAG(icell, iblock, TOPTS, TSTATE, BSTATE, HIMPLICIT_WIND, PTSTEP, TTIME%TIME, PT_CANYON, PQ_CANYON, &
                 PU_CANYON, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ_LOWCAN, &
                 ZTS_RF, ZTS_RD, ZTS_WL, PTS_GARDEN, PQS_GARDEN, PDN_RF, PDN_RD, PTAU,    &
@@ -675,7 +672,7 @@ CALL URBAN_DRAG(icell, iblock, TOPTS, TSTATE, BSTATE, HIMPLICIT_WIND, PTSTEP, TT
                 ZZ0H_GARDEN_ATM,                                                       &
                 ZAC_RD_ATM_WAT,                                                        &
                 PAC_GREENROOF_ATM, PCD_GREENROOF_ATM, PCDN_GREENROOF_ATM, PCH_GREENROOF_ATM, &
-                PRI_GREENROOF_ATM, ZZ0H_GREENROOF_ATM, TPARAMS, ZZ0_TOWN, ZZD_TOWN)
+                PRI_GREENROOF_ATM, ZZ0H_GREENROOF_ATM, TPARAMS, DMT%XZ0_TOWN, DMT%XZD_TOWN)
 !* road -> forcing level water-limited conductance (diagnostic; also used by the
 !* tau aggregation and by the reference humidity ZQ_REF of the road budget)
 PAC_ROAD_ATM_WAT(:) = ZAC_RD_ATM_WAT(:)

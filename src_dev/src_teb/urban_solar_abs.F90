@@ -180,6 +180,8 @@
 !!      11/2026 -- mvarentsov
 !!        Protect radiative budgets of snow and inactive garden/greenroof
 !!        surfaces.
+!!      12/2026 -- mvarentsov
+!!        Keep mutable window optics separate from building inputs.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -204,7 +206,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
 TYPE(TEB_PARAMS_t), INTENT(IN) :: TPARAMS
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 !
 !*      0.1    declarations of arguments

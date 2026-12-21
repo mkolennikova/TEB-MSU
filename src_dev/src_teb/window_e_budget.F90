@@ -56,6 +56,8 @@ SUBROUTINE WINDOW_E_BUDGET(BSTATE, PEMIS_WIN, PLW_W_TO_WIN, PLW_R_TO_WIN, PLW_G_
 !!      10/2026 -- mvarentsov
 !!        Separate static TEB/BEM parameters from prognostic state and pass the
 !!        parameter/state containers explicitly.
+!!      12/2026 -- mvarentsov
+!!        Read building parameters in the window energy balance.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -70,7 +72,7 @@ USE PARKIND1  ,ONLY : JPRB
 !
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 !
 !*      0.1    declarations of arguments

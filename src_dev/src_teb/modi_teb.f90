@@ -11,6 +11,7 @@
 !!      12/2026 -- mvarentsov
 !!        Pass resolved vegetation ratios to urban drag.
 !!        Accept the full UTC timestamp for road watering.
+!!        Declare BPARAMS read-only in the TEB interface.
 !!------------------------------------------------------------------------------
 MODULE MODI_TEB
 INTERFACE
@@ -58,7 +59,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
 TYPE(TEB_PARAMS_t), INTENT(IN) :: TPARAMS
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 
 

@@ -41,7 +41,6 @@ COMMON_SRC := \
     src_solar/circumsolar_rad.F90 \
     src_solar/sunpos.F90 \
     src_struct/alloc_teb_struct.F90 \
-    src_struct/bem_morpho_struct.F90 \
     src_struct/dealloc_teb_struct.F90 \
     src_struct/modd_bem_optionn.F90 \
     src_struct/modd_bem_paramsn.F90 \
@@ -56,11 +55,8 @@ COMMON_SRC := \
     src_struct/modd_tebn.F90 \
     src_struct/modd_type_snow.F90 \
     src_struct/modi_alloc_teb_struct.F90 \
-    src_struct/modi_bem_morpho_struct.f90 \
     src_struct/modi_dealloc_teb_struct.F90 \
     src_struct/modi_diag_misc_teb_util.F90 \
-    src_struct/modi_window_data_struct.f90 \
-    src_struct/window_data_struct.F90 \
     src_teb/avg_urban_fluxes.F90 \
     src_teb/bem.F90 \
     src_teb/bem_morpho.F90 \

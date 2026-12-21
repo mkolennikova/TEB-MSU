@@ -517,7 +517,10 @@ Both offline drivers default `teb_cap_sys_rat` to 100 W/m² of floor area.
 At cold start, the input capacity is multiplied by the number of floors
 to obtain the rated capacity per unit building footprint. For example,
 a 20 m building has seven floors in this calculation, so the default
-becomes 700 W/m² of footprint. `IDEAL` cooling ignores this capacity limit.
+becomes 700 W/m² of footprint. In `src_dev`, the number of floors comes
+from the [building geometry calculation](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-39-param).
+The height ratio is rounded to the nearest integer, with half floors rounded
+up. `IDEAL` cooling ignores this capacity limit.
 
 Both offline drivers use `teb_m_sys_rat` from `&tebparams` at cold start.
 The default is `0.0067` kg/(m² s) of building footprint, independent of
@@ -825,6 +828,8 @@ In `src_dev`, `teb_nroof_layer`, `teb_nwall_layer` and `teb_nroad_layer` in
 `&tebopts` select a positive layer count per surface, common to all cells.
 All three default to five. In `src_ctrl` each surface has five layers.
 The floor and internal mass retain their fixed five layers in both trees.
+In `src_dev`, the floor entries in `materials.csv` and the calculation use
+the same [building input defaults](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-39-param).
 
 In both trees `urb_d_*` (layer thickness in m), `urb_hcap_*` (volumetric
 heat capacity in J/(m³ K)) and `urb_hcon_*` (conductivity in W/(m K)) follow

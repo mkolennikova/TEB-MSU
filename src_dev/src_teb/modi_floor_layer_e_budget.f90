@@ -5,6 +5,8 @@
 !!      10/2026 -- mvarentsov
 !!        Update the explicit FLOOR_LAYER_E_BUDGET interface for separate
 !!        static-parameter and prognostic-state containers.
+!!      12/2026 -- mvarentsov
+!!        Declare BPARAMS read-only in the FLOOR_LAYER_E_BUDGET interface.
 !!------------------------------------------------------------------------------
 MODULE MODI_FLOOR_LAYER_E_BUDGET
 INTERFACE
@@ -14,7 +16,7 @@ INTERFACE
 USE MODD_BEM_n, ONLY : BEM_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 TYPE(BEM_t), INTENT(INOUT) :: BSTATE
 REAL,                 INTENT(IN)    :: PTSTEP      ! time step

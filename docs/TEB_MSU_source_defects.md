@@ -280,7 +280,7 @@ at `H−zd < z0`, the result can be negative. With positive above-roof forcing
 height, `H−zd > z0` ensures positive logarithms in the profile numerator and
 denominator.
 
-After deriving both parameters, `src_dev` checks this in `TEB_FILL_DERIVED` and
+After deriving both parameters, `src_dev` checks this in `TEB_COMPUTE_DERIVED` and
 `src_ctrl` in `CALL_DRIVER`. Both require `H−zd−z0 > SPACING(H)`, where
 `SPACING(H)` provides a rounding tolerance at building-height scale. Violations
 report `H`, `zd`, `z0` and the `H−z0` limit for `zd`; startup exits with code 1.

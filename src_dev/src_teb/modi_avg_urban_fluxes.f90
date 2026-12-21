@@ -5,6 +5,8 @@
 !!      09-10/2026 -- mvarentsov
 !!        Update the explicit AVG_URBAN_FLUXES interface for diagnostic/CBS
 !!        surface coupling and the parameter/state reorganization.
+!!      12/2026 -- mvarentsov
+!!        Declare BPARAMS read-only in the AVG_URBAN_FLUXES interface.
 !!------------------------------------------------------------------------------
 MODULE MODI_AVG_URBAN_FLUXES
 INTERFACE
@@ -40,7 +42,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
 TYPE(TEB_PARAMS_t), INTENT(IN) :: TPARAMS
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 INTEGER                           :: icell
 INTEGER                           :: iblock 

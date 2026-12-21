@@ -63,6 +63,7 @@
 !!        Pass the full UTC timestamp from the forcing to TEB.
 !!        Read the snow filter and shading flags from the block options.
 !!        Use the wind speed diagnosed for the active column by CALL_DRIVER.
+!!        Pass the prepared building parameters through TEB_GARDEN.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -107,7 +108,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
 TYPE(TEB_PARAMS_t), INTENT(IN) :: TPARAMS
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 !
 !*      0.1    Declarations of arguments

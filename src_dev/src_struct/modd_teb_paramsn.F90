@@ -12,9 +12,8 @@
 !!    -------
 !!    TEB_PARAMS_INP_t holds the geometry, materials, building use and
 !!    anthropogenic fluxes supplied or defaulted for one urban column.
-!!    TEB_PARAMS_t extends it with calculated geometry, neutral aerodynamic
-!!    lengths and the internal DOE-2 coefficients. Physics accesses both
-!!    sets of components through the same TPARAMS argument.
+!!    TEB_PARAMS_t adds calculated geometry and neutral aerodynamic
+!!    lengths. Physics reads both sets through the same TPARAMS argument.
 !!
 !!    REFERENCE
 !!    ---------
@@ -32,7 +31,8 @@
 !!        Define host profiles for layer thickness, capacity and conductivity.
 !!        Store momentum roughness alongside other surface properties.
 !!        Keep the traffic UTC offset with the column parameters.
-!!        Separate inherited column inputs from internal TEB parameters.
+!!        Separate inputs from derived geometry and neutral town lengths.
+!!        Set DOE-2 multipliers and latent heat fluxes with the inputs.
 !!------------------------------------------------------------------------------
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
 USE PARKIND1  ,ONLY : JPRB
@@ -101,6 +101,11 @@ TYPE TEB_PARAMS_INP_t
   REAL, POINTER, DIMENSION(:)      :: XLE_INDUSTRY    ! Industrial latent heat flux (W m-2)
   INTEGER, POINTER, DIMENSION(:)   :: NUTC_HOUR       ! Local time offset from UTC for traffic (h)
 !
+! Surface multipliers for the DOE-2 convection scheme
+!
+  REAL, POINTER, DIMENSION(:)      :: XROUGH_DOE_ROOF ! Roof convection multiplier (-)
+  REAL, POINTER, DIMENSION(:)      :: XROUGH_DOE_WALL ! Wall convection multiplier (-)
+!
 END TYPE TEB_PARAMS_INP_t
 
 TYPE, EXTENDS(TEB_PARAMS_INP_t) :: TEB_PARAMS_t
@@ -119,13 +124,8 @@ TYPE, EXTENDS(TEB_PARAMS_INP_t) :: TEB_PARAMS_t
 !
 ! Neutral aerodynamic lengths before any stability correction
 !
-  REAL, POINTER, DIMENSION(:)      :: XZ0_TOWN        ! Neutral town momentum roughness length (m)
-  REAL, POINTER, DIMENSION(:)      :: XZD_TOWN        ! Neutral town displacement height (m)
-!
-! Fixed coefficients of the DOE-2 convection scheme
-!
-  REAL, POINTER, DIMENSION(:)      :: XROUGH_DOE_ROOF ! Roof convection multiplier (-)
-  REAL, POINTER, DIMENSION(:)      :: XROUGH_DOE_WALL ! Wall convection multiplier (-)
+  REAL, POINTER, DIMENSION(:)      :: XZ0_TOWN_NEUTRAL ! Neutral town momentum roughness length (m)
+  REAL, POINTER, DIMENSION(:)      :: XZD_TOWN_NEUTRAL ! Neutral town displacement height (m)
 !
 END TYPE TEB_PARAMS_t
 
@@ -169,6 +169,8 @@ NULLIFY(YTEB_PARAMS%XH_TRAFFIC_MEAN)
 NULLIFY(YTEB_PARAMS%XLE_TRAFFIC)
 NULLIFY(YTEB_PARAMS%XH_INDUSTRY)
 NULLIFY(YTEB_PARAMS%XLE_INDUSTRY)
+NULLIFY(YTEB_PARAMS%XROUGH_DOE_ROOF)
+NULLIFY(YTEB_PARAMS%XROUGH_DOE_WALL)
 NULLIFY(YTEB_PARAMS%NUTC_HOUR)
 YTEB_PARAMS%XDT_RES = 0.
 YTEB_PARAMS%XDT_OFF = 0.
@@ -189,10 +191,8 @@ NULLIFY(YTEB_PARAMS%XWALL_O_BLD)
 NULLIFY(YTEB_PARAMS%XSVF_ROAD)
 NULLIFY(YTEB_PARAMS%XSVF_GARDEN)
 NULLIFY(YTEB_PARAMS%XSVF_WALL)
-NULLIFY(YTEB_PARAMS%XZ0_TOWN)
-NULLIFY(YTEB_PARAMS%XZD_TOWN)
-NULLIFY(YTEB_PARAMS%XROUGH_DOE_ROOF)
-NULLIFY(YTEB_PARAMS%XROUGH_DOE_WALL)
+NULLIFY(YTEB_PARAMS%XZ0_TOWN_NEUTRAL)
+NULLIFY(YTEB_PARAMS%XZD_TOWN_NEUTRAL)
 IF (LHOOK) CALL DR_HOOK("MODD_TEB_PARAMS_n:TEB_PARAMS_INIT",1,ZHOOK_HANDLE)
 END SUBROUTINE TEB_PARAMS_INIT
 
@@ -237,10 +237,10 @@ ALLOCATE(YTEB_PARAMS%XH_TRAFFIC_MEAN(1))
 ALLOCATE(YTEB_PARAMS%XLE_TRAFFIC(1))
 ALLOCATE(YTEB_PARAMS%XH_INDUSTRY(1))
 ALLOCATE(YTEB_PARAMS%XLE_INDUSTRY(1))
+ALLOCATE(YTEB_PARAMS%XROUGH_DOE_ROOF(1))
+ALLOCATE(YTEB_PARAMS%XROUGH_DOE_WALL(1))
 ALLOCATE(YTEB_PARAMS%NUTC_HOUR(1))
-! The current host supplies zero latent heat fluxes for traffic and industry.
-YTEB_PARAMS%XLE_TRAFFIC  = 0.
-YTEB_PARAMS%XLE_INDUSTRY = 0.
+CALL TEB_PARAMS_SET_DEFAULTS(YTEB_PARAMS)
 END SUBROUTINE ALLOC_TEB_PARAMS_INP
 
 SUBROUTINE ALLOC_TEB_PARAMS(YTEB_PARAMS, KROOF_LAYER, KROAD_LAYER, KWALL_LAYER)
@@ -259,14 +259,27 @@ ALLOCATE(YTEB_PARAMS%XWALL_O_BLD(1))
 ALLOCATE(YTEB_PARAMS%XSVF_ROAD(1))
 ALLOCATE(YTEB_PARAMS%XSVF_GARDEN(1))
 ALLOCATE(YTEB_PARAMS%XSVF_WALL(1))
-ALLOCATE(YTEB_PARAMS%XZ0_TOWN(1))
-ALLOCATE(YTEB_PARAMS%XZD_TOWN(1))
-ALLOCATE(YTEB_PARAMS%XROUGH_DOE_ROOF(1))
-ALLOCATE(YTEB_PARAMS%XROUGH_DOE_WALL(1))
+ALLOCATE(YTEB_PARAMS%XZ0_TOWN_NEUTRAL(1))
+ALLOCATE(YTEB_PARAMS%XZD_TOWN_NEUTRAL(1))
 END SUBROUTINE ALLOC_TEB_PARAMS
 
 !------------------------------------------------------------------------------
-!*      3.   RELEASE THE STORAGE OWNED BY EACH TYPE
+!*      3.   RESTORE INPUTS WITHOUT HOST ARGUMENTS
+!------------------------------------------------------------------------------
+
+SUBROUTINE TEB_PARAMS_SET_DEFAULTS(YTEB_PARAMS)
+! Restore the defaults on allocation and before loading each active column.
+! Leave the host-supplied geometry, material properties and fluxes intact.
+TYPE(TEB_PARAMS_INP_t), INTENT(INOUT) :: YTEB_PARAMS  ! Allocated column inputs
+!
+YTEB_PARAMS%XROUGH_DOE_ROOF(:) = 1.52
+YTEB_PARAMS%XROUGH_DOE_WALL(:) = 1.52
+YTEB_PARAMS%XLE_TRAFFIC(:)     = 0.
+YTEB_PARAMS%XLE_INDUSTRY(:)    = 0.
+END SUBROUTINE TEB_PARAMS_SET_DEFAULTS
+
+!------------------------------------------------------------------------------
+!*      4.   RELEASE THE STORAGE OWNED BY EACH TYPE
 !------------------------------------------------------------------------------
 
 SUBROUTINE DEALLOC_TEB_PARAMS_INP(YTEB_PARAMS)
@@ -302,6 +315,8 @@ DEALLOCATE(YTEB_PARAMS%XH_TRAFFIC_MEAN)
 DEALLOCATE(YTEB_PARAMS%XLE_TRAFFIC)
 DEALLOCATE(YTEB_PARAMS%XH_INDUSTRY)
 DEALLOCATE(YTEB_PARAMS%XLE_INDUSTRY)
+DEALLOCATE(YTEB_PARAMS%XROUGH_DOE_ROOF)
+DEALLOCATE(YTEB_PARAMS%XROUGH_DOE_WALL)
 DEALLOCATE(YTEB_PARAMS%NUTC_HOUR)
 END SUBROUTINE DEALLOC_TEB_PARAMS_INP
 
@@ -317,10 +332,8 @@ DEALLOCATE(YTEB_PARAMS%XWALL_O_BLD)
 DEALLOCATE(YTEB_PARAMS%XSVF_ROAD)
 DEALLOCATE(YTEB_PARAMS%XSVF_GARDEN)
 DEALLOCATE(YTEB_PARAMS%XSVF_WALL)
-DEALLOCATE(YTEB_PARAMS%XZ0_TOWN)
-DEALLOCATE(YTEB_PARAMS%XZD_TOWN)
-DEALLOCATE(YTEB_PARAMS%XROUGH_DOE_ROOF)
-DEALLOCATE(YTEB_PARAMS%XROUGH_DOE_WALL)
+DEALLOCATE(YTEB_PARAMS%XZ0_TOWN_NEUTRAL)
+DEALLOCATE(YTEB_PARAMS%XZD_TOWN_NEUTRAL)
 CALL DEALLOC_TEB_PARAMS_INP(YTEB_PARAMS%TEB_PARAMS_INP_t)
 END SUBROUTINE DEALLOC_TEB_PARAMS
 

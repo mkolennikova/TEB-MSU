@@ -45,6 +45,8 @@
 !!        Apply resolved town length rules without reading text per column.
 !!        Use the shared canyon geometry for the host wall area index.
 !!        Leave wind speed and direction to the column driver.
+!!        Load column inputs before deriving geometry and neutral lengths.
+!!        Reuse the BEM floor count for cold-start cooling capacity.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
@@ -52,8 +54,8 @@
 !
 USE TEB_GEOMETRY, ONLY : TEB_WALL_AREA_INDEX
 USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t
-USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS
-USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS
+USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS, TEB_PARAMS_SET_DEFAULTS
+USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS, BEM_PARAMS_SET_DEFAULTS
 USE MODD_TEB_n,           ONLY : TEB_t
 USE MODD_BEM_n,           ONLY : BEM_t
 USE MODD_TEB_PANEL_n,     ONLY : TEB_PANEL_t
@@ -63,8 +65,7 @@ USE MODI_ALLOC_TEB_STRUCT,   ONLY : ALLOC_TEB_STRUCT
 USE MODI_DEALLOC_TEB_STRUCT, ONLY : DEALLOC_TEB_STRUCT
 USE MODI_DIAG_MISC_TEB_UTIL, ONLY : DIAG_MISC_TEB_ALLOC, DIAG_MISC_TEB_DEALLOC
 USE MODI_URB_AERO_PARAMS,   ONLY : URB_AERO_PARAMS
-USE MODI_BEM_MORPHO_STRUCT, ONLY : BEM_MORPHO_STRUCT
-USE MODI_WINDOW_DATA_STRUCT, ONLY : WINDOW_DATA_STRUCT
+USE MODI_BEM_MORPHO,        ONLY : BEM_MORPHO
 USE MODD_TEB_FORCING_n,   ONLY : TEB_FORCING_t, ALLOC_TEB_FORCING, DEALLOC_TEB_FORCING
 USE MODI_SUNPOS,          ONLY : SUNPOS
 USE MODI_CIRCUMSOLAR_RAD, ONLY : CIRCUMSOLAR_RAD
@@ -93,16 +94,11 @@ TYPE(TEB_EXT_SURF_t), SAVE :: EXT      ! external garden / greenroof surface (ho
 LOGICAL,              SAVE :: LTEB_HOST_ALLOC = .FALSE.
 !$OMP THREADPRIVATE(TPARAMS,TSTATE,BPARAMS,BSTATE,FORC,EXT,TPN,TIR,DMT,LTEB_HOST_ALLOC)
 
-! One depth profile is shared by every column in a host call.
+! Shared depth profiles when the host supplies no layer thicknesses.
 REAL, PARAMETER :: TEB_DEFAULT_D_RF(5) = [0.001, 0.098, 0.132, 0.098, 0.001]
 REAL, PARAMETER :: TEB_DEFAULT_D_WL(5) = TEB_DEFAULT_D_RF
 REAL, PARAMETER :: TEB_DEFAULT_D_RD(5) = &
   [0.001, 0.045296296, 0.092592593, 0.27777778, 0.83333333]
-REAL, PARAMETER :: TEB_DEFAULT_D_FLOOR(5) = &
-  [0.001, 0.0064074074, 0.014814815, 0.044444444, 0.13333333]
-REAL, PARAMETER :: TEB_DEFAULT_HCAP_FLOOR(5) = 2016000.
-REAL, PARAMETER :: TEB_DEFAULT_HCON_FLOOR(5) = 1.95
-
 !
 CONTAINS
 
@@ -140,7 +136,11 @@ SUBROUTINE TEB_FILL_PARAMS (KSTART, KEND, &
                             urb_alb_wl_th, urb_z0_rd, urb_z0_rf, urb_z0_snow, &
                             teb_zresidential, teb_dt_res, teb_dt_off, &
                             ahf_industry, teb_utc_hour, teb_fr_panel, teb_rd_irrig_start_m, &
-                            teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum)
+                            teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum, &
+                            urb_hcap_rd, urb_hcap_rf, urb_hcap_wl, urb_hcon_rd, urb_hcon_rf, urb_hcon_wl, &
+                            ahf_traffic, fai, urb_d_rf, urb_d_rd, urb_d_wl)
+!! Load the active column after resolving its depths. Optional host profiles
+!! can still replace the uniform heat capacity and conductivity below.
 !
 !* Column parameters
 INTEGER, INTENT(IN) :: KSTART, KEND
@@ -155,9 +155,23 @@ REAL, DIMENSION(:), INTENT(IN) :: urb_z0_rd, urb_z0_rf, urb_z0_snow
 REAL, DIMENSION(:), INTENT(IN) :: teb_zresidential, teb_dt_res, teb_dt_off, ahf_industry
 REAL, DIMENSION(:), INTENT(IN) :: teb_fr_panel, teb_rd_irrig_start_m, teb_rd_irrig_end_m
 REAL, DIMENSION(:), INTENT(IN) :: teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum
+REAL, DIMENSION(:), INTENT(IN)   :: urb_hcap_rd  ! Road heat capacity (J m-3 K-1)
+REAL, DIMENSION(:), INTENT(IN)   :: urb_hcap_rf  ! Roof heat capacity (J m-3 K-1)
+REAL, DIMENSION(:), INTENT(IN)   :: urb_hcap_wl  ! Wall heat capacity (J m-3 K-1)
+REAL, DIMENSION(:), INTENT(IN)   :: urb_hcon_rd  ! Road conductivity (W m-1 K-1)
+REAL, DIMENSION(:), INTENT(IN)   :: urb_hcon_rf  ! Roof conductivity (W m-1 K-1)
+REAL, DIMENSION(:), INTENT(IN)   :: urb_hcon_wl  ! Wall conductivity (W m-1 K-1)
+REAL, DIMENSION(:), INTENT(IN)   :: ahf_traffic  ! Annual mean traffic sensible heat (W m-2)
+REAL, DIMENSION(:,:), INTENT(IN) :: fai          ! Frontal area index (column, direction)
+REAL, DIMENSION(:), INTENT(IN)   :: urb_d_rf     ! Roof thickness by layer (m)
+REAL, DIMENSION(:), INTENT(IN)   :: urb_d_rd     ! Road thickness by layer (m)
+REAL, DIMENSION(:), INTENT(IN)   :: urb_d_wl     ! Wall thickness by layer (m)
 !
-INTEGER :: K
+INTEGER :: K  ! Column in the physics workspace
 !------------------------------------------------------------------------------
+!
+CALL TEB_PARAMS_SET_DEFAULTS(TPARAMS%TEB_PARAMS_INP_t)
+CALL BEM_PARAMS_SET_DEFAULTS(BPARAMS%BEM_PARAMS_INP_t)
 !
 DO K = KSTART, KEND
 !
@@ -191,6 +205,19 @@ DO K = KSTART, KEND
   TPARAMS%XDT_OFF          = teb_dt_off(K)
   TPARAMS%XH_INDUSTRY(K)   = ahf_industry(K)
   TPARAMS%NUTC_HOUR(K)     = teb_utc_hour
+  TPARAMS%XFAI(K,:)        = fai(K,:)
+  TPARAMS%XH_TRAFFIC_MEAN(K) = ahf_traffic(K)
+!
+!* Material inputs in surface-to-interior layer order
+  TPARAMS%XHC_ROOF(K,:) = urb_hcap_rf(K)
+  TPARAMS%XTC_ROOF(K,:) = urb_hcon_rf(K)
+  TPARAMS%XD_ROOF(K,:)  = urb_d_rf
+  TPARAMS%XHC_ROAD(K,:) = urb_hcap_rd(K)
+  TPARAMS%XTC_ROAD(K,:) = urb_hcon_rd(K)
+  TPARAMS%XD_ROAD(K,:)  = urb_d_rd
+  TPARAMS%XHC_WALL(K,:) = urb_hcap_wl(K)
+  TPARAMS%XTC_WALL(K,:) = urb_hcon_wl(K)
+  TPARAMS%XD_WALL(K,:)  = urb_d_wl
 !
 !* solar panels and road irrigation (P-C4: filled here, not in CALL_DRIVER)
   TPN%XEMIS_PANEL(K)     = 0.9
@@ -208,85 +235,26 @@ END DO
 END SUBROUTINE TEB_FILL_PARAMS
 !
 !------------------------------------------------------------------------------
-!*      1b.  DERIVED STATIC PARAMETERS OF THE URBAN SURFACE
+!*      1.2  DERIVE STATIC PARAMETERS FROM THE COMPLETED INPUTS
 !------------------------------------------------------------------------------
-SUBROUTINE TEB_FILL_DERIVED (KSTART, KEND, TOPTS, &
-                             urb_hcap_rd, urb_hcap_rf, urb_hcap_wl, &
-                             urb_hcon_rd, urb_hcon_rf, urb_hcon_wl, &
-                             ahf_traffic, fai, urb_d_rf, urb_d_rd, urb_d_wl)
+SUBROUTINE TEB_COMPUTE_DERIVED(TOPTS, TPARAMS, BPARAMS)
+!! Derive outdoor and indoor geometry for both DEF and BEM. Check neutral
+!! lengths before the driver applies any stability correction.
 !
-!* The derived static parameters: the layer profiles of the roof/road/wall/floor,
-!* the geometry fractions, the sky-view factors, z0/zd, the roughness coefficients,
-!* the BEM constants and the anthropogenic fluxes. Fill the parameter
-!* containers TPARAMS and BPARAMS for the window KSTART:KEND.
+TYPE(TEB_OPTIONS_t), INTENT(IN)   :: TOPTS    ! Resolved town length rules
+TYPE(TEB_PARAMS_t), INTENT(INOUT) :: TPARAMS  ! Retain inputs, update geometry and lengths
+TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS  ! Retain inputs, update indoor geometry
 !
-INTEGER, INTENT(IN) :: KSTART, KEND
-TYPE(TEB_OPTIONS_t), INTENT(IN) :: TOPTS
-REAL, DIMENSION(:), INTENT(IN) :: urb_hcap_rd, urb_hcap_rf, urb_hcap_wl
-REAL, DIMENSION(:), INTENT(IN) :: urb_hcon_rd, urb_hcon_rf, urb_hcon_wl
-REAL, DIMENSION(:), INTENT(IN) :: ahf_traffic
-REAL, DIMENSION(:,:), INTENT(IN) :: fai
-REAL, OPTIONAL, INTENT(IN) :: urb_d_rf(:), urb_d_rd(:), urb_d_wl(:)
-!
-INTEGER :: K
-REAL :: ZROAD, ZWALL_O_HOR, ZTOTS_O_HORS, ZROAD_FRAC, ZWALL_FRAC, ZGARDEN_FRAC
-REAL, DIMENSION(1) :: ZZ0, ZZDU
-REAL, DIMENSION(1) :: ZPFLOOR, ZN_FLOOR, ZWALL_O_BLD, ZGLAZ_O_BLD, ZMASS_O_BLD, ZFLOOR_HW_RATIO
-REAL, DIMENSION(1) :: ZF_FLOOR_MASS, ZF_FLOOR_WALL, ZF_FLOOR_WIN, ZF_FLOOR_ROOF, ZF_WALL_FLOOR
-REAL, DIMENSION(1) :: ZF_WALL_MASS, ZF_WALL_WIN, ZF_WIN_FLOOR, ZF_WIN_MASS, ZF_WIN_WALL
-REAL, DIMENSION(1) :: ZF_MASS_FLOOR, ZF_MASS_WALL, ZF_MASS_WIN, ZF_WASTE_CAN, ZF_WIN_WIN
-REAL, DIMENSION(1) :: ZSHGC, PU_WIN, ZABS_WIN, ZUGG_WIN, ZTRAN_WIN
+INTEGER :: K             ! Column in the physics workspace
+REAL    :: ZROAD         ! Road fraction of the urban area
+REAL    :: ZWALL_O_HOR   ! Wall area per unit horizontal area
+REAL    :: ZTOTS_O_HORS  ! Total surface area per unit horizontal area
+REAL    :: ZROAD_FRAC    ! Road fraction of total surface area
+REAL    :: ZWALL_FRAC    ! Wall fraction of total surface area
+REAL    :: ZGARDEN_FRAC  ! Garden fraction of total surface area
 !------------------------------------------------------------------------------
 !
-!* BEM constants (single-valued, once per run)
-BPARAMS%XQIN          = 5.8
-BPARAMS%XQIN_FRAD     = 0.2
-BPARAMS%XQIN_FLAT     = 0.2
-BPARAMS%XSHGC         = 0.763
-BPARAMS%XSHGC_SH      = 0.025
-BPARAMS%XF_WATER_COND = 0.
-BPARAMS%XF_WASTE_CAN  = 1.0
-BPARAMS%XEFF_HEAT     = 0.9
-BPARAMS%XHR_TARGET    = 0.5
-!
-DO K = KSTART, KEND
-!
-!* Material properties are uniform through each surface's full depth.
-  TPARAMS%XHC_ROOF(K,:) = urb_hcap_rf(K)
-  TPARAMS%XTC_ROOF(K,:) = urb_hcon_rf(K)
-  TPARAMS%XHC_ROAD(K,:) = urb_hcap_rd(K)
-  TPARAMS%XTC_ROAD(K,:) = urb_hcon_rd(K)
-  TPARAMS%XHC_WALL(K,:) = urb_hcap_wl(K)
-  TPARAMS%XTC_WALL(K,:) = urb_hcon_wl(K)
-  IF (PRESENT(urb_d_rf)) THEN
-    TPARAMS%XD_ROOF(K,:) = urb_d_rf
-  ELSE
-    TPARAMS%XD_ROOF(K,:) = TEB_DEFAULT_D_RF
-  END IF
-  IF (PRESENT(urb_d_rd)) THEN
-    TPARAMS%XD_ROAD(K,:) = urb_d_rd
-  ELSE
-    TPARAMS%XD_ROAD(K,:) = TEB_DEFAULT_D_RD
-  END IF
-  IF (PRESENT(urb_d_wl)) THEN
-    TPARAMS%XD_WALL(K,:) = urb_d_wl
-  ELSE
-    TPARAMS%XD_WALL(K,:) = TEB_DEFAULT_D_WL
-  END IF
-!
-!* Floor and internal mass layers
-  BPARAMS%XHC_FLOOR(K,:) = TEB_DEFAULT_HCAP_FLOOR
-  BPARAMS%XTC_FLOOR(K,:) = TEB_DEFAULT_HCON_FLOOR
-  BPARAMS%XD_FLOOR(K,:)  = TEB_DEFAULT_D_FLOOR
-!
-!* roughness coefficients (DOE-2 case)
-  TPARAMS%XROUGH_DOE_ROOF(K) = 1.52
-  TPARAMS%XROUGH_DOE_WALL(K) = 1.52
-!
-!* frontal area index and the annual-mean traffic flux
-  TPARAMS%XFAI(K,:)          = fai(K,:)
-  TPARAMS%XH_TRAFFIC_MEAN(K) = ahf_traffic(K)
-!
+DO K = 1, SIZE(TPARAMS%XBLD)
 !* geometry fractions and sky-view factors
   ZROAD                     = 1. - TPARAMS%XBLD(K) - TPARAMS%XGARDEN(K)
   ZWALL_O_HOR               = TEB_WALL_AREA_INDEX(TPARAMS%XCAN_HW_RATIO(K), TPARAMS%XBLD(K))
@@ -303,78 +271,36 @@ DO K = KSTART, KEND
   TPARAMS%XROAD_O_GRND(K)   = ZROAD / (ZROAD + TPARAMS%XGARDEN(K))
   TPARAMS%XGARDEN_O_GRND(K) = TPARAMS%XGARDEN(K) / (ZROAD + TPARAMS%XGARDEN(K))
 !
-!* BEM morphology (building view factors) and the window optics
-  ZPFLOOR(1) = 3.0
-  IF (ZPFLOOR(1) > TPARAMS%XBLD_HEIGHT(K)) ZPFLOOR(1) = TPARAMS%XBLD_HEIGHT(K)
-  ZN_FLOOR(1) = FLOAT(NINT(TPARAMS%XBLD_HEIGHT(K) / ZPFLOOR(1)))
-  ZF_WASTE_CAN(1) = 1.0
-  CALL BEM_MORPHO_STRUCT(TPARAMS%XBLD(K:K), TPARAMS%XWALL_O_HOR(K:K), TPARAMS%XBLD_HEIGHT(K:K), ZPFLOOR, &
-                         BPARAMS%XGR(K:K), ZN_FLOOR, ZWALL_O_BLD, ZGLAZ_O_BLD, ZMASS_O_BLD, &
-                         ZFLOOR_HW_RATIO, ZF_FLOOR_MASS, ZF_FLOOR_WALL, ZF_FLOOR_WIN, &
-                         ZF_FLOOR_ROOF, ZF_WALL_FLOOR, ZF_WALL_MASS, ZF_WALL_WIN, &
-                         ZF_WIN_FLOOR, ZF_WIN_MASS, ZF_WIN_WALL, ZF_MASS_FLOOR, &
-                         ZF_MASS_WALL, ZF_MASS_WIN, ZF_WASTE_CAN, ZF_WIN_WIN)
-  BPARAMS%XN_FLOOR(K)        = ZN_FLOOR(1)
-  TPARAMS%XWALL_O_BLD(K)     = ZWALL_O_BLD(1)
-  BPARAMS%XGLAZ_O_BLD(K)     = ZGLAZ_O_BLD(1)
-  BPARAMS%XMASS_O_BLD(K)     = ZMASS_O_BLD(1)
-  BPARAMS%XFLOOR_HW_RATIO(K) = ZFLOOR_HW_RATIO(1)
-  BPARAMS%XF_FLOOR_MASS(K)   = ZF_FLOOR_MASS(1)
-  BPARAMS%XF_FLOOR_WALL(K)   = ZF_FLOOR_WALL(1)
-  BPARAMS%XF_FLOOR_WIN(K)    = ZF_FLOOR_WIN(1)
-  BPARAMS%XF_FLOOR_ROOF(K)   = ZF_FLOOR_ROOF(1)
-  BPARAMS%XF_WALL_FLOOR(K)   = ZF_WALL_FLOOR(1)
-  BPARAMS%XF_WALL_MASS(K)    = ZF_WALL_MASS(1)
-  BPARAMS%XF_WALL_WIN(K)     = ZF_WALL_WIN(1)
-  BPARAMS%XF_WIN_FLOOR(K)    = ZF_WIN_FLOOR(1)
-  BPARAMS%XF_WIN_MASS(K)     = ZF_WIN_MASS(1)
-  BPARAMS%XF_WIN_WALL(K)     = ZF_WIN_WALL(1)
-  BPARAMS%XF_MASS_FLOOR(K)   = ZF_MASS_FLOOR(1)
-  BPARAMS%XF_MASS_WALL(K)    = ZF_MASS_WALL(1)
-  BPARAMS%XF_MASS_WIN(K)     = ZF_MASS_WIN(1)
-  BPARAMS%XF_WIN_WIN(K)      = ZF_WIN_WIN(1)
-  ! BPARAMS%XF_WASTE_CAN was set above; BEM_MORPHO_STRUCT passes it through
-  ZSHGC(1)  = 0.763
-  PU_WIN(1) = 2.716
-  CALL WINDOW_DATA_STRUCT(1, ZSHGC, PU_WIN, BSTATE%XALB_WIN(K:K), ZABS_WIN, ZUGG_WIN, ZTRAN_WIN)
-  BSTATE%XABS_WIN(K:K)  = ZABS_WIN
-  BSTATE%XUGG_WIN(K:K)  = ZUGG_WIN
-  BSTATE%XTRAN_WIN(K:K) = ZTRAN_WIN
-!
-!* z0 and zd from the namelist (URB_AERO_PARAMS, moved out of CALL_DRIVER)
+!* Apply the town rules separately to each column, including its own FAI.
   CALL URB_AERO_PARAMS(TOPTS%TZ0_TOWN, TOPTS%TZD_TOWN, &
-                       TPARAMS%XBLD_HEIGHT(K:K), TPARAMS%XBLD(K:K), TPARAMS%XFAI(K:K,:), ZZ0, ZZDU)
-  TPARAMS%XZ0_TOWN(K) = ZZ0(1)
-  TPARAMS%XZD_TOWN(K) = ZZDU(1)
-  IF (TPARAMS%XZ0_TOWN(K) <= 0. .OR. TPARAMS%XZ0_TOWN(K) > 0.5*TPARAMS%XBLD_HEIGHT(K)) THEN
-    WRITE(*,*) 'ERROR in TEB_FILL_DERIVED: teb_ctype_z0_town = ', &
-      TRIM(TOPTS%TZ0_TOWN%CFORM), ' -> z0 = ', TPARAMS%XZ0_TOWN(K), ' m'
-    WRITE(*,*) '   z0 must be in (0, 0.5*urb_h_bld], urb_h_bld = ', TPARAMS%XBLD_HEIGHT(K), ' m'
-    STOP
-  ENDIF
-  IF (TPARAMS%XZD_TOWN(K) < 0. .OR. TPARAMS%XZD_TOWN(K) >= TPARAMS%XBLD_HEIGHT(K)) THEN
-    WRITE(*,*) 'ERROR in TEB_FILL_DERIVED: teb_ctype_zd_town = ', &
-      TRIM(TOPTS%TZD_TOWN%CFORM), ' -> zd = ', TPARAMS%XZD_TOWN(K), ' m'
-    WRITE(*,*) '   zd must be in [0, urb_h_bld), urb_h_bld = ', TPARAMS%XBLD_HEIGHT(K), ' m'
-    STOP
-  ENDIF
-  ! Keep the roof-level wind logarithm positive beyond round-off.
-  IF (TPARAMS%XBLD_HEIGHT(K) - TPARAMS%XZD_TOWN(K) - TPARAMS%XZ0_TOWN(K) &
-      <= SPACING(TPARAMS%XBLD_HEIGHT(K))) THEN
-    WRITE(*,*) 'ERROR in TEB_FILL_DERIVED: H - zd must exceed z0 beyond round-off'
-    WRITE(*,*) '   H = ', TPARAMS%XBLD_HEIGHT(K), ' m, zd = ', TPARAMS%XZD_TOWN(K), ' m, z0 = ', TPARAMS%XZ0_TOWN(K), ' m'
-    WRITE(*,*) '   required: zd < H - z0 = ', TPARAMS%XBLD_HEIGHT(K) - TPARAMS%XZ0_TOWN(K), ' m'
-    STOP 1
-  ENDIF
+                       TPARAMS%XBLD_HEIGHT(K:K), TPARAMS%XBLD(K:K), TPARAMS%XFAI(K:K,:), &
+                       TPARAMS%XZ0_TOWN_NEUTRAL(K:K), TPARAMS%XZD_TOWN_NEUTRAL(K:K))
+  ASSOCIATE (ZH  => TPARAMS%XBLD_HEIGHT(K), &
+             ZZ0 => TPARAMS%XZ0_TOWN_NEUTRAL(K), ZZD => TPARAMS%XZD_TOWN_NEUTRAL(K))
+    IF (ZZ0 <= 0. .OR. ZZ0 > 0.5*ZH) THEN
+      WRITE(*,*) 'ERROR in TEB_COMPUTE_DERIVED: teb_ctype_z0_town = ', &
+        TRIM(TOPTS%TZ0_TOWN%CFORM), ' -> z0 = ', ZZ0, ' m'
+      WRITE(*,*) '   z0 must be in (0, 0.5*urb_h_bld], urb_h_bld = ', ZH, ' m'
+      STOP
+    END IF
+    IF (ZZD < 0. .OR. ZZD >= ZH) THEN
+      WRITE(*,*) 'ERROR in TEB_COMPUTE_DERIVED: teb_ctype_zd_town = ', &
+        TRIM(TOPTS%TZD_TOWN%CFORM), ' -> zd = ', ZZD, ' m'
+      WRITE(*,*) '   zd must be in [0, urb_h_bld), urb_h_bld = ', ZH, ' m'
+      STOP
+    END IF
+    ! Keep the roof-level wind logarithm positive beyond round-off.
+    IF (ZH - ZZD - ZZ0 <= SPACING(ZH)) THEN
+      WRITE(*,*) 'ERROR in TEB_COMPUTE_DERIVED: H - zd must exceed z0 beyond round-off'
+      WRITE(*,*) '   H = ', ZH, ' m, zd = ', ZZD, ' m, z0 = ', ZZ0, ' m'
+      WRITE(*,*) '   required: zd < H - z0 = ', ZH - ZZ0, ' m'
+      STOP 1
+    END IF
+  END ASSOCIATE
 END DO
 !
-!* anthropogenic latent fluxes are zero in this version
-TPARAMS%XLE_TRAFFIC  = 0.0
-TPARAMS%XLE_INDUSTRY = 0.0
-!
-END SUBROUTINE TEB_FILL_DERIVED
-!
-!
+CALL BEM_MORPHO(TPARAMS, BPARAMS)
+END SUBROUTINE TEB_COMPUTE_DERIVED
 !
 !------------------------------------------------------------------------------
 !*      1.3  FILL THE FORCING CONTAINER OF THE SUB-STEP
@@ -658,7 +584,7 @@ SUBROUTINE TEB_INIT_STATE (KSTART, KEND)
 !!
 INTEGER, INTENT(IN) :: KSTART, KEND
 INTEGER :: J, L, M, NROOF, NWALL
-REAL    :: ZD_ROOF_LAYERS, ZD_WALL_LAYERS, ZD_REMAIN, ZFLOOR_HEIGHT, ZN_FLOOR
+REAL    :: ZD_ROOF_LAYERS, ZD_WALL_LAYERS, ZD_REMAIN
 !------------------------------------------------------------------------------
 !* Resolve the initial building state first: the cold-start profiles and the
 !* floor/mass temperatures below are anchored to the initial building
@@ -744,10 +670,8 @@ DO J = KSTART, KEND
   BSTATE%XAUX_MAX(J)           = 5.
   BSTATE%LSHAD_DAY(J)          = .FALSE.
   BSTATE%LNATVENT_NIGHT(J)     = .FALSE.
-  ZFLOOR_HEIGHT                = 3.0
-  IF (ZFLOOR_HEIGHT > TPARAMS%XBLD_HEIGHT(J)) ZFLOOR_HEIGHT = TPARAMS%XBLD_HEIGHT(J)
-  ZN_FLOOR = REAL(NINT(TPARAMS%XBLD_HEIGHT(J) / ZFLOOR_HEIGHT))
-  BSTATE%XCAP_SYS_RAT(J) = BSTATE%XCAP_SYS_RAT(J) * ZN_FLOOR
+  ! Cold-start capacity is supplied per floor and used per building footprint.
+  BSTATE%XCAP_SYS_RAT(J) = BSTATE%XCAP_SYS_RAT(J) * BPARAMS%XN_FLOOR(J)
   DMT%XUSTAR_TOWN(J) = 0.2
   DMT%XPCD_GREENROOF_ATM(J) = XUNDEF
 END DO

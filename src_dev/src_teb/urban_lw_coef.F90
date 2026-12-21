@@ -62,6 +62,8 @@
 !!      11/2026 -- mvarentsov
 !!        Guard radiative contributions of inactive garden/greenroof surfaces in
 !!        the coupled longwave budget.
+!!      12/2026 -- mvarentsov
+!!        Read building parameters in the longwave calculation.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -80,7 +82,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t
 IMPLICIT NONE
 TYPE(TEB_PARAMS_t), INTENT(IN) :: TPARAMS
-TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS
+TYPE(BEM_PARAMS_t), INTENT(IN) :: BPARAMS  ! Building inputs and indoor geometry
 
 !
 !*      0.1    declarations of arguments
