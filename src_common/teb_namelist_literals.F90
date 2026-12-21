@@ -1,4 +1,13 @@
 !SFX_LIC TEB/SURFEX interfaces are distributed under the CeCILL-C licence.
+!!****  *TEB_NAMELIST_LITERALS*
+!!
+!!    PURPOSE
+!!    -------
+!     Convert individual namelist tokens for both TEB source trees.
+!     The caller extracts the token and checks the physical range.
+!     Each parser returns a status so the caller can report the error
+!     with the original key, value and source location.
+!
 !!    MODIFICATIONS
 !!    -------------
 !!      TEB-MSU development
@@ -10,15 +19,27 @@ USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: parse_integer_literal, parse_real_literal, parse_logical_literal, parse_town_length_literal, lower
-INTEGER, PARAMETER, PUBLIC :: literal_ok=0, literal_syntax=1, literal_overflow=2, literal_underflow=3, literal_nonfinite=4
-CHARACTER(LEN=*), PARAMETER :: digits='0123456789'
+
+!*    Conversion results. Only literal_ok guarantees a usable number.
+!
+INTEGER, PARAMETER, PUBLIC  :: literal_ok=0         ! Conversion succeeded
+INTEGER, PARAMETER, PUBLIC  :: literal_syntax=1     ! Invalid literal for the requested type
+INTEGER, PARAMETER, PUBLIC  :: literal_overflow=2   ! Conversion failed or exceeded the type range
+INTEGER, PARAMETER, PUBLIC  :: literal_underflow=3  ! Nonzero mantissa rounded to zero
+INTEGER, PARAMETER, PUBLIC  :: literal_nonfinite=4  ! Explicit NaN or infinity
+CHARACTER(LEN=*), PARAMETER :: digits='0123456789'  ! Decimal digits allowed in a number
 
 CONTAINS
 
+!-------------------------------------------------------------------------------
 PURE FUNCTION lower(s) RESULT(out)
-CHARACTER(LEN=*), INTENT(IN) :: s
-CHARACTER(LEN=LEN(s)) :: out
-INTEGER :: j,k
+! Fold ASCII letters for case-insensitive comparisons.
+!
+CHARACTER(LEN=*), INTENT(IN) :: s    ! Original identifier or token
+CHARACTER(LEN=LEN(s))        :: out  ! Lowercase text with original length
+INTEGER                      :: j    ! Character position in s
+INTEGER                      :: k    ! ASCII code at position j
+
 out=s
 DO j=1,LEN(s)
   k=IACHAR(s(j:j))
@@ -26,9 +47,12 @@ DO j=1,LEN(s)
 END DO
 END FUNCTION lower
 
+!-------------------------------------------------------------------------------
 PURE LOGICAL FUNCTION signed_digits(s) RESULT(valid)
-CHARACTER(LEN=*), INTENT(IN) :: s
-INTEGER :: first
+! Return true for a nonempty string of digits with an optional leading sign.
+!
+CHARACTER(LEN=*), INTENT(IN) :: s      ! Integer or exponent, without blanks
+INTEGER                      :: first  ! First digit position after the sign
 
 valid=.FALSE.
 IF (LEN(s)==0) RETURN
@@ -37,10 +61,14 @@ IF (INDEX('+-',s(1:1))>0) first=2
 valid=first<=LEN(s) .AND. VERIFY(s(first:),digits)==0
 END FUNCTION signed_digits
 
+!-------------------------------------------------------------------------------
 SUBROUTINE parse_integer_literal(token,value,status)
-CHARACTER(LEN=*), INTENT(IN) :: token
-INTEGER, INTENT(OUT) :: value,status
-INTEGER :: rc
+! Check the spelling before READ so a range error can be reported separately.
+!
+CHARACTER(LEN=*), INTENT(IN) :: token   ! Complete signed or unsigned integer
+INTEGER, INTENT(OUT)         :: value   ! Converted integer on success
+INTEGER, INTENT(OUT)         :: status  ! literal_ok, literal_syntax or literal_overflow
+INTEGER                      :: rc      ! I/O status of the internal READ
 
 status=literal_syntax
 IF (.NOT.signed_digits(token)) RETURN
@@ -48,15 +76,35 @@ READ(token,*,IOSTAT=rc) value
 status=MERGE(literal_ok,literal_overflow,rc==0)
 END SUBROUTINE parse_integer_literal
 
+!-------------------------------------------------------------------------------
 SUBROUTINE parse_real_literal(token,value,status)
-! Validate the complete spelling before conversion. A list-directed READ
-! can consume a prefix or treat a sign without E/D as an exponent.
-CHARACTER(LEN=*), INTENT(IN) :: token
-REAL, INTENT(OUT) :: value
-INTEGER, INTENT(OUT) :: status
-INTEGER :: first,last,exp_pos,point,rc
-LOGICAL :: nonzero
+!
+!!    PURPOSE
+!!    -------
+!     Read one decimal literal, optionally with an E or D exponent.
+!
+!!**  METHOD
+!!    ------
+!     Validate the complete spelling before conversion. A list-directed
+!     READ can consume a prefix or treat a sign without E/D as an exponent.
+!
+!*    0.1   Arguments
+!
+CHARACTER(LEN=*), INTENT(IN) :: token   ! Complete numeric token without separators
+REAL, INTENT(OUT)            :: value   ! Converted real on success
+INTEGER, INTENT(OUT)         :: status  ! Conversion result from the literal_* set
+!
+!*    0.2   Local variables
+!
+INTEGER :: first    ! First mantissa character after the sign
+INTEGER :: last     ! Last mantissa character before the exponent
+INTEGER :: exp_pos  ! Position of E or D, zero if absent
+INTEGER :: point    ! Decimal point position relative to the mantissa
+INTEGER :: rc       ! I/O status of the internal READ
+LOGICAL :: nonzero  ! At least one mantissa digit differs from zero
 
+!*    1.    Isolate the unsigned mantissa and check the exponent.
+!
 status=literal_syntax
 IF (LEN(token)==0) RETURN
 first=1
@@ -69,6 +117,9 @@ IF (exp_pos>0) THEN
   last=exp_pos-1
 END IF
 IF (first>last) RETURN
+
+!*    2.    Check the mantissa and distinguish named nonfinite inputs.
+!
 ASSOCIATE (mantissa=>token(first:last))
   IF (VERIFY(mantissa,digits//'.')/=0) THEN
     SELECT CASE (lower(mantissa))
@@ -83,6 +134,10 @@ ASSOCIATE (mantissa=>token(first:last))
   END IF
   nonzero=SCAN(mantissa,'123456789')>0
 END ASSOCIATE
+
+!*    3.    Accept representable subnormal values. A nonzero exponent
+!           alone does not make a zero mantissa an underflow.
+!
 READ(token,*,IOSTAT=rc) value
 status=literal_overflow
 IF (rc/=0) RETURN
@@ -91,10 +146,13 @@ status=literal_ok
 IF (nonzero .AND. value==0.) status=literal_underflow
 END SUBROUTINE parse_real_literal
 
+!-------------------------------------------------------------------------------
 PURE SUBROUTINE parse_logical_literal(token,value,status)
-CHARACTER(LEN=*), INTENT(IN) :: token
-LOGICAL, INTENT(OUT) :: value
-INTEGER, INTENT(OUT) :: status
+! Match whole tokens to avoid accepting arbitrary words starting with T or F.
+!
+CHARACTER(LEN=*), INTENT(IN) :: token   ! Logical literal in the original case
+LOGICAL, INTENT(OUT)         :: value   ! Logical value on success
+INTEGER, INTENT(OUT)         :: status  ! literal_ok or literal_syntax
 
 status=literal_ok
 SELECT CASE (lower(token))
@@ -107,16 +165,38 @@ CASE DEFAULT
 END SELECT
 END SUBROUTINE parse_logical_literal
 
+!-------------------------------------------------------------------------------
 SUBROUTINE parse_town_length_literal(spec,value,form,scheme,status)
-! Preserve H/n as division. Leave named schemes to the tree-specific rules.
-CHARACTER(LEN=*), INTENT(IN) :: spec
-REAL, INTENT(OUT) :: value
-CHARACTER, INTENT(OUT) :: form
-CHARACTER(LEN=*), INTENT(OUT) :: scheme
-INTEGER, INTENT(OUT) :: status
-CHARACTER(LEN=16) :: token,number
-INTEGER :: j,n,code
+!
+!!    PURPOSE
+!!    -------
+!     Separate a town roughness or displacement rule from its numeric part.
+!
+!!**  METHOD
+!!    ------
+!     Preserve H/n as division by n. A possible scheme name returns form S
+!     with status literal_syntax. The caller checks the name against the
+!     schemes available in its source tree.
+!
+!*    0.1   Arguments
+!
+CHARACTER(LEN=*), INTENT(IN)  :: spec    ! Rule after removal of namelist quotes
+REAL, INTENT(OUT)             :: value   ! Metres, multiplier or divisor on success
+CHARACTER, INTENT(OUT)        :: form    ! M for metres, H for nH, / for H/n
+                                         ! S for a name or an empty/overlong input
+CHARACTER(LEN=*), INTENT(OUT) :: scheme  ! Uppercase token for scheme lookup
+INTEGER, INTENT(OUT)          :: status  ! Status of the numeric conversion
+!
+!*    0.2   Local variables
+!
+CHARACTER(LEN=16) :: token   ! Left-adjusted rule in the accepted field width
+CHARACTER(LEN=16) :: number  ! Numeric part without the length notation
+INTEGER           :: j       ! Character position in token
+INTEGER           :: n       ! Length excluding surrounding blanks
+INTEGER           :: code    ! ASCII code used for conversion to uppercase
 
+!*    1.    Prepare the name for the caller before testing numeric forms.
+!
 value=0.
 form='S'
 scheme=''
@@ -130,6 +210,9 @@ DO j=1,n
 END DO
 scheme=token
 IF (INDEX('0123456789+-.',token(1:1))==0 .AND. token(1:2)/='H/') RETURN
+
+!*    2.    Interpret a bare number as metres and retain the operation on H.
+!
 form='M'
 number=token
 IF (token(1:2)=='H/') THEN

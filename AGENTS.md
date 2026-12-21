@@ -83,7 +83,8 @@ use two spaces per nested executable block, align continuation lists and comment
 on declarations, and preserve existing procedure/module headings, license and
 section comments. Keep fixed-form labels, continuation columns and statement
 widths intact, and retain Makefile recipe tabs. Formatting must preserve
-statements, literals and compiler directives.
+statements, literals and compiler directives. See section 9 for Fortran
+comments and declaration layout.
 
 Use absolute external paths for Makefile `OBJDIR` and `EXEC`, and capture build
 logs externally. The Makefiles' in-repository output defaults are not compliant
@@ -274,3 +275,37 @@ Before finishing a commit task, verify the row against Git, check the five
 columns, chronology, links and absence of duplicate commits, and keep the
 coverage header current. Preserve UTF-8 without BOM and CRLF. The scope and
 commit workflow in this section take precedence over older history conventions.
+
+## 9. Commenting Fortran code
+
+Follow the TEB/SURFEX conventions in the surrounding source. Write new
+comments in English. Preserve existing licences, credits and section headings.
+Keep development history in `MODIFICATIONS` as described in section 7.
+
+- Give each module a short `!!****` heading and a `PURPOSE` section. Explain
+  the role of public procedures, their results, side effects and error
+  handling. Use `METHOD` for assumptions, numerical choices or processing
+  steps that help the reader. Omit empty sections and unverified references.
+- In longer routines, separate `!* 0.1` arguments and results from `!* 0.2`
+  local variables. Use numbered headings for the main steps. A short purpose
+  statement and annotated declarations suffice for a small helper. Describe
+  shared behaviour once at a generic interface and explain how its specific
+  procedures differ.
+- Explain each argument, function result and derived-type component. State
+  physical units, reference levels and normalization areas where applicable.
+  Identify array axes, index order and bounds, flag meanings, reserved
+  values and status codes. For `OPTIONAL` arguments describe the effect of
+  omission. For `INTENT(INOUT)` explain what changes and what is retained.
+- Prefer one declaration per independently meaningful variable. Align `::`
+  and short trailing `!` comments within each block. Continue longer notes
+  below the first comment. Explain the roles of local indices, buffers and
+  flags, especially when they refer to different coordinate systems or
+  stages of a calculation. Avoid paraphrasing obvious operations.
+- Check meanings and units against the implementation and its callers in
+  each affected tree. Keep full input specifications and derivations in the
+  documents listed in section 6.
+- For a comments-only task, leave declarations intact and annotate grouped
+  names above the declaration when necessary. When splitting declarations,
+  preserve entity order, types, attributes, shapes, bounds, initializers and
+  character lengths. Compare against the initial working copy with a check
+  that respects quoted literals, continuations and compiler directives.
