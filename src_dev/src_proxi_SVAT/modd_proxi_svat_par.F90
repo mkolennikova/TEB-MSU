@@ -16,24 +16,8 @@
 !!    PURPOSE
 !!    -------
 !
-!     SINGLE SOURCE OF TRUTH for the fixed surface parameters shared by the
-!     TEB surface-vegetation proxies and by their external (host model)
-!     counterparts.
-!
-!     Every version of the garden scheme selected by the namelist key
-!     teb_type_garden must take these parameters here:
-!
-!       'PROXY_OLD' : historical fixed Bowen-ratio proxy (GARDEN)
-!       'PROXY_NEW' : diagnostic closed surface energy balance (GARDEN)
-!       'EXT'       : external garden model (TEB_GARDEN, URBAN_DRAG); the
-!                     values below are the defaults used by the offline
-!                     driver when no host model provides them
-!       'EXT_NEU'   : same external garden, but the diagnostic garden
-!                     coefficients of URBAN_DRAG follow the neutral formulation
-!                     of the internal scheme (GARDEN_PCD_NEUTRAL)
-!
-!     This avoids duplicating the same physical constant in GARDEN,
-!     GREENROOF, TEB_VEG_PROPERTIES and RUN_TEB_OFFLINE.
+!     Supply the two nominal momentum roughness lengths used when
+!     allocating TEB_PARAMS_INP_t. Each block owns its surface parameters.
 !
 !!**  IMPLICIT ARGUMENTS
 !!    ------------------
@@ -54,6 +38,7 @@
 !!        properties, humidity and scalar roughness.
 !!      12/2026 -- mvarentsov
 !!        Move thermal roughness defaults to the model options.
+!!        Transfer the two configurable humidities to the TEB input block.
 !-------------------------------------------------------------------------------
 !
 !*       0.   DECLARATIONS
@@ -62,40 +47,11 @@
 IMPLICIT NONE
 !
 !-------------------------------------------------------------------------------
-!*       0.1  Garden surface parameters
-!             -----------------------
+!*       0.1  Defaults for urb_z0_gdn and urb_z0_grf
+!             --------------------------------------
 !
-!* Garden roughness length (m). Used as the DEFAULT value of the namelist item
-!* z0_garden (RUN_TEB_OFFLINE), which is the value actually used by all the
-!* garden versions:
-!*   - GARDEN     : PZ0_GD argument -> aerodynamical conductance Ca of the
-!*                  internal proxies ('PROXY_OLD' and 'PROXY_NEW')
-!*   - URBAN_DRAG : PZ0_GARDEN_EXT -> diagnostic garden roughness used by the
-!*                  *_GARDEN_CAN / *_GARDEN_ATM columns ('EXT' and 'EXT_NEU')
-!
-REAL, PARAMETER :: XZ0_GD = 0.10
-!* Namelist item proxy_phu_gdn of the garden model (RUN_TEB_OFFLINE), declared and
-!* owned by this module: the proxies read it directly (as the PHU of the diagnostic
-!* balance of 'PROXY_NEW' and as the moisture multiplier PHU_AGG of the internal
-!* modes). TEB_GARDEN does not see it: an external garden takes its multiplier from
-!* the surface humidity of the host.
-!* 0.7 is the literature-based estimate for a typical (unstressed-to-mildly
-!* stressed) urban lawn; the BASE model value was 0.8 (a well-watered lawn, on
-!* the wet side). To reproduce the base model bit for bit, set proxy_phu_gdn = 0.8.
-!* The default is a literal of this declaration only: the parameter is used
-!* nowhere else, so it does not need a named constant.
-REAL :: proxy_phu_gdn = 0.7  ! garden surface relative humidity (-)
-!* Greenroof roughness length (m). Default of the namelist item urb_z0_grf
-!* (RUN_TEB_OFFLINE); the physical value is propagated as the PZ0_GR argument
-!* of the GREENROOF scheme (and as ZUW_GR to the roof momentum flux).
-REAL, PARAMETER :: XZ0_GR = 0.01
-!* Namelist item proxy_phu_grf of the greenroof model, declared and owned by this
-!* module (see proxy_phu_gdn): the greenroof proxy reads it directly.
-!* 0.7 is the literature-based estimate for an extensive (sedum) greenroof; the
-!* BASE model value was 0.3, which is below the typical ambient relative humidity
-!* and puts the surface into spurious daytime condensation instead of transpiration.
-!* To reproduce the base model bit for bit, set proxy_phu_grf = 0.3.
-REAL :: proxy_phu_grf = 0.7  ! greenroof surface relative humidity (-)
+REAL, PARAMETER :: XZ0_GD = 0.10  ! Garden momentum roughness length (m)
+REAL, PARAMETER :: XZ0_GR = 0.01  ! Green roof momentum roughness length (m)
 !
 !-------------------------------------------------------------------------------
 !

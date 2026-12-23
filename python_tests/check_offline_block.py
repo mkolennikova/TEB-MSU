@@ -618,6 +618,25 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                 raise AssertionError(f'Parameter values differ from namelist input in {dump.directory}')
         self.record('parameter_scalars_and_cell_lists', nvec=[1, 5, 8], nblocks=2)
 
+        # Both the CBS and unsplit proxy calls must receive the configured
+        # scalar humidity when copying a cell to the serial workspace.
+        for split in ('T', 'F'):
+            cfg = dict(nvec=3, nsteps=6, profile='COMBINED_EXT')
+            proxy = dict(teb_ctype_garden="'PROXY_NEW'", teb_ctype_greenroof="'PROXY_NEW'",
+                         teb_lcbs_scheme=split)
+            default = self.run(**cfg, parameters=proxy)
+            explicit = self.run(**cfg, parameters=dict(proxy, proxy_phu_gdn='.7', proxy_phu_grf='.7'))
+            self.comparisons += compare_reference(explicit, dict.fromkeys(default.cells, default))
+            for key in ('proxy_phu_gdn', 'proxy_phu_grf'):
+                params = dict(proxy, **{key: '.48'})
+                block = self.run(**cfg, parameters=params)
+                serial = self.run(**cfg, layout='SERIAL', parameters=params)
+                self.comparisons += compare_reference(serial, dict.fromkeys(block.cells, block))
+                if not any(a.data[i] != b.data[i] for a, b in zip(block.after, default.after)
+                           for i in block.outputs):
+                    raise AssertionError(f'No response to {key} with teb_lcbs_scheme={split}')
+        self.record('proxy_humidity_by_block', nvec=3, cbs=[True, False])
+
         # Scalar expansion must agree with explicit lists and independent runs.
         for profile in ('DEF', 'BEM_WANG', 'COMBINED_EXT'):
             scalar = self.run(nvec=7, profile=profile)
@@ -658,7 +677,14 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'urb_alb_rf_so': [.1 + .04*j for j in range(7)],
             'ahf_traffic': [5.*j for j in range(7)],
             'teb_tcool_target': [294. + j for j in range(7)],
+            'teb_cap_sys_rat': [60. + 10.*j for j in range(7)],
             'teb_m_sys_rat': [.004 + .001*j for j in range(7)],
+            'teb_fr_panel': [.03*j for j in range(7)],
+            'teb_rd_irrig_start_m': [1. + j for j in range(7)],
+            'teb_rd_irrig_end_m': [12. - j for j in range(7)],
+            'teb_rd_irrig_start_h': [4. + .25*j for j in range(7)],
+            'teb_rd_irrig_end_h': [7. + .25*j for j in range(7)],
+            'teb_rd_irrig_sum': [.25*j for j in range(7)],
             'urb_z0_rd': [.03 + .01*j for j in range(7)],
             'urb_z0_rf': [.25 - .02*j for j in range(7)],
             'urb_z0_snow': [.001 + .0005*j for j in range(7)],
@@ -667,11 +693,15 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'urb_z0_o_z0h_gdn': [1. + j for j in range(7)],
             'urb_z0_o_z0h_grf': [8. - j for j in range(7)],
             'urb_alb_gdn': [.1 + .02*j for j in range(7)],
+            'urb_emis_gdn': [.98 - .01*j for j in range(7)],
+            'urb_alb_grf': [.2 - .01*j for j in range(7)],
             'urb_emis_rf': [.9 + .01*j for j in range(7)],
             'urb_emis_grf': [.9 + .01*j for j in range(7)],
         }
         common = dict(teb_ctype_bem="'BEM'", teb_ctype_wind="'WANG'",
                       teb_ti_bld_init=None, teb_qi_bld_init=None,
+                      proxy_phu_gdn='.63', proxy_phu_grf='.81',
+                      teb_lsolar_panel='T', teb_lroad_irrig='T',
                       teb_fai=fai)
         common.update(teb_ctype_z0_o_z0h_gdn="'EXTERNAL'", teb_ctype_z0_o_z0h_grf="'EXTERNAL'")
         parameters = dict(common, **{name + '(:)': ', '.join(map(repr, values))
@@ -735,6 +765,27 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                 continue
             if left[0] != whole[0] or right[0] != whole[0] or left + right[1:] != whole:
                 raise AssertionError(f'CSV restart changed output or an interval accumulator: {name.name}')
+        # The four BEM inputs follow the saved IDs. Updated indoor state and
+        # capacity per building footprint belong only in the INOUT packet.
+        def initial_inputs(run):
+            with (run.directory / 'parameters.csv').open(encoding='utf-8', newline='') as stream:
+                return {(int(r['block']), int(r['cell']), r['parameter']): float(r['value'])
+                        for r in csv.DictReader(stream, delimiter=';')
+                        if r['parameter'] in ('teb_ti_bld_init', 'teb_qi_bld_init',
+                                              'teb_cap_sys_rat', 'teb_m_sys_rat')}
+
+        inputs = initial_inputs(block)
+        if len(inputs) != 2 * 7 * 4 or initial_inputs(resumed) != inputs:
+            raise AssertionError('Restart changed original BEM inputs by cell ID')
+        for row in block.before:
+            step, b, cell = row.meta[:3]
+            if step != block.first:
+                continue
+            for field, key in (('teb_ti_bld', 'teb_tcool_target'), ('teb_cap_sys_rat', 'teb_cap_sys_rat'),
+                               ('teb_m_sys_rat', 'teb_m_sys_rat')):
+                if row.data[block.field(field)] != series[key][cell - 1]:
+                    raise AssertionError(f'Incorrect BEM cold start for {field}, block {b}, cell {cell}')
+        self.record('bem_inputs_survive_restart', nvec=7, nblocks=2, permute_step=6)
         self.record('csv_restart_inside_accumulation_interval', split_after=17, cadence=6,
                     nblocks=2, permute_step=6)
 

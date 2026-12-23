@@ -19,7 +19,7 @@ The declaring type distinguishes a column input from an internal parameter.
 The category of every live field is listed in `CATEGORY` below (the contract);
 the script verifies that
 
-  * the TEB and BEM parameter types inherit the expected allocatable inputs,
+  * the parameter types inherit allocatable arrays and two scalar humidities,
   * column copies transfer every input exactly once, including complete profiles,
   * each parameter in these types has a writer in the preparation code
     when --enforce-param is used,
@@ -86,6 +86,9 @@ PARENTS = {
     'BEM_PARAMS_t': 'BEM_PARAMS_INP_t',
 }
 
+# The two proxy humidities are shared by every cell in a block.
+BLOCK_SCALARS = {'XPROXY_PHU_GDN', 'XPROXY_PHU_GRF'}
+
 #: Classify live fields at their declaration site, including inherited inputs.
 CATEGORY = {
     'TEB_OPTIONS_t': {
@@ -120,6 +123,9 @@ CATEGORY = {
             'XALB_WALL', 'XEMIS_WALL', 'XHC_WALL', 'XTC_WALL', 'XD_WALL', 'XZ0_SNOW',
             'XRESIDENTIAL', 'XDT_RES', 'XDT_OFF', 'NUTC_HOUR', 'XFAI',
             'XROUGH_DOE_ROOF', 'XROUGH_DOE_WALL',
+            'XZ0_GD', 'XALB_GD', 'XEMIS_GD', 'XZ0_GR', 'XALB_GR', 'XEMIS_GR', *BLOCK_SCALARS,
+            'XFRAC_PANEL', 'XRD_START_MONTH', 'XRD_END_MONTH', 'XRD_START_HOUR', 'XRD_END_HOUR',
+            'XRD_24H_IRRIG',
         },
         'flux': {'XLE_TRAFFIC', 'XH_INDUSTRY', 'XLE_INDUSTRY', 'XH_TRAFFIC_MEAN'},
     },
@@ -148,6 +154,7 @@ CATEGORY = {
     'BEM_PARAMS_INP_t': {
         'param': {
             'XTCOOL_TARGET', 'XTHEAT_TARGET', 'XGR', 'XINF', 'XV_VENT', 'XCAP_SYS_HEAT', 'XCOP_RAT',
+            'XTI_BLD_INIT', 'XQI_BLD_INIT', 'XCAP_SYS_RAT_INIT', 'XM_SYS_RAT_INIT',
             'XHC_FLOOR', 'XTC_FLOOR', 'XD_FLOOR',
             'XF_WASTE_CAN', 'XEFF_HEAT', 'XQIN', 'XQIN_FRAD', 'XSHGC', 'XSHGC_SH',
             'XU_WIN', 'XFLOOR_HEIGHT', 'XF_WATER_COND', 'XQIN_FLAT', 'XHR_TARGET',
@@ -235,10 +242,15 @@ def type_fields(path: Path, typ: str) -> list:
             declared.add(field)
             if owner != typ:
                 dims = re.search(r'(?i)\bDIMENSION\s*\(([^)]*)\)', code)
-                if not re.search(r'(?i)\bALLOCATABLE\b', code) or not dims:
-                    sys.exit(f'{owner}%{field}: expected allocatable block input')
-                tail = ',:' * dims[1].count(',')
-                expected = f'YDEST%{field}(KDEST{tail})=YSRC%{field}(KSRC{tail})'
+                if owner == 'TEB_PARAMS_INP_t' and field in BLOCK_SCALARS:
+                    if not re.fullmatch(rf'\s*REAL\s*::\s*{field}\s*(?:=.*)?', code, re.I):
+                        sys.exit(f'{owner}%{field}: expected scalar block humidity')
+                    expected = f'YDEST%{field}=YSRC%{field}'
+                else:
+                    if not re.search(r'(?i)\bALLOCATABLE\b', code) or not dims:
+                        sys.exit(f'{owner}%{field}: expected allocatable block input')
+                    tail = ',:' * dims[1].count(',')
+                    expected = f'YDEST%{field}(KDEST{tail})=YSRC%{field}(KSRC{tail})'
                 if assignments.count(expected) != 1:
                     sys.exit(f'{routine}: expected one complete copy of {field}')
             fields.append((owner, field, comment.strip()))
@@ -301,7 +313,11 @@ def scan(field: str, prefix: str, src: dict, own_module: str, parent: str = '') 
             continue
         found = use.findall(text)
         if found:
-            if not (parent and (name.startswith('teb_offline_') or name == 'sfc_teb.F90')):
+            # Cold starts and external-surface emulation are real consumers.
+            # Keep namelist, packet, metadata and API checks out of the count.
+            bookkeeping = name.startswith('teb_offline_') and name not in {
+                'teb_offline_driver.F90', 'teb_offline_surfaces.F90'}
+            if not (parent and (bookkeeping or name == 'sfc_teb.F90')):
                 refs += len(found)
             if write.search(text) or (prefix == 'TPARAMS' and
                                       any(use.fullmatch(arg) for arg in parameter_outputs(text))):

@@ -30,11 +30,14 @@
 !!        Separate building inputs from indoor geometry and view factors.
 !!        Share input defaults with the offline material metadata.
 !!        Own building inputs by block and copy them by column.
+!!        Store cold-start values separately from evolving indoor state.
 !!------------------------------------------------------------------------------
+USE MODD_SURF_PAR, ONLY : XUNDEF
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
 USE PARKIND1  ,ONLY : JPRB
 !
 IMPLICIT NONE
+PRIVATE :: XUNDEF
 !--------------------------------------------------------------------------
 
 TYPE BEM_PARAMS_INP_t
@@ -50,6 +53,14 @@ TYPE BEM_PARAMS_INP_t
   REAL, ALLOCATABLE, DIMENSION(:)    :: XV_VENT         ! Ventilation rate (air changes per hour)
   REAL, ALLOCATABLE, DIMENSION(:)    :: XCAP_SYS_HEAT   ! Heating capacity per unit building footprint (W m-2)
   REAL, ALLOCATABLE, DIMENSION(:)    :: XCOP_RAT        ! Rated coefficient of performance for cooling (-)
+!
+! Cold-start inputs by cell. XUNDEF requests the cooling setpoint for
+! temperature or 50% relative humidity at the first forcing pressure.
+!
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XTI_BLD_INIT      ! Initial indoor temperature (K)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XQI_BLD_INIT      ! Initial indoor specific humidity (kg kg-1)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XCAP_SYS_RAT_INIT ! Rated cooling capacity per floor area (W m-2)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XM_SYS_RAT_INIT   ! Rated airflow per building footprint (kg m-2 s-1)
 !
 ! Floor and internal mass properties (column, layer)
 !
@@ -154,6 +165,10 @@ ALLOCATE(YBEM_PARAMS%XINF(KNVEC))
 ALLOCATE(YBEM_PARAMS%XV_VENT(KNVEC))
 ALLOCATE(YBEM_PARAMS%XCAP_SYS_HEAT(KNVEC))
 ALLOCATE(YBEM_PARAMS%XCOP_RAT(KNVEC))
+ALLOCATE(YBEM_PARAMS%XTI_BLD_INIT(KNVEC))
+ALLOCATE(YBEM_PARAMS%XQI_BLD_INIT(KNVEC))
+ALLOCATE(YBEM_PARAMS%XCAP_SYS_RAT_INIT(KNVEC))
+ALLOCATE(YBEM_PARAMS%XM_SYS_RAT_INIT(KNVEC))
 ALLOCATE(YBEM_PARAMS%XHC_FLOOR(KNVEC,ILAYERS))
 ALLOCATE(YBEM_PARAMS%XTC_FLOOR(KNVEC,ILAYERS))
 ALLOCATE(YBEM_PARAMS%XD_FLOOR(KNVEC,ILAYERS))
@@ -168,6 +183,10 @@ ALLOCATE(YBEM_PARAMS%XEFF_HEAT(KNVEC))
 ALLOCATE(YBEM_PARAMS%XHR_TARGET(KNVEC))
 ALLOCATE(YBEM_PARAMS%XFLOOR_HEIGHT(KNVEC))
 ALLOCATE(YBEM_PARAMS%XU_WIN(KNVEC))
+YBEM_PARAMS%XTI_BLD_INIT(:)      = XUNDEF
+YBEM_PARAMS%XQI_BLD_INIT(:)      = XUNDEF
+YBEM_PARAMS%XCAP_SYS_RAT_INIT(:) = 100.
+YBEM_PARAMS%XM_SYS_RAT_INIT(:)   = 0.0067
 CALL BEM_PARAMS_SET_DEFAULTS(YBEM_PARAMS)
 END SUBROUTINE ALLOC_BEM_PARAMS_INP
 
@@ -244,6 +263,10 @@ YDEST%XINF(KDEST)               = YSRC%XINF(KSRC)
 YDEST%XV_VENT(KDEST)            = YSRC%XV_VENT(KSRC)
 YDEST%XCAP_SYS_HEAT(KDEST)      = YSRC%XCAP_SYS_HEAT(KSRC)
 YDEST%XCOP_RAT(KDEST)           = YSRC%XCOP_RAT(KSRC)
+YDEST%XTI_BLD_INIT(KDEST)       = YSRC%XTI_BLD_INIT(KSRC)
+YDEST%XQI_BLD_INIT(KDEST)       = YSRC%XQI_BLD_INIT(KSRC)
+YDEST%XCAP_SYS_RAT_INIT(KDEST)  = YSRC%XCAP_SYS_RAT_INIT(KSRC)
+YDEST%XM_SYS_RAT_INIT(KDEST)    = YSRC%XM_SYS_RAT_INIT(KSRC)
 YDEST%XHC_FLOOR(KDEST,:)        = YSRC%XHC_FLOOR(KSRC,:)
 YDEST%XTC_FLOOR(KDEST,:)        = YSRC%XTC_FLOOR(KSRC,:)
 YDEST%XD_FLOOR(KDEST,:)         = YSRC%XD_FLOOR(KSRC,:)

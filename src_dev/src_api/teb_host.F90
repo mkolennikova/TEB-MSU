@@ -47,7 +47,7 @@
 !!        Leave wind speed and direction to the column driver.
 !!        Load column inputs before deriving geometry and neutral lengths.
 !!        Reuse the BEM floor count for cold-start cooling capacity.
-!!        Separate panel and irrigation inputs from block parameters.
+!!        Load panel and irrigation inputs from the active TEB column.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
@@ -99,23 +99,19 @@ CONTAINS
 !------------------------------------------------------------------------------
 !*      1.1  LOAD PANEL AND IRRIGATION INPUTS FOR THE ACTIVE CELL
 !------------------------------------------------------------------------------
-SUBROUTINE TEB_FILL_PANEL_IRRIG(PFR_PANEL, PSTART_M, PEND_M, PSTART_H, PEND_H, PSUM)
-REAL, INTENT(IN) :: PFR_PANEL  ! Panel fraction of the roof (-)
-REAL, INTENT(IN) :: PSTART_M   ! First month of the watering season
-REAL, INTENT(IN) :: PEND_M     ! Last month of the watering season
-REAL, INTENT(IN) :: PSTART_H   ! Start of the daily watering interval (h)
-REAL, INTENT(IN) :: PEND_H     ! End of the daily watering interval (h)
-REAL, INTENT(IN) :: PSUM       ! Daily road irrigation (mm)
+SUBROUTINE TEB_FILL_PANEL_IRRIG(TPARAMS)
+!! Update the scheme inputs without resetting accumulated panel production.
+TYPE(TEB_PARAMS_t), INTENT(IN) :: TPARAMS  ! Outdoor parameters of the active column
 !
 TPN%XEMIS_PANEL(1)     = 0.9
 TPN%XALB_PANEL(1)      = 0.1
 TPN%XEFF_PANEL(1)      = 0.14
-TPN%XFRAC_PANEL(1)     = PFR_PANEL
-TIR%XRD_START_MONTH(1) = PSTART_M
-TIR%XRD_END_MONTH(1)   = PEND_M
-TIR%XRD_START_HOUR(1)  = PSTART_H
-TIR%XRD_END_HOUR(1)    = PEND_H
-TIR%XRD_24H_IRRIG(1)   = PSUM
+TPN%XFRAC_PANEL(1)     = TPARAMS%XFRAC_PANEL(1)
+TIR%XRD_START_MONTH(1) = TPARAMS%XRD_START_MONTH(1)
+TIR%XRD_END_MONTH(1)   = TPARAMS%XRD_END_MONTH(1)
+TIR%XRD_START_HOUR(1)  = TPARAMS%XRD_START_HOUR(1)
+TIR%XRD_END_HOUR(1)    = TPARAMS%XRD_END_HOUR(1)
+TIR%XRD_24H_IRRIG(1)   = TPARAMS%XRD_24H_IRRIG(1)
 END SUBROUTINE TEB_FILL_PANEL_IRRIG
 !
 !------------------------------------------------------------------------------

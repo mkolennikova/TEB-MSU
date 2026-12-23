@@ -7,7 +7,7 @@
 ! The CeCILL-C licence is compatible with L-GPL
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !     #########
-    SUBROUTINE GREENROOF(TYPE_GREENROOF, HIMPLICIT_WIND, TPTIME, PTSUN, PPEW_A_COEF, PPEW_B_COEF,    &
+    SUBROUTINE GREENROOF(TYPE_GREENROOF, PPHU_GR, HIMPLICIT_WIND, TPTIME, PTSUN, PPEW_A_COEF, PPEW_B_COEF,    &
                          PPET_A_COEF, PPEQ_A_COEF, PPET_B_COEF, PPEQ_B_COEF,                  &
                          PTSTEP, PZREF, PUREF,                                                &
                          PTA, PQA, PEXNS, PEXNA,PRHOA, PCO2, PPS, PRR, PSR, PZENITH,          &
@@ -67,6 +67,8 @@
 !!      09/2026 -- mvarentsov
 !!        Add selectable diagnostic greenroof energy balance using the shared
 !!        garden solver and configurable humidity and thermal roughness.
+!!      12/2026 -- mvarentsov
+!!        Pass the block proxy humidity explicitly.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -79,7 +81,6 @@ USE MODD_CSTS, ONLY : XLVTT , &   ! Latent heat constant for evaporation
 USE MODE_THERMOS                  ! Function to compute humidity at saturation
 USE MODE_GARDEN_BALANCE           ! shared diagnostic balance, neutral coefficients,
 !                                 ! wind floor and flux clips of the garden scheme
-USE MODD_PROXI_SVAT_PAR, ONLY : proxy_phu_grf
 USE MODD_TYPE_DATE_SURF,    ONLY: DATE_TIME
 !
 IMPLICIT NONE
@@ -93,6 +94,7 @@ IMPLICIT NONE
 !* not call this proxy in that mode (the surface state, the fluxes and the surface
 !* humidity come from the coupling interface there)
 CHARACTER(LEN=*),     INTENT(IN)  :: TYPE_GREENROOF  ! type of the greenroof model
+REAL,                 INTENT(IN)  :: PPHU_GR         ! Proxy surface relative humidity (-)
 CHARACTER(LEN=*),     INTENT(IN)  :: HIMPLICIT_WIND  ! wind implicitation option
 !                                                     ! 'OLD' = direct
 !                                                     ! 'NEW' = Taylor serie, order 1
@@ -181,7 +183,7 @@ CASE ('PROXY_NEW')
   !* surface energy balance Rn(Ts) = H + LE with the reference air of the
   !* forcing level and the PHU parameter of this model (G = 0: no heat flux into
   !* the structural roof)
-  CALL GARDEN_BALANCE(ZCA_GR, PTA, PQA, proxy_phu_grf, PRHOA, PPS, PSW, PLW, PALB_GR, PEMIS_GR,  &
+  CALL GARDEN_BALANCE(ZCA_GR, PTA, PQA, PPHU_GR, PRHOA, PPS, PSW, PLW, PALB_GR, PEMIS_GR,  &
                       PTS_GREENROOF, PQSAT_GREENROOF, PH_GREENROOF, PLE_GREENROOF)
   PGFLUX_GREENROOF(:) = 0.        ! no heat flux into the structural roof
   PRN_GREENROOF(:)    = (1.-PALB_GR(:))*PSW(:) + PEMIS_GR(:)*(PLW(:) - XSTEFAN*PTS_GREENROOF(:)**4)
@@ -194,7 +196,7 @@ CASE ('PROXY_NEW')
   !
   !* aggregated latent exchange (diagnostics; the greenroof does not couple
   !* back to the canyon air: it is a roof surface)
-  PHU_AGG_GREENROOF(:) = proxy_phu_grf
+  PHU_AGG_GREENROOF(:) = PPHU_GR
   !
 CASE ('PROXY_OLD')
 !* 1.2  historical fixed Bowen-ratio proxy (PH = 0.5*Rn, LE = 0.5*Rn)
@@ -214,7 +216,7 @@ CASE ('PROXY_OLD')
   PQSAT_GREENROOF(:) = QSAT(PTA(:),PPS(:))
   !
   !* aggregated latent exchange (diagnostics)
-  PHU_AGG_GREENROOF(:) = proxy_phu_grf    ! the PHU parameter of this model
+  PHU_AGG_GREENROOF(:) = PPHU_GR    ! the PHU parameter of this model
   !
 END SELECT
 !

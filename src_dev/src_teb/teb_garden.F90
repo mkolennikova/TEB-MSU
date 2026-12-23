@@ -64,6 +64,7 @@
 !!        Read the snow filter and shading flags from the block options.
 !!        Use the wind speed diagnosed for the active column by CALL_DRIVER.
 !!        Pass the prepared building parameters through TEB_GARDEN.
+!!        Supply each internal vegetation proxy with its block humidity.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -990,7 +991,8 @@ IF (TOPTS%LGARDEN) THEN
   !* its fluxes and its conductance come from the coupling interface, so the call is
   !* skipped and the coupling quantities are built in the ELSE branch below
   IF (TOPTS%CTYPE_GARDEN /= 'EXT' .AND. TOPTS%CTYPE_GARDEN /= 'EXT_NEU') THEN
-    CALL GARDEN_CBS(TOPTS%CTYPE_GARDEN, TPARAMS%XBLD_HEIGHT(icell:icell)/2, TSTATE%XT_CANYON(icell:icell), TSTATE%XQ_CANYON(icell:icell), DMT%XWIND_CANYON(1:1), EXT%XZ0_GD, &
+    CALL GARDEN_CBS(TOPTS%CTYPE_GARDEN, TPARAMS%XPROXY_PHU_GDN, TPARAMS%XBLD_HEIGHT(icell:icell)/2, &
+                    TSTATE%XT_CANYON(icell:icell), TSTATE%XQ_CANYON(icell:icell), DMT%XWIND_CANYON(1:1), EXT%XZ0_GD, &
 !* z0/z0h ratio of the garden: the scalar (thermal) coefficient of the diagnostic
 !* balance is built from it (single value of TOPTS, the same one that URBAN_DRAG
 !* exports and that the emulator of the offline driver uses)
@@ -1100,7 +1102,8 @@ IF (TOPTS%LGREENROOF) THEN
   !* diagnostic: the greenroof does not couple back to the canyon air)
   IF (.NOT. OGREENROOF_EXT .AND. TOPTS%CTYPE_GREENROOF /= 'EXT' .AND. &
       TOPTS%CTYPE_GREENROOF /= 'EXT_NEU') THEN
-    CALL GREENROOF(TOPTS%CTYPE_GREENROOF, HIMPLICIT_WIND, FORC%TTIME, FORC%XTSUN, PPEW_A_COEF, PPEW_B_COEF,  &
+    CALL GREENROOF(TOPTS%CTYPE_GREENROOF, TPARAMS%XPROXY_PHU_GRF, HIMPLICIT_WIND, &
+                   FORC%TTIME, FORC%XTSUN, PPEW_A_COEF, PPEW_B_COEF, &
                    ZPET_A_COEF, ZPEQ_A_COEF, ZPET_B_COEF, ZPEQ_B_COEF, PTSTEP, FORC%XZREF,  &
     FORC%XUREF, FORC%XTA, FORC%XQA, FORC%XEXNS, FORC%XEXNA,FORC%XRHOA, FORC%XCO2, FORC%XPS, FORC%XRAIN, FORC%XSNOW, FORC%XZENITH,  &
                    ZREC_SW_RF, ZREC_LW_RF, DMT%XWIND_FORC, EXT%XALB_GR, EXT%XEMIS_GR, EXT%XZ0_GR,  &

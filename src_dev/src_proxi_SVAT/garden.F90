@@ -91,11 +91,8 @@ USE MODE_THERMOS
 !
 IMPLICIT NONE
 !
-!* Surface relative humidity of the diagnostic scheme is a parameter of this
-!* module: the namelist item proxy_phu_gdn (garden) or proxy_phu_grf (greenroof) of
-!* MODD_PROXI_SVAT_PAR (both default to 0.7), read directly by the proxies.
-!* TEB_GARDEN does not see them (an external garden takes the moisture multiplier
-!* from the surface humidity of the host).
+!* The caller supplies the proxy humidity for its block. An external
+!* garden receives the actual surface humidity from its host.
 !* Minimum wind speed of the diagnostic scheme (m/s): the surface must not be
 !* decoupled from the air when the wind vanishes, otherwise the surface
 !* temperature is not anchored by the turbulent fluxes any more. It is applied by
@@ -471,7 +468,7 @@ PIRRIG_GARDEN (:) = 0.    ! garden irrigation during time step
 END SUBROUTINE GARDEN_PCD
 !
 !     #########
-    SUBROUTINE GARDEN(TYPE_GARDEN, PZ_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ0_GD,    &
+    SUBROUTINE GARDEN(TYPE_GARDEN, PPHU_GD, PZ_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ0_GD,    &
                       PZ0_O_Z0H,                                                       &
                       PALB_GD, PEMIS_GD, PRHOA, PPS, PSW, PLW,                                  &
                       PRN_GARDEN,PH_GARDEN,PLE_GARDEN,PGFLUX_GARDEN,PSFCO2,                     &
@@ -518,6 +515,8 @@ END SUBROUTINE GARDEN_PCD
 !!      09/2026 -- mvarentsov
 !!        Implement the neutral diagnostic garden using separate momentum and
 !!        thermal roughness lengths.
+!!      12/2026 -- mvarentsov
+!!        Pass the block proxy humidity explicitly.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -525,7 +524,6 @@ END SUBROUTINE GARDEN_PCD
 !
 USE MODI_GARDEN, ONLY : GARDEN_PCD   ! the routine doing the surface balance
 USE MODE_GARDEN_BALANCE              ! neutral formulation and its parameters
-USE MODD_PROXI_SVAT_PAR, ONLY : proxy_phu_gdn
 !
 IMPLICIT NONE
 !
@@ -533,6 +531,7 @@ IMPLICIT NONE
 !
 !* Type of the garden parameterization (from the namelist teb_type_garden)
 CHARACTER(LEN=*),     INTENT(IN)  :: TYPE_GARDEN  ! type of the garden model
+REAL,                 INTENT(IN)  :: PPHU_GD      ! Proxy surface relative humidity (-)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PZ_LOWCAN    ! height of the reference air (m)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PT_LOWCAN    ! reference air temperature (K)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PQ_LOWCAN    ! reference air humidity (kg/kg)
@@ -591,7 +590,7 @@ END DO
 !*             reference air are handed over to GARDEN_PCD)
 !              ----------------------------------------------------------
 !
-CALL GARDEN_PCD(TYPE_GARDEN, ZPCD_GD, ZPCH_GD, PU_LOWCAN, PT_LOWCAN, PQ_LOWCAN, proxy_phu_gdn,     &
+CALL GARDEN_PCD(TYPE_GARDEN, ZPCD_GD, ZPCH_GD, PU_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PPHU_GD,     &
                 PALB_GD, PEMIS_GD, PRHOA, PPS, PSW, PLW,                                    &
                 PRN_GARDEN, PH_GARDEN, PLE_GARDEN, PGFLUX_GARDEN, PSFCO2, PEVAP_GARDEN,     &
                 PUW_GARDEN, PRUNOFF_GARDEN, PAC_GARDEN, PQSAT_GARDEN, PTS_GARDEN,           &
@@ -609,14 +608,14 @@ END IF
 !
 !* moisture multiplier returned to the caller: the PHU parameter of the internal
 !* schemes (an external garden takes it from the surface humidity of the host)
-PHU_AGG_GARDEN(:) = proxy_phu_gdn
+PHU_AGG_GARDEN(:) = PPHU_GD
 !
 !-------------------------------------------------------------------------------
 !
 END SUBROUTINE GARDEN
 !
 !     #############
-    SUBROUTINE GARDEN_CBS(TYPE_GARDEN, PZ_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ0_GD, &
+    SUBROUTINE GARDEN_CBS(TYPE_GARDEN, PPHU_GD, PZ_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ0_GD, &
                           PZ0_O_Z0H,                                                       &
                           PUREF, PVMOD, PTA, PQA, PTAU, LCBS_SPLIT,                                  &
                           PALB_GD, PEMIS_GD, PRHOA, PPS, PSW, PLW,                                   &
@@ -664,6 +663,8 @@ END SUBROUTINE GARDEN
 !!      09/2026 -- mvarentsov
 !!        Implement CBS garden exchange through separate canyon/atmosphere
 !!        branches and a shared diagnostic surface balance.
+!!      12/2026 -- mvarentsov
+!!        Pass the block proxy humidity explicitly.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -675,7 +676,6 @@ USE MODD_CSTS, ONLY : XLVTT , &   ! Latent heat constant for evaporation
                       XSTEFAN     ! Stefan-Boltzmann constant
 USE MODI_GARDEN, ONLY : GARDEN    ! reduced garden used without the split
 USE MODE_GARDEN_BALANCE          ! shared diagnostic balance and its parameters
-USE MODD_PROXI_SVAT_PAR, ONLY : proxy_phu_gdn
 !
 IMPLICIT NONE
 !
@@ -686,6 +686,7 @@ IMPLICIT NONE
 !*   'PROXY_NEW' : diagnostic closed surface energy balance (default)
 !*   'EXT'       : external garden model (Bowen-ratio placeholder)
 CHARACTER(LEN=*),     INTENT(IN)  :: TYPE_GARDEN  ! type of the garden model
+REAL,                 INTENT(IN)  :: PPHU_GD      ! Proxy surface relative humidity (-)
 !* Reference state of the canyon air (the low canyon level of TEB)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PZ_LOWCAN  ! height of the reference air (m)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PT_LOWCAN  ! reference air temperature (K)
@@ -786,7 +787,7 @@ IF (TYPE_GARDEN == 'PROXY_NEW' .AND. LCBS_SPLIT) THEN
   END DO
 !* moisture multiplier of the tau branch: the parameter of this model (an
 !* external garden takes it from the surface humidity of the host instead)
-  ZPHU_AGG_GD(:) = proxy_phu_gdn
+  ZPHU_AGG_GD(:) = PPHU_GD
   PAC_GARDEN(:) = ZCA_GD(:)
   PUW_GARDEN(:) = -ZCA_M_GD(:) * ZV_GD(:)
 !
@@ -811,7 +812,7 @@ IF (TYPE_GARDEN == 'PROXY_NEW' .AND. LCBS_SPLIT) THEN
 !
 !* 2.2  surface energy balance: one Newton solve with the tau-aggregated
 !*      conductance and reference air (shared solver; G = 0)
-  CALL GARDEN_BALANCE(ZCA_EFF, ZT_REF, ZQ_REF, proxy_phu_gdn, PRHOA, PPS, PSW, PLW, PALB_GD, PEMIS_GD,  &
+  CALL GARDEN_BALANCE(ZCA_EFF, ZT_REF, ZQ_REF, PPHU_GD, PRHOA, PPS, PSW, PLW, PALB_GD, PEMIS_GD,  &
                       PTS_GARDEN, PQSAT_GARDEN, PH_GARDEN, PLE_GARDEN)
 !
 !* 2.3  actual (tau-aggregated) fluxes and their canyon / atmosphere branches:
@@ -819,8 +820,8 @@ IF (TYPE_GARDEN == 'PROXY_NEW' .AND. LCBS_SPLIT) THEN
 !*      PH_GARDEN = PTAU*PH_GARDEN_CAN + (1-PTAU)*PH_GARDEN_ATM holds identically
   PH_GARDEN_CAN(:)  = PRHOA(:)*XCPD *ZCA_GD (:)*(PTS_GARDEN(:) - PT_LOWCAN(:))
   PH_GARDEN_ATM(:)  = PRHOA(:)*XCPD *ZCA_ATM(:)*(PTS_GARDEN(:) - PTA(:))
-  PLE_GARDEN_CAN(:) = PRHOA(:)*XLVTT*ZCA_GD (:)*(proxy_phu_gdn*PQSAT_GARDEN(:) - PQ_LOWCAN(:))
-  PLE_GARDEN_ATM(:) = PRHOA(:)*XLVTT*ZCA_ATM(:)*(proxy_phu_gdn*PQSAT_GARDEN(:) - PQA(:))
+  PLE_GARDEN_CAN(:) = PRHOA(:)*XLVTT*ZCA_GD (:)*(PPHU_GD*PQSAT_GARDEN(:) - PQ_LOWCAN(:))
+  PLE_GARDEN_ATM(:) = PRHOA(:)*XLVTT*ZCA_ATM(:)*(PPHU_GD*PQSAT_GARDEN(:) - PQA(:))
   PGFLUX_GARDEN(:)  = 0.    ! no heat flux into the soil (diagnostic proxy garden)
   PRN_GARDEN(:)     = (1.-PALB_GD(:))*PSW(:) + PEMIS_GD(:)*(PLW(:) - XSTEFAN*PTS_GARDEN(:)**4)
   PEVAP_GARDEN(:)   = PLE_GARDEN(:) / XLVTT
@@ -837,7 +838,7 @@ ELSE
 !
 !* 'PROXY_NEW' without the tau split and the historical Bowen-ratio proxy
 !* ('PROXY_OLD' / 'EXT'): the reduced diagnostic garden of GARDEN
-  CALL GARDEN(TYPE_GARDEN, PZ_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ0_GD,             &
+  CALL GARDEN(TYPE_GARDEN, PPHU_GD, PZ_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ0_GD,             &
               PZ0_O_Z0H,                                                           &
               PALB_GD, PEMIS_GD, PRHOA, PPS, PSW, PLW,                                     &
               PRN_GARDEN, PH_GARDEN, PLE_GARDEN, PGFLUX_GARDEN, PSFCO2, PEVAP_GARDEN,      &

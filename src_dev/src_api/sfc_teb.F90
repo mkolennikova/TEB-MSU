@@ -35,6 +35,7 @@
 !!        Accept read-only parameter blocks and copy active cells by value.
 !!        Take material dimensions from TOPTS and initialize CSV selection
 !!        outside the model step.
+!!        Read panel coverage and watering schedules from the input block.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -99,8 +100,7 @@ SUBROUTINE teb_interface (topts, bopts, tparams, bparams, ntstep, nvec, iblock, 
                           teb_natvent_night, teb_z0_gr, teb_alb_gr, teb_emis_gr, teb_ts_gr, teb_qs_gr, &
                           teb_shfl_gr, teb_lhfl_gr, teb_qvfl_gr, teb_runoff_gr, teb_z0_gd, teb_alb_gd, &
                           teb_emis_gd, teb_ts_gd, teb_qs_gd, teb_shfl_gd, teb_lhfl_gd, teb_qvfl_gd, &
-                          teb_tch_gd, teb_tcm_gd, teb_runoff_gd, teb_fr_panel, teb_rd_irrig_start_m, &
-                          teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum, &
+                          teb_tch_gd, teb_tcm_gd, teb_runoff_gd, &
                           teb_wind_canyon, teb_u_can_ped, teb_u_can_10m, teb_sobs, teb_thbs, teb_runoff_road, &
                           teb_runoff_roof, teb_ustar_town, &
                           teb_cd_greenroof_atm, teb_troad_before, teb_ucanyon, teb_vcanyon, teb_tsroof, &
@@ -178,14 +178,6 @@ REAL ,DIMENSION(nvec), INTENT(IN) :: teb_qvfl_gd
 REAL ,DIMENSION(nvec), INTENT(OUT) :: teb_tch_gd
 REAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_tcm_gd
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_runoff_gd
-
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_fr_panel
-
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_start_m
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_end_m
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_start_h
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_end_h
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_sum
 
 REAL ,DIMENSION(nvec, 1:TOPTS%NROOF_LAYER), INTENT(INOUT) :: teb_troof
 REAL ,DIMENSION(nvec, 1:TOPTS%NROAD_LAYER), INTENT(INOUT) :: teb_troad
@@ -354,8 +346,7 @@ DO i = ivstart, ivend
   CALL TEB_PARAMS_COPY_COLUMN(TCOL%TEB_PARAMS_INP_t, 1, TPARAMS, i)
   CALL BEM_PARAMS_COPY_COLUMN(BCOL%BEM_PARAMS_INP_t, 1, BPARAMS, i)
   CALL CHECK_COLUMN_INPUTS(TCOL%TEB_PARAMS_INP_t, BCOL%BEM_PARAMS_INP_t)
-  CALL TEB_FILL_PANEL_IRRIG(teb_fr_panel(i), teb_rd_irrig_start_m(i), teb_rd_irrig_end_m(i), &
-                            teb_rd_irrig_start_h(i), teb_rd_irrig_end_h(i), teb_rd_irrig_sum(i))
+  CALL TEB_FILL_PANEL_IRRIG(TCOL)
   CALL TEB_COMPUTE_DERIVED(TOPTS, TCOL, BCOL)
   CALL WINDOW_DATA(1, BSTATE, BCOL)
 
@@ -589,6 +580,18 @@ CALL CHECK_PROFILE(TPARAMS%XHC_WALL, KWALL, 'TPARAMS%XHC_WALL')
 CALL CHECK_PROFILE(TPARAMS%XTC_WALL, KWALL, 'TPARAMS%XTC_WALL')
 CALL CHECK_PROFILE(TPARAMS%XD_WALL, KWALL, 'TPARAMS%XD_WALL')
 CALL CHECK_VECTOR(TPARAMS%XZ0_SNOW, 'TPARAMS%XZ0_SNOW')
+CALL CHECK_VECTOR(TPARAMS%XZ0_GD, 'TPARAMS%XZ0_GD')
+CALL CHECK_VECTOR(TPARAMS%XALB_GD, 'TPARAMS%XALB_GD')
+CALL CHECK_VECTOR(TPARAMS%XEMIS_GD, 'TPARAMS%XEMIS_GD')
+CALL CHECK_VECTOR(TPARAMS%XZ0_GR, 'TPARAMS%XZ0_GR')
+CALL CHECK_VECTOR(TPARAMS%XALB_GR, 'TPARAMS%XALB_GR')
+CALL CHECK_VECTOR(TPARAMS%XEMIS_GR, 'TPARAMS%XEMIS_GR')
+CALL CHECK_VECTOR(TPARAMS%XFRAC_PANEL, 'TPARAMS%XFRAC_PANEL')
+CALL CHECK_VECTOR(TPARAMS%XRD_START_MONTH, 'TPARAMS%XRD_START_MONTH')
+CALL CHECK_VECTOR(TPARAMS%XRD_END_MONTH, 'TPARAMS%XRD_END_MONTH')
+CALL CHECK_VECTOR(TPARAMS%XRD_START_HOUR, 'TPARAMS%XRD_START_HOUR')
+CALL CHECK_VECTOR(TPARAMS%XRD_END_HOUR, 'TPARAMS%XRD_END_HOUR')
+CALL CHECK_VECTOR(TPARAMS%XRD_24H_IRRIG, 'TPARAMS%XRD_24H_IRRIG')
 CALL CHECK_VECTOR(TPARAMS%XRESIDENTIAL, 'TPARAMS%XRESIDENTIAL')
 CALL CHECK_VECTOR(TPARAMS%XDT_RES, 'TPARAMS%XDT_RES')
 CALL CHECK_VECTOR(TPARAMS%XDT_OFF, 'TPARAMS%XDT_OFF')
@@ -609,6 +612,10 @@ CALL CHECK_VECTOR(BPARAMS%XINF, 'BPARAMS%XINF')
 CALL CHECK_VECTOR(BPARAMS%XV_VENT, 'BPARAMS%XV_VENT')
 CALL CHECK_VECTOR(BPARAMS%XCAP_SYS_HEAT, 'BPARAMS%XCAP_SYS_HEAT')
 CALL CHECK_VECTOR(BPARAMS%XCOP_RAT, 'BPARAMS%XCOP_RAT')
+CALL CHECK_VECTOR(BPARAMS%XTI_BLD_INIT, 'BPARAMS%XTI_BLD_INIT')
+CALL CHECK_VECTOR(BPARAMS%XQI_BLD_INIT, 'BPARAMS%XQI_BLD_INIT')
+CALL CHECK_VECTOR(BPARAMS%XCAP_SYS_RAT_INIT, 'BPARAMS%XCAP_SYS_RAT_INIT')
+CALL CHECK_VECTOR(BPARAMS%XM_SYS_RAT_INIT, 'BPARAMS%XM_SYS_RAT_INIT')
 CALL CHECK_PROFILE(BPARAMS%XHC_FLOOR, KFLOOR, 'BPARAMS%XHC_FLOOR')
 CALL CHECK_PROFILE(BPARAMS%XTC_FLOOR, KFLOOR, 'BPARAMS%XTC_FLOOR')
 CALL CHECK_PROFILE(BPARAMS%XD_FLOOR, KFLOOR, 'BPARAMS%XD_FLOOR')
@@ -653,6 +660,10 @@ TYPE(BEM_PARAMS_INP_t), INTENT(IN) :: BPARAMS  ! Corresponding building inputs
 CALL CHECK_POSITIVE(TPARAMS%XZ0_ROAD, 'TPARAMS%XZ0_ROAD')
 CALL CHECK_POSITIVE(TPARAMS%XZ0_ROOF, 'TPARAMS%XZ0_ROOF')
 CALL CHECK_POSITIVE(TPARAMS%XZ0_SNOW, 'TPARAMS%XZ0_SNOW')
+CALL CHECK_POSITIVE([TPARAMS%XPROXY_PHU_GDN], 'TPARAMS%XPROXY_PHU_GDN')
+CALL CHECK_POSITIVE([TPARAMS%XPROXY_PHU_GRF], 'TPARAMS%XPROXY_PHU_GRF')
+IF (TPARAMS%XPROXY_PHU_GDN > 1.) ERROR STOP 'TEB_INTERFACE: TPARAMS%XPROXY_PHU_GDN exceeds one'
+IF (TPARAMS%XPROXY_PHU_GRF > 1.) ERROR STOP 'TEB_INTERFACE: TPARAMS%XPROXY_PHU_GRF exceeds one'
 CALL CHECK_POSITIVE(TPARAMS%XFAI(1,:), 'TPARAMS%XFAI')
 CALL CHECK_POSITIVE(TPARAMS%XHC_ROOF(1,:), 'TPARAMS%XHC_ROOF')
 CALL CHECK_POSITIVE(TPARAMS%XTC_ROOF(1,:), 'TPARAMS%XTC_ROOF')

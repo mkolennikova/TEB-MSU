@@ -36,6 +36,8 @@
 !!        Share the geometric FAI default with the control driver.
 !!        Resolve inputs in host-owned TEB and BEM parameter blocks.
 !!        Split driver input from layer counts and CSV selection.
+!!        Read vegetation, panel, irrigation and building start values
+!!        into the input blocks before the host initializes state.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block, set_block_emissivity
@@ -51,7 +53,6 @@ USE MODD_SNOW_PAR, ONLY: XZ0SN
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t, TEB_LOG_OPTIONS_t
 USE MODD_TEB_OPTION_n, ONLY: TEB_Z0H_RULE_t
 USE TEB_OPTIONS_IO, ONLY: TEB_OPTIONS_FROM_ITEMS
-USE MODD_PROXI_SVAT_PAR, ONLY: XZ0_GD, XZ0_GR, proxy_phu_gdn, proxy_phu_grf
 USE MODE_THERMOS, ONLY: QSAT
 USE MODI_URB_AERO_PARAMS, ONLY: URB_AERO_PARAMS
 USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT32
@@ -78,8 +79,6 @@ REAL, ALLOCATABLE :: urb_fr_bld(:)
 REAL, ALLOCATABLE :: fr_garden(:)
 REAL, ALLOCATABLE :: urb_h2w(:)
 REAL, ALLOCATABLE :: teb_road_dir(:)
-REAL, ALLOCATABLE :: teb_ti_bld_init(:)
-REAL, ALLOCATABLE :: teb_qi_bld_init(:)
 REAL, ALLOCATABLE :: urb_alb_rf_so(:)
 REAL, ALLOCATABLE :: urb_alb_rf_th(:)
 REAL, ALLOCATABLE :: urb_emis_rf(:)
@@ -98,26 +97,12 @@ REAL, ALLOCATABLE :: teb_dt_off(:)
 REAL, ALLOCATABLE :: teb_bem_inf(:)
 REAL, ALLOCATABLE :: teb_bem_vent(:)
 REAL, ALLOCATABLE :: teb_bem_cop(:)
-REAL, ALLOCATABLE :: teb_cap_sys_rat(:)
-REAL, ALLOCATABLE :: teb_m_sys_rat(:)
 REAL, ALLOCATABLE :: teb_cap_sys_heat(:)
 REAL, ALLOCATABLE :: ahf_traffic(:)
 REAL, ALLOCATABLE :: ahf_industry(:)
-REAL, ALLOCATABLE :: urb_z0_gdn(:)
 REAL, ALLOCATABLE :: urb_z0_o_z0h_gdn(:)
-REAL, ALLOCATABLE :: urb_alb_gdn(:)
-REAL, ALLOCATABLE :: urb_emis_gdn(:)
 REAL, ALLOCATABLE :: teb_frac_gr(:)
-REAL, ALLOCATABLE :: urb_z0_grf(:)
 REAL, ALLOCATABLE :: urb_z0_o_z0h_grf(:)
-REAL, ALLOCATABLE :: urb_alb_grf(:)
-REAL, ALLOCATABLE :: urb_emis_grf(:)
-REAL, ALLOCATABLE :: teb_fr_panel(:)
-REAL, ALLOCATABLE :: teb_rd_irrig_start_m(:)
-REAL, ALLOCATABLE :: teb_rd_irrig_end_m(:)
-REAL, ALLOCATABLE :: teb_rd_irrig_start_h(:)
-REAL, ALLOCATABLE :: teb_rd_irrig_end_h(:)
-REAL, ALLOCATABLE :: teb_rd_irrig_sum(:)
 INTEGER :: teb_utc_hour
 REAL, ALLOCATABLE :: urb_z0_rd(:), urb_z0_rf(:), urb_z0_snow(:)
 
@@ -131,13 +116,13 @@ cfg%nvec=nvec
 CALL scan_group(text,'tebparams',a,found,path,.FALSE.)
 IF(.NOT.found) CALL fail(path,'tebparams',0,'missing namelist group')
 CALL check_items(a,path,'tebparams',.FALSE.)
+! Initialize the new inputs once, before applying namelist overrides.
+CALL allocate_block(c,nvec,topts)
 ALLOCATE(urb_h_bld(nvec))
 ALLOCATE(urb_fr_bld(nvec))
 ALLOCATE(fr_garden(nvec))
 ALLOCATE(urb_h2w(nvec))
 ALLOCATE(teb_road_dir(nvec))
-ALLOCATE(teb_ti_bld_init(nvec))
-ALLOCATE(teb_qi_bld_init(nvec))
 ALLOCATE(urb_alb_rf_so(nvec))
 ALLOCATE(urb_alb_rf_th(nvec))
 ALLOCATE(urb_alb_rd_so(nvec))
@@ -153,24 +138,12 @@ ALLOCATE(teb_dt_off(nvec))
 ALLOCATE(teb_bem_inf(nvec))
 ALLOCATE(teb_bem_vent(nvec))
 ALLOCATE(teb_bem_cop(nvec))
-ALLOCATE(teb_cap_sys_rat(nvec))
-ALLOCATE(teb_m_sys_rat(nvec))
 ALLOCATE(teb_cap_sys_heat(nvec))
 ALLOCATE(ahf_traffic(nvec))
 ALLOCATE(ahf_industry(nvec))
-ALLOCATE(urb_z0_gdn(nvec),urb_z0_o_z0h_gdn(nvec))
-ALLOCATE(urb_alb_gdn(nvec))
-ALLOCATE(urb_emis_gdn(nvec))
+ALLOCATE(urb_z0_o_z0h_gdn(nvec))
 ALLOCATE(teb_frac_gr(nvec))
-ALLOCATE(urb_z0_grf(nvec),urb_z0_o_z0h_grf(nvec))
-ALLOCATE(urb_alb_grf(nvec))
-ALLOCATE(urb_emis_grf(nvec))
-ALLOCATE(teb_fr_panel(nvec))
-ALLOCATE(teb_rd_irrig_start_m(nvec))
-ALLOCATE(teb_rd_irrig_end_m(nvec))
-ALLOCATE(teb_rd_irrig_start_h(nvec))
-ALLOCATE(teb_rd_irrig_end_h(nvec))
-ALLOCATE(teb_rd_irrig_sum(nvec))
+ALLOCATE(urb_z0_o_z0h_grf(nvec))
 ALLOCATE(urb_emis_rf(nvec))
 ALLOCATE(urb_emis_rd(nvec))
 ALLOCATE(urb_emis_wl(nvec))
@@ -180,8 +153,6 @@ urb_fr_bld=0.62
 fr_garden=0.2
 urb_h2w=1.38158
 teb_road_dir=0.0
-teb_ti_bld_init=XUNDEF
-teb_qi_bld_init=XUNDEF
 urb_alb_rf_so=0.40
 urb_alb_rf_th=XUNDEF
 urb_emis_rf=XUNDEF
@@ -200,26 +171,10 @@ teb_dt_off=3.
 teb_bem_inf=0.5
 teb_bem_vent=0.0
 teb_bem_cop=2.5
-teb_cap_sys_rat=100.
-teb_m_sys_rat=0.0067
 teb_cap_sys_heat=90.
 ahf_traffic=0.0
 ahf_industry=0.0
-urb_z0_gdn=XZ0_GD
-urb_alb_gdn=0.15
-urb_emis_gdn=0.98
 teb_frac_gr=0.0
-urb_z0_grf=XZ0_GR
-urb_alb_grf=0.15
-urb_emis_grf=0.98
-proxy_phu_gdn=0.7
-proxy_phu_grf=0.7
-teb_fr_panel=0.
-teb_rd_irrig_start_m=6.
-teb_rd_irrig_end_m=8.
-teb_rd_irrig_start_h=6.
-teb_rd_irrig_end_h=9.
-teb_rd_irrig_sum=1.
 teb_utc_hour=3
 urb_z0_rd=0.05
 urb_z0_rf=0.15
@@ -232,8 +187,8 @@ CALL get_parameter(a,path,'urb_fr_bld',           urb_fr_bld)
 CALL get_parameter(a,path,'fr_garden',            fr_garden)
 CALL get_parameter(a,path,'urb_h2w',              urb_h2w)
 CALL get_parameter(a,path,'teb_road_dir',         teb_road_dir)
-CALL get_parameter(a,path,'teb_ti_bld_init',      teb_ti_bld_init)
-CALL get_parameter(a,path,'teb_qi_bld_init',      teb_qi_bld_init)
+CALL get_parameter(a,path,'teb_ti_bld_init',      c%BPARAMS%XTI_BLD_INIT)
+CALL get_parameter(a,path,'teb_qi_bld_init',      c%BPARAMS%XQI_BLD_INIT)
 
 CALL get_parameter(a,path,'urb_alb_rf_so',        urb_alb_rf_so)
 CALL get_parameter(a,path,'urb_alb_rf_th',        urb_alb_rf_th)
@@ -254,38 +209,38 @@ CALL get_parameter(a,path,'teb_dt_off',           teb_dt_off)
 CALL get_parameter(a,path,'teb_bem_inf',          teb_bem_inf)
 CALL get_parameter(a,path,'teb_bem_vent',         teb_bem_vent)
 CALL get_parameter(a,path,'teb_bem_cop',          teb_bem_cop)
-CALL get_parameter(a,path,'teb_cap_sys_rat',      teb_cap_sys_rat)
-CALL get_parameter(a,path,'teb_m_sys_rat',        teb_m_sys_rat)
+CALL get_parameter(a,path,'teb_cap_sys_rat',      c%BPARAMS%XCAP_SYS_RAT_INIT)
+CALL get_parameter(a,path,'teb_m_sys_rat',        c%BPARAMS%XM_SYS_RAT_INIT)
 CALL get_parameter(a,path,'teb_cap_sys_heat',     teb_cap_sys_heat)
 CALL get_parameter(a,path,'ahf_traffic',          ahf_traffic)
 CALL get_parameter(a,path,'ahf_industry',         ahf_industry)
 
-CALL get_parameter(a,path,'urb_z0_gdn',           urb_z0_gdn)
+CALL get_parameter(a,path,'urb_z0_gdn',           c%TPARAMS%XZ0_GD)
 CALL get_parameter(a,path,'urb_z0_o_z0h_gdn',     urb_z0_o_z0h_gdn)
-CALL get_parameter(a,path,'urb_alb_gdn',          urb_alb_gdn)
-CALL get_parameter(a,path,'urb_emis_gdn',         urb_emis_gdn)
+CALL get_parameter(a,path,'urb_alb_gdn',          c%TPARAMS%XALB_GD)
+CALL get_parameter(a,path,'urb_emis_gdn',         c%TPARAMS%XEMIS_GD)
 CALL get_parameter(a,path,'teb_frac_gr',          teb_frac_gr)
-CALL get_parameter(a,path,'urb_z0_grf',           urb_z0_grf)
+CALL get_parameter(a,path,'urb_z0_grf',           c%TPARAMS%XZ0_GR)
 CALL get_parameter(a,path,'urb_z0_o_z0h_grf',     urb_z0_o_z0h_grf)
-CALL get_parameter(a,path,'urb_alb_grf',          urb_alb_grf)
-CALL get_parameter(a,path,'urb_emis_grf',         urb_emis_grf)
-CALL get_parameter(a,path,'proxy_phu_gdn',        proxy_phu_gdn)
-CALL get_parameter(a,path,'proxy_phu_grf',        proxy_phu_grf)
+CALL get_parameter(a,path,'urb_alb_grf',          c%TPARAMS%XALB_GR)
+CALL get_parameter(a,path,'urb_emis_grf',         c%TPARAMS%XEMIS_GR)
+CALL get_parameter(a,path,'proxy_phu_gdn',        c%TPARAMS%XPROXY_PHU_GDN)
+CALL get_parameter(a,path,'proxy_phu_grf',        c%TPARAMS%XPROXY_PHU_GRF)
 
-CALL get_parameter(a,path,'teb_fr_panel',         teb_fr_panel)
-CALL get_parameter(a,path,'teb_rd_irrig_start_m', teb_rd_irrig_start_m)
-CALL get_parameter(a,path,'teb_rd_irrig_end_m',   teb_rd_irrig_end_m)
-CALL get_parameter(a,path,'teb_rd_irrig_start_h', teb_rd_irrig_start_h)
-CALL get_parameter(a,path,'teb_rd_irrig_end_h',   teb_rd_irrig_end_h)
-CALL get_parameter(a,path,'teb_rd_irrig_sum',     teb_rd_irrig_sum)
+CALL get_parameter(a,path,'teb_fr_panel',         c%TPARAMS%XFRAC_PANEL)
+CALL get_parameter(a,path,'teb_rd_irrig_start_m', c%TPARAMS%XRD_START_MONTH)
+CALL get_parameter(a,path,'teb_rd_irrig_end_m',   c%TPARAMS%XRD_END_MONTH)
+CALL get_parameter(a,path,'teb_rd_irrig_start_h', c%TPARAMS%XRD_START_HOUR)
+CALL get_parameter(a,path,'teb_rd_irrig_end_h',   c%TPARAMS%XRD_END_HOUR)
+CALL get_parameter(a,path,'teb_rd_irrig_sum',     c%TPARAMS%XRD_24H_IRRIG)
 CALL get_parameter(a,path,'teb_utc_hour',         teb_utc_hour)
 
 CALL get_parameter(a,path,'urb_z0_rd',            urb_z0_rd)
 CALL get_parameter(a,path,'urb_z0_rf',            urb_z0_rf)
 CALL get_parameter(a,path,'urb_z0_snow',          urb_z0_snow)
 
-CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr,teb_fr_panel,teb_frac_gz, &
-  topts%LGARDEN,topts%LGREENROOF,topts%LSOLAR_PANEL,topts%CBEM)
+CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr, &
+  c%TPARAMS%XFRAC_PANEL,teb_frac_gz,topts%LGARDEN,topts%LGREENROOF,topts%LSOLAR_PANEL,topts%CBEM)
 CALL check_values(path,a,'teb_road_dir',teb_road_dir)
 CALL check_roughness(path,a,urb_z0_rd,urb_z0_rf,urb_z0_snow)
 CALL check_values(path,a,'ahf_traffic',ahf_traffic)
@@ -294,15 +249,18 @@ CALL check_values(path,a,'teb_theat_target',teb_theat_target)
 CALL check_values(path,a,'teb_dt_res',teb_dt_res)
 CALL check_values(path,a,'teb_dt_off',teb_dt_off)
 CALL check_building(path,a,topts%CBEM,bopts%LBEM_AC,bopts%CCOOL_COIL,bopts%CHEAT_COIL, &
-  teb_zresidential,teb_bem_inf,teb_bem_vent,teb_bem_cop,teb_cap_sys_rat,teb_m_sys_rat,teb_cap_sys_heat)
-CALL check_irrigation(path,a,topts%LROAD_IRRIG,teb_rd_irrig_start_m,teb_rd_irrig_end_m, &
-  teb_rd_irrig_start_h,teb_rd_irrig_end_h,teb_rd_irrig_sum)
+  teb_zresidential,teb_bem_inf,teb_bem_vent,teb_bem_cop, &
+  c%BPARAMS%XCAP_SYS_RAT_INIT,c%BPARAMS%XM_SYS_RAT_INIT,teb_cap_sys_heat)
+CALL check_irrigation(path,a,topts%LROAD_IRRIG,c%TPARAMS%XRD_START_MONTH,c%TPARAMS%XRD_END_MONTH, &
+  c%TPARAMS%XRD_START_HOUR,c%TPARAMS%XRD_END_HOUR,c%TPARAMS%XRD_24H_IRRIG)
 CALL check_surface(path,a,'rf',urb_alb_rf_so,urb_emis_rf,urb_alb_rf_th,0.03)
 CALL check_surface(path,a,'rd',urb_alb_rd_so,urb_emis_rd,urb_alb_rd_th,0.04)
 CALL check_surface(path,a,'wl',urb_alb_wl_so,urb_emis_wl,urb_alb_wl_th,0.03)
-CALL check_vegetation(path,a,'gdn',urb_z0_gdn,urb_alb_gdn,urb_emis_gdn,urb_z0_o_z0h_gdn,XUNDEF,proxy_phu_gdn)
-CALL check_vegetation(path,a,'grf',urb_z0_grf,urb_alb_grf,urb_emis_grf,urb_z0_o_z0h_grf,XUNDEF,proxy_phu_grf)
-CALL check_initial_state(path,a,teb_ti_bld_init,teb_qi_bld_init,teb_tcool_target,XUNDEF)
+CALL check_vegetation(path,a,'gdn',c%TPARAMS%XZ0_GD,c%TPARAMS%XALB_GD,c%TPARAMS%XEMIS_GD, &
+  urb_z0_o_z0h_gdn,XUNDEF,c%TPARAMS%XPROXY_PHU_GDN)
+CALL check_vegetation(path,a,'grf',c%TPARAMS%XZ0_GR,c%TPARAMS%XALB_GR,c%TPARAMS%XEMIS_GR, &
+  urb_z0_o_z0h_grf,XUNDEF,c%TPARAMS%XPROXY_PHU_GRF)
+CALL check_initial_state(path,a,c%BPARAMS%XTI_BLD_INIT,c%BPARAMS%XQI_BLD_INIT,teb_tcool_target,XUNDEF)
 ! CRC32 guards restart against changed physical input, independent of its path.
 cfg%parameter_signature=NOT(0_INT32)
 DO j=1,LEN(text)
@@ -316,7 +274,6 @@ DO j=1,LEN(text)
   END DO
 END DO
 cfg%parameter_signature=NOT(cfg%parameter_signature)
-CALL allocate_block(c,nvec,topts)
 c%iblock=1
 c%ivstart=1
 c%ivend=nvec
@@ -327,8 +284,6 @@ c%TPARAMS%XBLD=urb_fr_bld
 c%TPARAMS%XGARDEN=fr_garden
 c%TPARAMS%XCAN_HW_RATIO=urb_h2w
 c%TPARAMS%XROAD_DIR=teb_road_dir
-c%teb_ti_bld=teb_ti_bld_init
-c%teb_qi_bld=teb_qi_bld_init
 c%TPARAMS%XALB_ROOF=urb_alb_rf_so
 c%urb_alb_rf_th=urb_alb_rf_th
 c%TPARAMS%XHC_ROOF=1580000.
@@ -371,26 +326,12 @@ c%TPARAMS%XDT_OFF=teb_dt_off
 c%BPARAMS%XINF=teb_bem_inf
 c%BPARAMS%XV_VENT=teb_bem_vent
 c%BPARAMS%XCOP_RAT=teb_bem_cop
-c%teb_cap_sys_rat=teb_cap_sys_rat
-c%teb_m_sys_rat=teb_m_sys_rat
 c%BPARAMS%XCAP_SYS_HEAT=teb_cap_sys_heat
 c%TPARAMS%XH_TRAFFIC_MEAN=ahf_traffic
 c%TPARAMS%XH_INDUSTRY=ahf_industry
-c%teb_z0_gd=urb_z0_gdn
 c%urb_z0_o_z0h_gdn=urb_z0_o_z0h_gdn
-c%teb_alb_gd=urb_alb_gdn
-c%teb_emis_gd=urb_emis_gdn
 c%TPARAMS%XGREENROOF=teb_frac_gr
-c%teb_z0_gr=urb_z0_grf
 c%urb_z0_o_z0h_grf=urb_z0_o_z0h_grf
-c%teb_alb_gr=urb_alb_grf
-c%teb_emis_gr=urb_emis_grf
-c%teb_fr_panel=teb_fr_panel
-c%teb_rd_irrig_start_m=teb_rd_irrig_start_m
-c%teb_rd_irrig_end_m=teb_rd_irrig_end_m
-c%teb_rd_irrig_start_h=teb_rd_irrig_start_h
-c%teb_rd_irrig_end_h=teb_rd_irrig_end_h
-c%teb_rd_irrig_sum=teb_rd_irrig_sum
 c%TPARAMS%NUTC_HOUR(:)=teb_utc_hour
 ! Resolve each column as in TEB_COMPUTE_DERIVED, including the default FAI.
 DO k=1,nvec
@@ -410,11 +351,11 @@ c%teb_qs_gd=0.00380
 c%teb_qs_gr=0.00380
 IF(topts%CTYPE_GARDEN=='EXT' .OR. topts%CTYPE_GARDEN=='EXT_NEU') THEN
   c%teb_ts_gd=c%t
-  c%teb_qs_gd=proxy_phu_gdn*QSAT(c%teb_ts_gd,c%ps)
+  c%teb_qs_gd=c%TPARAMS%XPROXY_PHU_GDN*QSAT(c%teb_ts_gd,c%ps)
 END IF
 IF(topts%LGREENROOF_EXT) THEN
   c%teb_ts_gr=c%t
-  c%teb_qs_gr=proxy_phu_grf*QSAT(c%teb_ts_gr,c%ps)
+  c%teb_qs_gr=c%TPARAMS%XPROXY_PHU_GRF*QSAT(c%teb_ts_gr,c%ps)
 END IF
 END SUBROUTINE READ_OFFLINE_PARAMETERS
 

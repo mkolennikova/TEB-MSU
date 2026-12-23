@@ -12,6 +12,7 @@
 !!        Resolve shared model options once per run and select stable
 !!        CSV targets after applying the mask and restoring any checkpoint.
 !!        Use the library's common meteorological wind convention.
+!!        Seed indoor state from the building inputs at cold start only.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_DRIVER
 USE sfc_teb, ONLY: teb_real_kind, teb_finalize, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t
@@ -189,6 +190,12 @@ DO step=first_step,last_step
     IF(step==cfg%permute_step) CALL permute(blocks(b),ids(:,b))
     CALL forcing(blocks(b),cfg,step,table)
     IF(step==0) THEN
+      ! Only the initial humidity needs the first forcing pressure.
+      ! A restart enters the loop after step zero with its saved INOUT state.
+      blocks(b)%teb_ti_bld      = blocks(b)%BPARAMS%XTI_BLD_INIT
+      blocks(b)%teb_qi_bld      = blocks(b)%BPARAMS%XQI_BLD_INIT
+      blocks(b)%teb_cap_sys_rat = blocks(b)%BPARAMS%XCAP_SYS_RAT_INIT
+      blocks(b)%teb_m_sys_rat   = blocks(b)%BPARAMS%XM_SYS_RAT_INIT
       WHERE(blocks(b)%teb_qi_bld==XUNDEF) &
         blocks(b)%teb_qi_bld=0.5*QSAT(blocks(b)%teb_ti_bld,blocks(b)%ps)
       CALL check_humidity(cfg%param_nml,blocks(b)%teb_qi_bld,ids(:,b))

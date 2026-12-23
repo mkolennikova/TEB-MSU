@@ -121,7 +121,12 @@ before stepping. The library copies each active cell into its own workspace.
 Coupled callers must migrate the individual arguments and material profiles
 to the two input blocks and recompile. Set the four material layer counts
 in `topts` before allocation. Remove the four layer counts and the two CSV
-lists from step calls. Use [CSV initialization](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
+lists from step calls. Set panel cover and the five road watering inputs
+in `tparams` and remove their individual arguments. Use the four
+[cold-start values](docs/TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-43-param)
+in `bparams` to seed host state once. Keep passing the evolving state arrays
+and external vegetation fields. Use
+[CSV initialization](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
 once per run.
 
 Hosts selecting `'EXTERNAL'` supply the garden or greenroof `z0/z0h`

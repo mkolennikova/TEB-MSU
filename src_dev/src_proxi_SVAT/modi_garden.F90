@@ -12,6 +12,8 @@
 !!      09/2026 -- mvarentsov
 !!        Update the explicit garden interfaces for diagnostic energy balance,
 !!        CBS and scalar roughness.
+!!      12/2026 -- mvarentsov
+!!        Pass the block proxy humidity explicitly.
 !!------------------------------------------------------------------------------
 MODULE MODI_GARDEN
 !
@@ -28,7 +30,7 @@ MODULE MODI_GARDEN
 !
 INTERFACE
 !
-    SUBROUTINE GARDEN_CBS(TYPE_GARDEN, PZ_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ0_GD, &
+    SUBROUTINE GARDEN_CBS(TYPE_GARDEN, PPHU_GD, PZ_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ0_GD, &
                           PZ0_O_Z0H,                                                       &
                           PUREF, PVMOD, PTA, PQA, PTAU, LCBS_SPLIT,                                  &
                           PALB_GD, PEMIS_GD, PRHOA, PPS, PSW, PLW,                                   &
@@ -39,6 +41,7 @@ INTERFACE
                           PH_GARDEN_CAN, PH_GARDEN_ATM, PLE_GARDEN_CAN, PLE_GARDEN_ATM,              &
                           PPCD_GD, PPCH_GD, PHU_AGG_GARDEN                                       )
 CHARACTER(LEN=*),     INTENT(IN)  :: TYPE_GARDEN  ! type of the garden model
+REAL,                 INTENT(IN)  :: PPHU_GD      ! Proxy surface relative humidity (-)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PZ_LOWCAN    ! height of the reference air (m)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PT_LOWCAN    ! reference air temperature (K)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PQ_LOWCAN    ! reference air humidity (kg/kg)
@@ -81,7 +84,7 @@ REAL, DIMENSION(:)  , INTENT(OUT) :: PPCH_GD         ! thermal (scalar) coeffici
 REAL, DIMENSION(:)  , INTENT(OUT) :: PHU_AGG_GARDEN  ! moisture multiplier (-)
 END SUBROUTINE GARDEN_CBS
 !
-    SUBROUTINE GARDEN(TYPE_GARDEN, PZ_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ0_GD,    &
+    SUBROUTINE GARDEN(TYPE_GARDEN, PPHU_GD, PZ_LOWCAN, PT_LOWCAN, PQ_LOWCAN, PU_LOWCAN, PZ0_GD,    &
                       PZ0_O_Z0H,                                                       &
                       PALB_GD, PEMIS_GD, PRHOA, PPS, PSW, PLW,                                  &
                       PRN_GARDEN,PH_GARDEN,PLE_GARDEN,PGFLUX_GARDEN,PSFCO2,                     &
@@ -90,6 +93,7 @@ END SUBROUTINE GARDEN_CBS
                       PDRAIN_GARDEN, PIRRIG_GARDEN,                                             &
                       PPCD_GD, PPCH_GD, PHU_AGG_GARDEN     )
 CHARACTER(LEN=*),     INTENT(IN)  :: TYPE_GARDEN  ! type of the garden model
+REAL,                 INTENT(IN)  :: PPHU_GD      ! Proxy surface relative humidity (-)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PZ_LOWCAN    ! height of the reference air (m)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PT_LOWCAN    ! reference air temperature (K)
 REAL, DIMENSION(:)  , INTENT(IN)  :: PQ_LOWCAN    ! reference air humidity (kg/kg)

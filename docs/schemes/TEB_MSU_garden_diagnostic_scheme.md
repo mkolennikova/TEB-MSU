@@ -56,7 +56,7 @@ The offline reader rejects unknown names before the calculation starts.
 | `teb_ctype_z0_o_z0h_gdn` | Fixed ratio `R = z0/z0h` or `'EXTERNAL'` for an enabled external garden | `4` |
 | `urb_alb_gdn` | Garden albedo | `0.15` |
 | `urb_emis_gdn` | Garden emissivity | `0.98` |
-| `proxy_phu_gdn` | Garden surface relative humidity `PHU` (in **both** schemes: `'PROXY_NEW'` defines `LE = ρ·Lv·Ca·(PHU·qs(Ts) − qa)`; `'PROXY_OLD'` defines `PHU_AGG_GARDEN`) | `0.7` (default in the `proxy_phu_gdn` declaration; the base model used `0.8`) |
+| `proxy_phu_gdn` | Garden surface relative humidity `PHU` (in **both** schemes: `'PROXY_NEW'` defines `LE = ρ·Lv·Ca·(PHU·qs(Ts) − qa)`; `'PROXY_OLD'` defines `PHU_AGG_GARDEN`) | `0.7` in `TPARAMS%XPROXY_PHU_GDN` (base model value `0.8`) |
 
 The [namelist reference](../TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes)
 specifies input ranges and examples. The garden and greenroof use independent
@@ -73,7 +73,8 @@ The offline emulator takes these data from `urb_z0_o_z0h_gdn` or
 | --- | --- |
 | `src_dev/src_proxi_SVAT/garden.F90` | `MODE_GARDEN_BALANCE` module (scheme parameters and the single solver) and three garden subroutines (§3) |
 | `src_dev/src_proxi_SVAT/modi_garden.F90` | Interfaces for `GARDEN`, `GARDEN_PCD`, `GARDEN_CBS` |
-| `src_dev/src_proxi_SVAT/modd_proxi_svat_par.F90` | Default garden momentum roughness `XZ0_GD` and proxy humidity |
+| `src_dev/src_proxi_SVAT/modd_proxi_svat_par.F90` | Default momentum roughness lengths `XZ0_GD` and `XZ0_GR` |
+| `src_dev/src_struct/modd_teb_paramsn.F90` | Block surface properties and the two scalar proxy humidities |
 | `src_dev/src_struct/modd_teb_optionn.F90` | Thermal roughness rules and vegetation default `CTEB_Z0H_VEG_DEFAULT` |
 | `src_dev/src_struct/modd_teb_ext_surfn.F90` | Ratios from the external model for the current step |
 | `src_dev/src_teb/teb_garden.F90` (+ `modi`) | Mode selection, τ calculation and `GARDEN_CBS` call; does not recompute exchange coefficients, which are returned by the proxy |
@@ -348,11 +349,17 @@ module and **three** garden subroutines.
 | Subroutine | Purpose | Conductance | Stress / branches | Caller |
 | --- | --- | --- | --- | --- |
 | `GARDEN_CBS` | TEB garden **with CBS**: `_CAN`/`_ATM` branches, one surface temperature | Computes `PCH_C`, `PCH_A` (scalar; heights `H/2` and `PUREF` handled internally) and `PCD` for stress | Computes internally (`PUW = −Ca_m_C·max(u_c, Vmin)`, branches) | Model (`TEB_GARDEN`) — sole TEB entry point |
-| `GARDEN` | Reduced diagnostic garden **without τ** (model behavior before CBS) | Computes `PCD = (κ/ln(z/z0))²` and calls `GARDEN_PCD` | **One** flux set (no branches in the signature) | Experiment only |
-| `GARDEN_PCD` | Same balance with **external** dimensionless `PCD` (momentum), `PCH` (heat and moisture), and reference state (`PT_REF`, `PQ_REF`, wind `PV_GD`) | **Does not compute coefficients**: `Ca_m = PCD·max(V, Vmin)`, `Ca_h = PCH·max(V, Vmin)` | **One** flux set; computes `PUW` internally | Experiment only |
+| `GARDEN` | Reduced diagnostic garden **without τ** (model behavior before CBS) | Computes `PCD = (κ/ln(z/z0))²` and calls `GARDEN_PCD` | **One** flux set (no branches in the signature) | `GARDEN_CBS` when the split is inactive |
+| `GARDEN_PCD` | Same balance with **external** dimensionless `PCD` (momentum), `PCH` (heat and moisture), and reference state (`PT_REF`, `PQ_REF`, wind `PV_GD`) | **Does not compute coefficients**: `Ca_m = PCD·max(V, Vmin)`, `Ca_h = PCH·max(V, Vmin)` | **One** flux set; computes `PUW` internally | `GARDEN` and both offline external-surface emulators |
+
+The host sets one relative humidity for each proxy per block.
+`TEB_GARDEN` passes `TPARAMS%XPROXY_PHU_GDN` to `GARDEN_CBS` as
+`PPHU_GD` and `TPARAMS%XPROXY_PHU_GRF` to `GREENROOF` as `PPHU_GR`.
+The offline emulators pass the same inputs to `GARDEN_PCD`.
+An external model supplies its actual surface specific humidity through `EXT`.
 
 The `MODE_GARDEN_BALANCE` module (in the same file) contains scheme
-parameters (`proxy_phu_gdn`, `XVMIN_GD`, Newton step and bounds, clipping),
+parameters (`XVMIN_GD`, Newton step and bounds, clipping),
 the **single** solver `GARDEN_BALANCE(PCA, PT_REF, PQ_REF, …)`, and four
 `ELEMENTAL` neutral-formulation functions (`GARDEN_PCD_NEUTRAL`,
 `GARDEN_CA_NEUTRAL`, `GARDEN_PCH_NEUTRAL`, `GARDEN_CAH_NEUTRAL`, §2.1).
@@ -443,7 +450,7 @@ PGFLUX  = 0      ! no ground exchange
 | --- | --- | --- |
 | `PALB` (albedo) | `urb_alb_gdn` = `0.15` | Namelist → `PALB_GD` |
 | `PEMIS` (emissivity) | `urb_emis_gdn` = `0.98` | Namelist → `PEMIS_GD` |
-| `PHU` (surface relative humidity) | `0.7` (default in the variable declaration; `0.8` in the base version) | Namelist `proxy_phu_gdn` → `PHU_GD` |
+| `PHU` (surface relative humidity) | `0.7` (base model value `0.8`) | `proxy_phu_gdn` → `TPARAMS%XPROXY_PHU_GDN` → `PPHU_GD` |
 | `z0` (momentum roughness) | `urb_z0_gdn` = `0.1` m | Namelist → `PZ0_GD` |
 | `z0h` (thermal, scalar roughness) | `urb_z0_gdn/R` = `0.025` m | Resolved garden ratio `PZ0_O_Z0H_GD` |
 | `Vmin` (minimum wind speed) | `0.5` m/s (`XVMIN_GD`) | `MODE_GARDEN_BALANCE` constant |
@@ -821,7 +828,8 @@ Code:
 * `src_dev/src_proxi_SVAT/garden.F90` — `MODE_GARDEN_BALANCE`,
   `GARDEN_CBS`, `GARDEN`, `GARDEN_PCD`;
 * `src_dev/src_proxi_SVAT/modi_garden.F90`,
-  `src_dev/src_proxi_SVAT/modd_proxi_svat_par.F90` — interfaces and defaults;
+  `src_dev/src_proxi_SVAT/modd_proxi_svat_par.F90` and
+  `src_dev/src_struct/modd_teb_paramsn.F90` — interfaces and defaults
 * `src_dev/src_teb/teb_garden.F90` — mode selection, `CBS_TAU`,
   `GARDEN_CBS` call (the proxy returns exchange coefficients and
   conductances; `TEB_GARDEN` only passes them through);

@@ -15,10 +15,12 @@
 !!      09/2026 -- mvarentsov
 !!        Update the explicit greenroof interface for selectable diagnostic and
 !!        external-surface schemes.
+!!      12/2026 -- mvarentsov
+!!        Pass the block proxy humidity explicitly.
 !!------------------------------------------------------------------------------
 MODULE MODI_GREENROOF
 INTERFACE
-    SUBROUTINE GREENROOF(TYPE_GREENROOF, HIMPLICIT_WIND, TPTIME, PTSUN, PPEW_A_COEF, PPEW_B_COEF,    &
+    SUBROUTINE GREENROOF(TYPE_GREENROOF, PPHU_GR, HIMPLICIT_WIND, TPTIME, PTSUN, PPEW_A_COEF, PPEW_B_COEF,    &
                          PPET_A_COEF, PPEQ_A_COEF, PPET_B_COEF, PPEQ_B_COEF,                  &
                          PTSTEP, PZREF, PUREF,                                                &
                          PTA, PQA, PEXNS, PEXNA,PRHOA, PCO2, PPS, PRR, PSR, PZENITH,          &
@@ -30,6 +32,7 @@ INTERFACE
                          PRUNOFF_GREENROOF, PDRAIN_GREENROOF, PIRRIG_GREENROOF                )  
 USE MODD_TYPE_DATE_SURF,    ONLY: DATE_TIME
 CHARACTER(LEN=*),     INTENT(IN)  :: TYPE_GREENROOF  ! type of the greenroof model
+REAL,                 INTENT(IN)  :: PPHU_GR         ! Proxy surface relative humidity (-)
 CHARACTER(LEN=*),     INTENT(IN)  :: HIMPLICIT_WIND  ! wind implicitation option
 TYPE(DATE_TIME)     , INTENT(IN)    :: TPTIME        ! current date and time from teb
 REAL, DIMENSION(:)  , INTENT(IN)    :: PTSUN         ! solar time      (s from midnight)

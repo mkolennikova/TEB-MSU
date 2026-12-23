@@ -122,7 +122,9 @@ def check_block_api() -> int:
     actuals = dict(re.split(r'\s*=\s*', arg.lower(), maxsplit=1) for arg in call)
     inputs = {'topts': 'TEB_OPTIONS_t', 'bopts': 'BEM_OPTIONS_t',
               'tparams': 'TEB_PARAMS_INP_t', 'bparams': 'BEM_PARAMS_INP_t'}
-    if args[:4] != list(inputs) or len(set(args)) != len(args) or 'material_profiles' in args:
+    if any(a in ('material_profiles', 'teb_fr_panel') or a.startswith('teb_rd_irrig_') for a in args):
+        sys.exit('A TPARAMS input was duplicated in the step signature')
+    if args[:4] != list(inputs) or len(set(args)) != len(args):
         sys.exit('Unexpected teb_interface argument list')
     if len(actuals) != len(call) or set(args) != set(actuals):
         sys.exit('Offline argument list differs from teb_interface')

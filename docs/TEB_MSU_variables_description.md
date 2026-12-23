@@ -138,14 +138,24 @@ in the key and `ROOF`, `ROAD` or `WALL` in the component.
 | `urb_alb_*_so`, `urb_emis_*` or `1 - urb_alb_*_th` | `TPARAMS` | `XALB_*`, `XEMIS_*` |
 | `urb_hcap_*`, `urb_hcon_*`, `urb_d_*` | `TPARAMS` | `XHC_*`, `XTC_*`, `XD_*` |
 | `urb_z0_rd`, `urb_z0_rf`, `urb_z0_snow` | `TPARAMS` | `XZ0_ROAD`, `XZ0_ROOF`, `XZ0_SNOW` |
+| `urb_z0_gdn`, `urb_alb_gdn`, `urb_emis_gdn` | `TPARAMS` | `XZ0_GD`, `XALB_GD`, `XEMIS_GD` |
+| `urb_z0_grf`, `urb_alb_grf`, `urb_emis_grf` | `TPARAMS` | `XZ0_GR`, `XALB_GR`, `XEMIS_GR` |
+| `proxy_phu_gdn`, `proxy_phu_grf` | `TPARAMS` | `XPROXY_PHU_GDN`, `XPROXY_PHU_GRF` (scalars) |
+| `teb_fr_panel` | `TPARAMS` | `XFRAC_PANEL` |
+| `teb_rd_irrig_start_m`, `teb_rd_irrig_end_m` | `TPARAMS` | `XRD_START_MONTH`, `XRD_END_MONTH` |
+| `teb_rd_irrig_start_h`, `teb_rd_irrig_end_h`, `teb_rd_irrig_sum` | `TPARAMS` | `XRD_START_HOUR`, `XRD_END_HOUR`, `XRD_24H_IRRIG` |
 | `teb_zresidential`, `teb_dt_res`, `teb_dt_off` | `TPARAMS` | `XRESIDENTIAL`, `XDT_RES`, `XDT_OFF` |
 | `ahf_traffic`, `ahf_industry`, `teb_utc_hour` | `TPARAMS` | `XH_TRAFFIC_MEAN`, `XH_INDUSTRY`, `NUTC_HOUR` |
 | `teb_frac_gz`, `teb_tcool_target`, `teb_theat_target` | `BPARAMS` | `XGR`, `XTCOOL_TARGET`, `XTHEAT_TARGET` |
 | `teb_bem_inf`, `teb_bem_vent` | `BPARAMS` | `XINF`, `XV_VENT` |
 | `teb_cap_sys_heat`, `teb_bem_cop` | `BPARAMS` | `XCAP_SYS_HEAT`, `XCOP_RAT` |
+| `teb_ti_bld_init`, `teb_qi_bld_init` | `BPARAMS` | `XTI_BLD_INIT`, `XQI_BLD_INIT` |
+| `teb_cap_sys_rat`, `teb_m_sys_rat` | `BPARAMS` | `XCAP_SYS_RAT_INIT`, `XM_SYS_RAT_INIT` |
 
-The remaining [TEB](TEB_MSU_containers.md#53-tparams--teb-parameters-teb_params_t-42-param--4-flux)
-and [BEM](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-39-param)
+The external ratios `urb_z0_o_z0h_gdn` and `urb_z0_o_z0h_grf` still supply
+the [external surface arguments](#25-garden-and-greenroof-schemes).
+The remaining [TEB](TEB_MSU_containers.md#53-tparams--teb-parameters-teb_params_t-56-param--4-flux)
+and [BEM](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-43-param)
 inputs have allocation defaults and no namelist keys. The tables below
 give the offline defaults. The API accepts resolved values in cell order.
 
@@ -565,15 +575,22 @@ At cold start, the input capacity is multiplied by the number of floors
 to obtain the rated capacity per unit building footprint. For example,
 a 20 m building has seven floors in this calculation, so the default
 becomes 700 W/m² of footprint. In `src_dev`, the number of floors comes
-from the [building geometry calculation](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-39-param).
+from the [building geometry calculation](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-43-param).
 The height ratio is rounded to the nearest integer, with half floors rounded
 up. `IDEAL` cooling ignores this capacity limit.
 
 Both offline drivers use `teb_m_sys_rat` from `&tebparams` at cold start.
 The default is `0.0067` kg/(m² s) of building footprint, independent of
 the number of floors. In `src_dev`, a scalar applies to every cell and
-`teb_m_sys_rat(:)` supplies one value per cell. `parameters.csv` records the values
-at the start of each run segment.
+`teb_m_sys_rat(:)` supplies one value per cell.
+
+In `src_dev`, the four [cold-start inputs](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-43-param)
+remain in `BPARAMS` as the indoor and HVAC state evolves. On restart,
+`parameters.csv` still reports the original temperature, humidity input,
+capacity per unit floor area and rated flow by cell ID. If initial humidity
+was omitted, the metadata retains `XUNDEF`. The first forcing pressure
+determines the actual humidity at cold start. Continuations use the saved
+state, including the capacity already scaled by the number of floors.
 
 With `teb_ctype_bem='BEM'`, the rated flow must be finite and positive.
 Air mixing and heating divide by the flow even with `teb_lbem_ac=.FALSE.`.
@@ -827,8 +844,12 @@ the `0.80` m exchange and `0.10` m friction pair. To reproduce an old
 configuration with another exchange length and fixed `0.10` m friction,
 use its historical executable and parameter file.
 
-The `proxy_phu_*` inputs prescribe surface humidity for the internal proxies
-and their offline external-surface emulators.
+In `src_dev`, each `proxy_phu_*` key supplies one scalar relative humidity
+to the internal proxy and its offline external-surface emulator. The
+offline host uses the same garden and green roof roughness, albedo and
+emissivity arrays for the emulator and the step arguments. Coupled hosts
+continue to pass the [external surface fields](TEB_MSU_containers.md#511-ext--external-surfaces-teb_ext_surf_t-20-work)
+on each call.
 
 See the [garden and greenroof scheme description](schemes/TEB_MSU_garden_diagnostic_scheme.md)
 for exchange paths and surface budgets.
@@ -837,6 +858,8 @@ for exchange paths and surface budgets.
 
 Solar panels are enabled by `teb_lsolar_panel` with roof coverage
 `teb_fr_panel`. `SOLAR_PROD` is reported when this switch is enabled.
+For `src_dev` restarts with thermal panels, see the
+[daily accumulator limitation](TEB_MSU_containers.md#58-tpn--solar-panels-teb_panel_t-4-param--1-state).
 
 Road watering requires `teb_lroad_irrig=.TRUE.`. Both trees use the UTC
 month at the end of each model step to select the season. Both limiting
@@ -881,7 +904,7 @@ All three default to five. `teb_nfloor_layer` sets the common floor and
 internal mass dimension in `src_dev`. Its only supported value is `5`.
 In `src_ctrl` all four counts are fixed at five and the keys are unavailable.
 In `src_dev`, both `materials.csv` and the calculation use the floor profiles
-in [`BPARAMS`](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-39-param).
+in [`BPARAMS`](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-43-param).
 
 In both trees `urb_d_*` (layer thickness in m), `urb_hcap_*` (volumetric
 heat capacity in J/(m³ K)) and `urb_hcon_*` (conductivity in W/(m K)) follow
@@ -957,7 +980,7 @@ CSV fields are separated by semicolons.
 | `TEB_emu_b<B>_c<C>.csv` | `src_dev` | External-surface emulator diagnostics. |
 | `TEB_runoff_b<B>_c<C>.csv` | `src_dev` | Interval-mean road and roof runoff. |
 | `cells.csv` | `src_dev` | Cell IDs, storage positions and activity. |
-| `parameters.csv` | `src_dev` | Expanded per-cell configuration at the start of a run segment. |
+| `parameters.csv` | `src_dev` | Expanded per-cell configuration, including [original BEM inputs](#22-initial-conditions-and-bem) after restart. |
 | `materials.csv` | Both | Layer depths and thermal properties by block, original cell ID, surface and layer. |
 | `fields.csv` / `records.bin` | `src_dev` | Optional schema and full-precision API before/after dump. |
 

@@ -34,15 +34,17 @@
 !!        Separate inputs from derived geometry and neutral town lengths.
 !!        Set DOE-2 multipliers and latent heat fluxes with the inputs.
 !!        Own block inputs and copy a full cell profile into the column.
+!!        Carry vegetation, panel and road watering inputs with each block.
 !!------------------------------------------------------------------------------
 USE MODD_SURF_PAR, ONLY : XUNDEF
+USE MODD_PROXI_SVAT_PAR, ONLY : XZ0_GD, XZ0_GR
 USE YOMHOOK   ,ONLY : LHOOK,   DR_HOOK
 USE PARKIND1  ,ONLY : JPRB
 !
 IMPLICIT NONE
 !--------------------------------------------------------------------------
 
-PRIVATE :: XUNDEF, TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL
+PRIVATE :: XZ0_GD, XZ0_GR, XUNDEF, TEB_DEFAULT_D_RF, TEB_DEFAULT_D_RD, TEB_DEFAULT_D_WL
 
 ! Shared depth profiles when the host supplies no layer thicknesses.
 REAL, PARAMETER :: TEB_DEFAULT_D_RF(5) = [0.001, 0.098, 0.132, 0.098, 0.001]
@@ -90,6 +92,27 @@ TYPE TEB_PARAMS_INP_t
   REAL, ALLOCATABLE, DIMENSION(:,:)  :: XTC_WALL        ! Thermal conductivity of wall layers (W m-1 K-1)
   REAL, ALLOCATABLE, DIMENSION(:,:)  :: XD_WALL         ! Thickness of wall layers (m)
   REAL, ALLOCATABLE, DIMENSION(:)    :: XZ0_SNOW        ! Snow momentum roughness length (m)
+!
+! Garden and green roof properties by cell. Each proxy uses one humidity
+! for the entire block, including the offline external-surface emulator.
+!
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XZ0_GD          ! Garden momentum roughness length (m)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XALB_GD         ! Garden shortwave albedo (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XEMIS_GD        ! Garden longwave emissivity (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XZ0_GR          ! Green roof momentum roughness length (m)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XALB_GR         ! Green roof shortwave albedo (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XEMIS_GR        ! Green roof longwave emissivity (-)
+  REAL                               :: XPROXY_PHU_GDN = 0.7 ! Garden surface relative humidity (-)
+  REAL                               :: XPROXY_PHU_GRF = 0.7 ! Green roof surface relative humidity (-)
+!
+! Solar panel cover and road watering schedule
+!
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XFRAC_PANEL     ! Panel fraction of the roof (-)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XRD_START_MONTH ! First watering month in UTC (1-12)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XRD_END_MONTH   ! Last watering month in UTC (1-12)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XRD_START_HOUR  ! Start of watering in local solar time (h)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XRD_END_HOUR    ! End of watering in local solar time (h)
+  REAL, ALLOCATABLE, DIMENSION(:)    :: XRD_24H_IRRIG   ! Daily water per unit road area (L m-2)
 !
 ! Building use and unoccupied temperature offsets
 !
@@ -196,6 +219,18 @@ ALLOCATE(YTEB_PARAMS%XHC_WALL(KNVEC,KWALL_LAYER))
 ALLOCATE(YTEB_PARAMS%XTC_WALL(KNVEC,KWALL_LAYER))
 ALLOCATE(YTEB_PARAMS%XD_WALL(KNVEC,KWALL_LAYER))
 ALLOCATE(YTEB_PARAMS%XZ0_SNOW(KNVEC))
+ALLOCATE(YTEB_PARAMS%XZ0_GD(KNVEC))
+ALLOCATE(YTEB_PARAMS%XALB_GD(KNVEC))
+ALLOCATE(YTEB_PARAMS%XEMIS_GD(KNVEC))
+ALLOCATE(YTEB_PARAMS%XZ0_GR(KNVEC))
+ALLOCATE(YTEB_PARAMS%XALB_GR(KNVEC))
+ALLOCATE(YTEB_PARAMS%XEMIS_GR(KNVEC))
+ALLOCATE(YTEB_PARAMS%XFRAC_PANEL(KNVEC))
+ALLOCATE(YTEB_PARAMS%XRD_START_MONTH(KNVEC))
+ALLOCATE(YTEB_PARAMS%XRD_END_MONTH(KNVEC))
+ALLOCATE(YTEB_PARAMS%XRD_START_HOUR(KNVEC))
+ALLOCATE(YTEB_PARAMS%XRD_END_HOUR(KNVEC))
+ALLOCATE(YTEB_PARAMS%XRD_24H_IRRIG(KNVEC))
 ALLOCATE(YTEB_PARAMS%XRESIDENTIAL(KNVEC))
 ALLOCATE(YTEB_PARAMS%XDT_RES(KNVEC))
 ALLOCATE(YTEB_PARAMS%XDT_OFF(KNVEC))
@@ -217,6 +252,18 @@ IF (KROAD_LAYER == 5) YTEB_PARAMS%XD_ROAD(:,:) = SPREAD(TEB_DEFAULT_D_RD,1,KNVEC
 IF (KWALL_LAYER == 5) YTEB_PARAMS%XD_WALL(:,:) = SPREAD(TEB_DEFAULT_D_WL,1,KNVEC)
 YTEB_PARAMS%XDT_RES(:) = 0.
 YTEB_PARAMS%XDT_OFF(:) = 0.
+YTEB_PARAMS%XZ0_GD(:)           = XZ0_GD
+YTEB_PARAMS%XALB_GD(:)          = 0.15
+YTEB_PARAMS%XEMIS_GD(:)         = 0.98
+YTEB_PARAMS%XZ0_GR(:)           = XZ0_GR
+YTEB_PARAMS%XALB_GR(:)          = 0.15
+YTEB_PARAMS%XEMIS_GR(:)         = 0.98
+YTEB_PARAMS%XFRAC_PANEL(:)      = 0.
+YTEB_PARAMS%XRD_START_MONTH(:)  = 6.
+YTEB_PARAMS%XRD_END_MONTH(:)    = 8.
+YTEB_PARAMS%XRD_START_HOUR(:)   = 6.
+YTEB_PARAMS%XRD_END_HOUR(:)     = 9.
+YTEB_PARAMS%XRD_24H_IRRIG(:)    = 1.
 CALL TEB_PARAMS_SET_DEFAULTS(YTEB_PARAMS)
 END SUBROUTINE ALLOC_TEB_PARAMS_INP
 
@@ -261,7 +308,7 @@ END SUBROUTINE TEB_PARAMS_SET_DEFAULTS
 
 SUBROUTINE TEB_PARAMS_COPY_COLUMN(YDEST, KDEST, YSRC, KSRC)
 !! Copy inputs only. Array sections keep the destination allocation intact.
-TYPE(TEB_PARAMS_INP_t), INTENT(INOUT) :: YDEST  ! Replace cell KDEST and retain all other cells
+TYPE(TEB_PARAMS_INP_t), INTENT(INOUT) :: YDEST  ! Replace cell KDEST and the two shared humidities
 INTEGER, INTENT(IN)                   :: KDEST  ! Destination cell (one in the physics workspace)
 TYPE(TEB_PARAMS_INP_t), INTENT(IN)    :: YSRC   ! Source block with matching layer counts
 INTEGER, INTENT(IN)                   :: KSRC   ! Source cell
@@ -291,6 +338,21 @@ YDEST%XHC_WALL(KDEST,:)         = YSRC%XHC_WALL(KSRC,:)
 YDEST%XTC_WALL(KDEST,:)         = YSRC%XTC_WALL(KSRC,:)
 YDEST%XD_WALL(KDEST,:)          = YSRC%XD_WALL(KSRC,:)
 YDEST%XZ0_SNOW(KDEST)           = YSRC%XZ0_SNOW(KSRC)
+YDEST%XZ0_GD(KDEST)             = YSRC%XZ0_GD(KSRC)
+YDEST%XALB_GD(KDEST)            = YSRC%XALB_GD(KSRC)
+YDEST%XEMIS_GD(KDEST)           = YSRC%XEMIS_GD(KSRC)
+YDEST%XZ0_GR(KDEST)             = YSRC%XZ0_GR(KSRC)
+YDEST%XALB_GR(KDEST)            = YSRC%XALB_GR(KSRC)
+YDEST%XEMIS_GR(KDEST)           = YSRC%XEMIS_GR(KSRC)
+! The receiving block shares the source block's proxy settings.
+YDEST%XPROXY_PHU_GDN            = YSRC%XPROXY_PHU_GDN
+YDEST%XPROXY_PHU_GRF            = YSRC%XPROXY_PHU_GRF
+YDEST%XFRAC_PANEL(KDEST)        = YSRC%XFRAC_PANEL(KSRC)
+YDEST%XRD_START_MONTH(KDEST)    = YSRC%XRD_START_MONTH(KSRC)
+YDEST%XRD_END_MONTH(KDEST)      = YSRC%XRD_END_MONTH(KSRC)
+YDEST%XRD_START_HOUR(KDEST)     = YSRC%XRD_START_HOUR(KSRC)
+YDEST%XRD_END_HOUR(KDEST)       = YSRC%XRD_END_HOUR(KSRC)
+YDEST%XRD_24H_IRRIG(KDEST)      = YSRC%XRD_24H_IRRIG(KSRC)
 YDEST%XRESIDENTIAL(KDEST)       = YSRC%XRESIDENTIAL(KSRC)
 YDEST%XDT_RES(KDEST)            = YSRC%XDT_RES(KSRC)
 YDEST%XDT_OFF(KDEST)            = YSRC%XDT_OFF(KSRC)

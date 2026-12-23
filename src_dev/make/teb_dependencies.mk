@@ -124,14 +124,12 @@ $(OBJDIR)/wind_profile_wang.o: src_driver/wind_profile_wang.F90 \
     $(OBJDIR)/modd_surf_par.o
 
 $(OBJDIR)/garden.o: src_proxi_SVAT/garden.F90 \
-    $(OBJDIR)/modd_proxi_svat_par.o \
     $(OBJDIR)/modi_garden.o \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/mode_thermos.o
 
 $(OBJDIR)/greenroof.o: src_proxi_SVAT/greenroof.F90 \
     $(OBJDIR)/garden.o \
-    $(OBJDIR)/modd_proxi_svat_par.o \
     $(OBJDIR)/modd_csts.o \
     $(OBJDIR)/modd_type_date_surf.o \
     $(OBJDIR)/mode_thermos.o
@@ -174,6 +172,7 @@ $(OBJDIR)/modd_bem_optionn.o: src_struct/modd_bem_optionn.F90 \
     $(OBJDIR)/hook.o
 
 $(OBJDIR)/modd_bem_paramsn.o: src_struct/modd_bem_paramsn.F90 \
+    $(OBJDIR)/modd_surf_par.o \
     $(OBJDIR)/hook.o
 
 $(OBJDIR)/modd_bemn.o: src_struct/modd_bemn.F90 \
@@ -199,6 +198,7 @@ $(OBJDIR)/modd_teb_paneln.o: src_struct/modd_teb_paneln.F90 \
     $(OBJDIR)/hook.o
 
 $(OBJDIR)/modd_teb_paramsn.o: src_struct/modd_teb_paramsn.F90 \
+    $(OBJDIR)/modd_proxi_svat_par.o \
     $(OBJDIR)/modd_surf_par.o \
     $(OBJDIR)/hook.o
 
@@ -1050,7 +1050,7 @@ $(OFFLINE_OBJDIR)/teb_offline_host.o: src_offline/teb_offline_host.F90 \
     $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_csts.o $(OBJDIR)/modi_ini_csts.o \
     $(OBJDIR)/mode_thermos.o $(OBJDIR)/modi_garden.o \
-    $(OBJDIR)/garden.o $(OBJDIR)/modd_proxi_svat_par.o \
+    $(OBJDIR)/garden.o \
     $(OFFLINE_OBJDIR)/modd_forc_atm.o $(OFFLINE_OBJDIR)/ol_alloc_atm.o \
     $(OFFLINE_OBJDIR)/ol_read_atm.o $(OFFLINE_OBJDIR)/ol_time_interp_atm.o \
     $(OFFLINE_OBJDIR)/add_forecast_to_date_surf.o

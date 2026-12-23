@@ -17,12 +17,12 @@
 !!        Share CSV formatting while keeping emulator and runoff files local.
 !!        Report material profiles directly from both input blocks.
 !!        Use the main CSV cell selection for the two auxiliary streams.
+!!        Report original building inputs even after a restart.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_OUTPUT
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
 USE TEB_OFFLINE_HOST, ONLY: TEB_BLOCK, BLOCK_CONFIG, active
 USE TEB_CSV, ONLY: CSV_ADD, CSV_TIMESTAMP, CSV_MATERIAL_HEADER, WRITE_MATERIAL_PROFILE
-USE MODD_PROXI_SVAT_PAR, ONLY: proxy_phu_gdn, proxy_phu_grf
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: OUTPUT_FILES, OPEN_OFFLINE_OUTPUT, WRITE_OFFLINE_OUTPUT, CLOSE_OFFLINE_OUTPUT, WRITE_METADATA
@@ -238,8 +238,8 @@ DO b=1,SIZE(blocks)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_road_dir;',blocks(b)%TPARAMS%XROAD_DIR(j)
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_hroad_dir;',topts%CROAD_DIR
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_wall_opt;',topts%CWALL_OPT
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_ti_bld_init;',blocks(b)%teb_ti_bld(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_qi_bld_init;',blocks(b)%teb_qi_bld(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_ti_bld_init;',blocks(b)%BPARAMS%XTI_BLD_INIT(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_qi_bld_init;',blocks(b)%BPARAMS%XQI_BLD_INIT(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rf_so;',blocks(b)%TPARAMS%XALB_ROOF(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_rf_th;',blocks(b)%urb_alb_rf_th(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_rf;',blocks(b)%TPARAMS%XEMIS_ROOF(j)
@@ -272,8 +272,8 @@ DO b=1,SIZE(blocks)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_bem_inf;',blocks(b)%BPARAMS%XINF(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_bem_vent;',blocks(b)%BPARAMS%XV_VENT(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_bem_cop;',blocks(b)%BPARAMS%XCOP_RAT(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_cap_sys_rat;',blocks(b)%teb_cap_sys_rat(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_m_sys_rat;',blocks(b)%teb_m_sys_rat(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_cap_sys_rat;',blocks(b)%BPARAMS%XCAP_SYS_RAT_INIT(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_m_sys_rat;',blocks(b)%BPARAMS%XM_SYS_RAT_INIT(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_cap_sys_heat;',blocks(b)%BPARAMS%XCAP_SYS_HEAT(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';ahf_traffic;',blocks(b)%TPARAMS%XH_TRAFFIC_MEAN(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';ahf_industry;',blocks(b)%TPARAMS%XH_INDUSTRY(j)
@@ -283,29 +283,29 @@ DO b=1,SIZE(blocks)
     END DO
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lgarden;',topts%LGARDEN
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_type_garden;',topts%CTYPE_GARDEN
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_gdn;',blocks(b)%teb_z0_gd(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_gdn;',blocks(b)%TPARAMS%XZ0_GD(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_o_z0h_gdn;',blocks(b)%urb_z0_o_z0h_gdn(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_gdn;',blocks(b)%teb_alb_gd(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_gdn;',blocks(b)%teb_emis_gd(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_gdn;',blocks(b)%TPARAMS%XALB_GD(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_gdn;',blocks(b)%TPARAMS%XEMIS_GD(j)
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lgreenroof;',topts%LGREENROOF
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_type_greenroof;',topts%CTYPE_GREENROOF
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_frac_gr;',blocks(b)%TPARAMS%XGREENROOF(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_grf;',blocks(b)%teb_z0_gr(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_grf;',blocks(b)%TPARAMS%XZ0_GR(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_o_z0h_grf;',blocks(b)%urb_z0_o_z0h_grf(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_grf;',blocks(b)%teb_alb_gr(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_grf;',blocks(b)%teb_emis_gr(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';proxy_phu_gdn;',proxy_phu_gdn
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';proxy_phu_grf;',proxy_phu_grf
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_grf;',blocks(b)%TPARAMS%XALB_GR(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_grf;',blocks(b)%TPARAMS%XEMIS_GR(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';proxy_phu_gdn;',blocks(b)%TPARAMS%XPROXY_PHU_GDN
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';proxy_phu_grf;',blocks(b)%TPARAMS%XPROXY_PHU_GRF
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lsolar_panel;',topts%LSOLAR_PANEL
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_fr_panel;',blocks(b)%teb_fr_panel(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_fr_panel;',blocks(b)%TPARAMS%XFRAC_PANEL(j)
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lroad_irrig;',topts%LROAD_IRRIG
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_start_m;', &
-      blocks(b)%teb_rd_irrig_start_m(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_end_m;',blocks(b)%teb_rd_irrig_end_m(j)
+      blocks(b)%TPARAMS%XRD_START_MONTH(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_end_m;',blocks(b)%TPARAMS%XRD_END_MONTH(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_start_h;', &
-      blocks(b)%teb_rd_irrig_start_h(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_end_h;',blocks(b)%teb_rd_irrig_end_h(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_sum;',blocks(b)%teb_rd_irrig_sum(j)
+      blocks(b)%TPARAMS%XRD_START_HOUR(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_end_h;',blocks(b)%TPARAMS%XRD_END_HOUR(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_rd_irrig_sum;',blocks(b)%TPARAMS%XRD_24H_IRRIG(j)
     WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_utc_hour;',blocks(b)%TPARAMS%NUTC_HOUR(j)
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lshade;',bopts%LSHADE
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';urb_z0_town;',town_specs(1)
