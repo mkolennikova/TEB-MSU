@@ -8,7 +8,9 @@ to both trees. `&teboffline` sets `nvec=1` and `dt=300.`.
 `&tebopts` explicitly sets `teb_lcbs_scheme=.FALSE.`,
 exchange algorithms and road, roof and town thermal roughness rules.
 `&tebparams` contains the momentum roughness lengths. The shared fixture
-omits the vegetation ratios, retaining the garden default of 4 in both trees.
+omits the vegetation ratios. Both trees use a physical ratio of 4.
+For enabled external surfaces `src_dev` selects `'EXT'` and its offline
+emulator supplies that ratio.
 The garden ratio bounds tests use `urb_z0_o_z0h_gdn` in `&tebparams` for
 `src_ctrl` and `teb_ctype_z0_o_z0h_gdn` in `&tebopts` for `src_dev`.
 For every comparison case, the

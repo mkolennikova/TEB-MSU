@@ -129,8 +129,12 @@ and external vegetation fields. Use
 [CSV initialization](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
 once per run.
 
-Hosts selecting `'EXTERNAL'` supply the garden or greenroof `z0/z0h`
-ratio arrays for each step. See the [vegetation input rules](docs/TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes).
+In `src_dev` a `-1` in a garden or greenroof roughness, albedo or emissivity
+field selects the host value for that cell. Physical values override the
+host field. For each enabled external surface the namelist defaults to
+host properties and an `'EXT'` rule for `z0/z0h`. Supply its ratio array on
+every call or set a fixed ratio in `&tebopts`. See the
+[vegetation input and migration rules](docs/TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes).
 
 Call `teb_finalize()` at host shutdown to close diagnostic files and release the
 workspace. It is safe before initialization and on repeated calls, and leaves

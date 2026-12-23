@@ -690,8 +690,6 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'urb_z0_snow': [.001 + .0005*j for j in range(7)],
             'urb_z0_gdn': [.05 + .02*j for j in range(7)],
             'urb_z0_grf': [.01 + .005*j for j in range(7)],
-            'urb_z0_o_z0h_gdn': [1. + j for j in range(7)],
-            'urb_z0_o_z0h_grf': [8. - j for j in range(7)],
             'urb_alb_gdn': [.1 + .02*j for j in range(7)],
             'urb_emis_gdn': [.98 - .01*j for j in range(7)],
             'urb_alb_grf': [.2 - .01*j for j in range(7)],
@@ -703,7 +701,11 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                       proxy_phu_gdn='.63', proxy_phu_grf='.81',
                       teb_lsolar_panel='T', teb_lroad_irrig='T',
                       teb_fai=fai)
-        common.update(teb_ctype_z0_o_z0h_gdn="'EXTERNAL'", teb_ctype_z0_o_z0h_grf="'EXTERNAL'")
+        # Mix host sources and overrides independently, including after permutation.
+        vegetation = [f'urb_{prop}_{s}' for s in ('gdn', 'grf') for prop in ('z0', 'alb', 'emis')]
+        for index, key in enumerate(vegetation):
+            series[key][index] = -1.
+        common.update(teb_ctype_z0_o_z0h_gdn="'EXT'", teb_ctype_z0_o_z0h_grf='-1')
         parameters = dict(common, **{name + '(:)': ', '.join(map(repr, values))
                                     for name, values in series.items()})
         cfg = dict(nvec=7, nblocks=2, nsteps=0, profile='COMBINED_EXT',
@@ -765,6 +767,15 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                 continue
             if left[0] != whole[0] or right[0] != whole[0] or left + right[1:] != whole:
                 raise AssertionError(f'CSV restart changed output or an interval accumulator: {name.name}')
+        for run in (block, resumed):
+            with (run.directory/'parameters.csv').open(newline='') as stream:
+                saved = {(int(r['block']), int(r['cell']), r['parameter']): float(r['value'])
+                         for r in csv.DictReader(stream, delimiter=';') if r['parameter'] in vegetation}
+            expected = {(b, cell, key): series[key][cell-1] for b in (1, 2)
+                        for cell in range(1, 8) for key in vegetation}
+            if saved != expected:
+                raise AssertionError('Vegetation source changed by cell ID')
+        self.record('vegetation_sources_survive_restart', nvec=7, nblocks=2, permute_step=6)
         # The four BEM inputs follow the saved IDs. Updated indoor state and
         # capacity per building footprint belong only in the INOUT packet.
         def initial_inputs(run):
@@ -856,48 +867,60 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
     def thermal_roughness(self):
         keys = ['teb_ctype_z0_o_z0h_' + s for s in ('rd', 'rf', 'town', 'gdn', 'grf')]
         cfg = dict(nvec=2, nsteps=4, profile='COMBINED_EXT', model_log=True)
-        defaults = self.run(**cfg, parameters=dict.fromkeys(keys))
-        explicit = self.run(**cfg)
-        self.comparisons += compare_reference(explicit, {1: defaults, 2: defaults})
-        with (defaults.directory/'parameters.csv').open(newline='') as stream:
-            rows = {(int(r['cell']), r['parameter']): r['value'] for r in csv.DictReader(stream, delimiter=';')}
-        for cell in (1, 2):
-            if [float(rows[cell, k]) for k in keys] != [200., 200., 200., 4., 4.]:
-                raise AssertionError('Missing or incorrect thermal roughness defaults')
-        self.record('thermal_roughness_defaults', nvec=2)
+        properties = {'urb_z0_gdn': .10, 'urb_z0_grf': .01, 'urb_alb_gdn': .15, 'urb_alb_grf': .15,
+                      'urb_emis_gdn': .98, 'urb_emis_grf': .98}
+        for profile, garden, roof in (('DEF', False, False), ('COMBINED_EXT', True, True),
+                                      ('GARDEN_NEU', True, False), ('ROOF_EXT', False, True)):
+            omitted = dict.fromkeys(keys)
+            if profile == 'DEF':
+                omitted.update(teb_ctype_garden="'EXT'", teb_ctype_greenroof="'EXT_NEU'")
+            run = self.run(**dict(cfg, profile=profile), parameters=omitted)
+            with (run.directory/'parameters.csv').open(newline='') as stream:
+                rows = {(int(r['cell']), r['parameter']): r['value'] for r in csv.DictReader(stream, delimiter=';')}
+            for cell in (1, 2):
+                if [float(rows[cell, k]) for k in keys[:3]] != [200.] * 3:
+                    raise AssertionError('Incorrect dry surface defaults')
+                for suffix, option, active in (('gdn', keys[3], garden), ('grf', keys[4], roof)):
+                    if rows[cell, option] != ('EXT' if active else '4'):
+                        raise AssertionError(f'Wrong {profile} default for {option}')
+                    for key, value in properties.items():
+                        if key.endswith(suffix) and float(rows[cell, key]) != (-1. if active else value):
+                            raise AssertionError(f'Wrong {profile} default for {key}')
+        self.record('thermal_roughness_defaults', nvec=2, profiles=4)
 
         for mode in ('EXT', 'EXT_NEU'):
-            surface = dict(teb_ctype_garden=repr(mode), teb_ctype_greenroof=repr(mode),
-                           urb_z0_gdn='0.1', urb_z0_grf='0.01')
+            surface = dict(teb_ctype_garden=repr(mode), teb_ctype_greenroof=repr(mode))
+            fixed = self.run(**cfg, parameters={**surface, **{k: str(v) for k, v in properties.items()}})
+            for selector in (None, "'EXT'", '-1', '-1.0', "'-1'"):
+                parameters = {**surface, keys[3]: selector, keys[4]: selector}
+                if selector is not None:
+                    parameters.update(dict.fromkeys(properties, '-1'))
+                run = self.run(**cfg, parameters=parameters)
+                self.comparisons += compare_reference(run, {1: fixed, 2: fixed})
+                if (run.directory/'records.bin').read_bytes() != (fixed.directory/'records.bin').read_bytes():
+                    raise AssertionError(f'Nonphysical emulator inputs for {mode} {selector}')
+                for name in fixed.directory.glob('TEB_*.csv'):
+                    if name.read_bytes() != (run.directory/name.name).read_bytes():
+                        raise AssertionError(f'External defaults disagree in {mode}: {name.name}')
+            # The same ratio applies to different roughness lengths in each column.
+            surface.update({'urb_z0_gdn(:)': '-1., .18', 'urb_z0_grf(:)': '.02, -1.',
+                            'urb_alb_gdn(:)': '0., -1.', 'urb_emis_grf(:)': '-1., 1.'})
             values = dict(zip(keys, ('8.0e1', '90', '100.0', '1.0', '5.0')))
             numeric = self.run(**cfg, parameters={**surface, **values})
-            quoted = self.run(**cfg, parameters={**surface, **dict(zip(keys, ("'80'", "'90'", "'100'", "'1'", "'5'")))})
-            equivalent = [quoted]
-            for suffix in ('', '(:)'):
-                equivalent.append(self.run(**cfg, parameters={
-                    **surface, **values, keys[3]: "'EXTERNAL'", keys[4]: "'EXTERNAL'",
-                    'urb_z0_o_z0h_gdn' + suffix: '1.' if not suffix else '1., 1.',
-                    'urb_z0_o_z0h_grf' + suffix: '5.' if not suffix else '5., 5.'}))
-            for run in equivalent:
-                self.comparisons += compare_reference(run, {1: numeric, 2: numeric})
-                for name in numeric.directory.glob('TEB_*.csv'):
-                    if name.read_bytes() != (run.directory/name.name).read_bytes():
-                        raise AssertionError(f'Thermal rules disagree in {mode}: {name.name}')
-            # The original cell ID selects the two independent ratio lists.
-            mixed = self.run(**cfg, parameters={
-                **surface, keys[3]: "'EXTERNAL'", keys[4]: "'EXTERNAL'",
-                'urb_z0_o_z0h_gdn(:)': '1., 8.', 'urb_z0_o_z0h_grf(:)': '5., 1.'})
+            quoted = self.run(**cfg, parameters={**surface, **{k: repr(v) for k, v in values.items()}})
+            self.comparisons += compare_reference(quoted, {1: numeric, 2: numeric})
             for cell in (1, 2):
-                with (mixed.directory/f'TEB_output_b1_c{cell}.csv').open(newline='') as stream:
+                with (numeric.directory/f'TEB_output_b1_c{cell}.csv').open(newline='') as stream:
                     rows = list(csv.DictReader(stream, delimiter=';'))
                 if len(rows) != cfg['nsteps']:
                     raise AssertionError('Missing vegetation exchange diagnostics')
                 for row in rows:
                     for branch in ('GARDEN_CAN', 'GARDEN_ATM', 'GREENROOF_ATM'):
-                        z0, ratio = (.01, (5., 1.)[cell-1]) if branch == 'GREENROOF_ATM' else (.1, (1., 8.)[cell-1])
-                        if float(row['ZZ0H_' + branch]) != z0 / ratio:
-                            raise AssertionError(f'Wrong external ratio in {mode} {branch} cell {cell}')
-                        if mode == 'EXT_NEU' and ratio == 1. and row['PCD_' + branch] != row['PCH_' + branch]:
+                        roof = branch == 'GREENROOF_ATM'
+                        z0 = ((.02, .01) if roof else (.10, .18))[cell-1]
+                        if float(row['ZZ0H_' + branch]) != z0 / (5. if roof else 1.):
+                            raise AssertionError(f'Wrong roughness in {mode} {branch} cell {cell}')
+                        if mode == 'EXT_NEU' and not roof and row['PCD_' + branch] != row['PCH_' + branch]:
                             raise AssertionError(f'Neutral coefficients differ at unit ratio for {branch}')
             self.record('thermal_ratio_literals_and_external_data', model=mode, nvec=2)
 
@@ -1377,22 +1400,20 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'long_selector': ("&teboffline nvec=3 / &tebopts teb_ctype_bem='BEM_extra' / &tebparams /", 'length'),
             'invalid_thermal_ratio': (
                 "&tebopts teb_ctype_z0_o_z0h_gdn=1.e30 / &tebparams /", 'below XUNDEF'),
-            'short_thermal_ratio_list': (
-                "&teboffline nvec=3 / &tebopts teb_lgreenroof=T,teb_ctype_greenroof='EXT',teb_ctype_z0_o_z0h_grf='EXTERNAL' / "
-                "&tebparams urb_z0_o_z0h_grf(:)=3.,4. /", 'expected exactly 3'),
-            'invalid_thermal_ratio_list_value': (
-                "&teboffline nvec=3 / &tebopts teb_lgarden=T,teb_ctype_garden='EXT_NEU',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
-                "&tebparams urb_z0_o_z0h_gdn(:)=1.,0.5,4. /", 'finite ratio >= 1'),
-            'external_missing': (
-                "&tebopts teb_lgarden=T,teb_ctype_garden='EXT',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
-                "&tebparams /", 'requires &tebparams urb_z0_o_z0h_gdn'),
+            'removed_garden_ratio_list': (
+                "&teboffline nvec=2 / &tebopts teb_lgarden=T,teb_ctype_garden='EXT' / "
+                "&tebparams urb_z0_o_z0h_gdn(:)=1.,4. /", 'use &tebopts teb_ctype_z0_o_z0h_gdn'),
+            'removed_roof_ratio_list': (
+                "&teboffline nvec=2 / &tebopts teb_lgreenroof=T,teb_ctype_greenroof='EXT_NEU' / "
+                "&tebparams urb_z0_o_z0h_grf(:)=3.,4. /", 'use &tebopts teb_ctype_z0_o_z0h_grf'),
             'external_disabled': (
-                "&tebopts teb_lgreenroof=F,teb_ctype_greenroof='EXT',teb_ctype_z0_o_z0h_grf='EXTERNAL' / "
-                "&tebparams urb_z0_o_z0h_grf=4. /", 'enabled EXT or EXT_NEU'),
+                "&tebopts teb_lgreenroof=F,teb_ctype_greenroof='EXT',teb_ctype_z0_o_z0h_grf='EXT' / "
+                "&tebparams /", 'enabled EXT or EXT_NEU'),
             'external_proxy': (
-                "&tebopts teb_lgarden=T,teb_ctype_garden='PROXY_NEW',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
-                "&tebparams urb_z0_o_z0h_gdn=4. /", 'enabled EXT or EXT_NEU'),
-            'external_road': ("&tebopts teb_ctype_z0_o_z0h_rd='EXTERNAL' / &tebparams /", 'KANDA07 or BRUT82'),
+                "&tebopts teb_lgarden=T,teb_ctype_garden='PROXY_NEW',teb_ctype_z0_o_z0h_gdn=-1 / "
+                "&tebparams /", 'enabled EXT or EXT_NEU'),
+            'external_road': ("&tebopts teb_ctype_z0_o_z0h_rd='EXT' / &tebparams /", 'KANDA07 or BRUT82'),
+            'external_roof': ("&tebopts teb_ctype_z0_o_z0h_rf=-1 / &tebparams /", 'KANDA07 or BRUT82'),
             'garden_legacy_ratio': ("&tebopts / &tebparams urb_z0_o_z0h_gdn=4. /",
                                     'use &tebopts teb_ctype_z0_o_z0h_gdn'),
             'greenroof_conflict': ("&tebopts teb_ctype_z0_o_z0h_grf=3 / &tebparams urb_z0_o_z0h_grf=4. /",
@@ -1466,6 +1487,19 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             for suffix, bad in (('zero', '0.'), ('negative', '-.1'), ('nan', 'NaN'), ('inf', 'Inf')):
                 cases[key + '_cell_' + suffix] = (f'&teboffline nvec=3 / &tebparams {key}(:)=.05,{bad},.07 /',
                                                  'cell=2')
+        for suffix, model in (('gdn', 'garden'), ('grf', 'greenroof')):
+            switch = f"teb_l{model}=T,teb_ctype_{model}='EXT'"
+            cases['old_external_' + suffix] = (
+                f"&tebopts {switch},teb_ctype_z0_o_z0h_{suffix}='EXTERNAL' / &tebparams /", "Use 'EXT'")
+            for prop, bad in (('z0', '0.'), ('alb', '1.'), ('emis', '0.')):
+                key = f'urb_{prop}_{suffix}'
+                cases['disabled_' + key] = (
+                    f"&tebopts teb_l{model}=F,teb_ctype_{model}='EXT' / &tebparams fr_garden=0.,{key}=-1 /", key)
+                cases['internal_' + key] = (
+                    f"&tebopts teb_l{model}=T,teb_ctype_{model}='PROXY_OLD' / &tebparams {key}=-1 /", key)
+                for value in (bad, '-2.'):
+                    cases['ext_' + key + value.rstrip('.')] = (
+                        f'&teboffline nvec=2 / &tebopts {switch} / &tebparams {key}(:)=-1,{value} /', 'cell=2')
         for key in ('teb_itype_bem', 'teb_itype_natvent', 'teb_itype_bem_cool',
                     'teb_itype_bem_heat', 'teb_itype_wind', 'teb_type_garden', 'teb_type_greenroof'):
             cases['legacy_key_' + key] = (f"&tebopts {key}='DEF' / &tebparams /", key)

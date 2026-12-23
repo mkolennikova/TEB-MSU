@@ -385,8 +385,10 @@ def main(argv=None) -> int:
     options = read_model_namelist(base)['tebopts']
     ratio = options.get('teb_ctype_z0_o_z0h_gdn', 4.0)
     if ratio == 'EXTERNAL':
+        raise ValueError('EXTERNAL was removed. Use a fixed garden ratio for proxy comparisons.')
+    z0h_ratio = -1. if ratio == 'EXT' else float(str(ratio).replace('D', 'E').replace('d', 'e'))
+    if z0h_ratio == -1.:
         raise ValueError('Garden proxy comparisons require a constant teb_ctype_z0_o_z0h_gdn')
-    z0h_ratio = float(str(ratio).replace('D', 'E').replace('d', 'e'))
 
     out_root.mkdir(parents=True, exist_ok=True)
     (out_root / 'namelists').mkdir(exist_ok=True)

@@ -96,8 +96,8 @@ for reading `&tebopts` in a coupled host.
 | `teb_ctype_z0_o_z0h_rd` | Number or string | Ratio >= 1 or `'KANDA07'` / `'BRUT82'` | `'200'` | — | Road thermal roughness for canyon exchange and direct atmosphere exchange in `src_dev`. |
 | `teb_ctype_z0_o_z0h_rf` | Number or string | Ratio >= 1 or `'KANDA07'` / `'BRUT82'` | `'200'` | — | Roof thermal roughness in `URBAN_EXCH_COEF`. |
 | `teb_ctype_z0_o_z0h_town` | Number or string | Ratio >= 1 or `'KANDA07'` / `'BRUT82'` | `'200'` | — | Thermal roughness for the bulk town drag coefficients `PCD` and `PCDN`. |
-| `teb_ctype_z0_o_z0h_gdn` | Number or string | `1 <= R < XUNDEF` or `'EXTERNAL'` | `4` | — | Garden ratio or [external source](#25-garden-and-greenroof-schemes) in `src_dev` only. |
-| `teb_ctype_z0_o_z0h_grf` | Number or string | `1 <= R < XUNDEF` or `'EXTERNAL'` | `4` | — | Greenroof ratio or [external source](#25-garden-and-greenroof-schemes) in `src_dev` only. |
+| `teb_ctype_z0_o_z0h_gdn` | Number or string | `1 <= R < XUNDEF`, `'EXT'` or `-1` | `4` or `'EXT'` | — | Garden ratio or [external source](#25-garden-and-greenroof-schemes) in `src_dev` only. |
+| `teb_ctype_z0_o_z0h_grf` | Number or string | `1 <= R < XUNDEF`, `'EXT'` or `-1` | `4` or `'EXT'` | — | Greenroof ratio or [external source](#25-garden-and-greenroof-schemes) in `src_dev` only. |
 | `teb_ctype_wind` | Character | `'DEF'` / `'WANG'` | `'DEF'` | — | Canopy wind scheme; [wind notes](#24-cbs-and-canopy-wind). |
 | `teb_ctype_garden` | Character | `'PROXY_NEW'` / `'PROXY_OLD'` / `'EXT'` / `'EXT_NEU'` | `'PROXY_NEW'` | — | [Garden scheme](#25-garden-and-greenroof-schemes). |
 | `teb_ctype_greenroof` | Character | `'PROXY_NEW'` / `'PROXY_OLD'` / `'EXT'` / `'EXT_NEU'` | `'PROXY_NEW'` | — | [Greenroof scheme](#25-garden-and-greenroof-schemes). |
@@ -152,12 +152,13 @@ in the key and `ROOF`, `ROAD` or `WALL` in the component.
 | `teb_ti_bld_init`, `teb_qi_bld_init` | `BPARAMS` | `XTI_BLD_INIT`, `XQI_BLD_INIT` |
 | `teb_cap_sys_rat`, `teb_m_sys_rat` | `BPARAMS` | `XCAP_SYS_RAT_INIT`, `XM_SYS_RAT_INIT` |
 
-The external ratios `urb_z0_o_z0h_gdn` and `urb_z0_o_z0h_grf` still supply
-the [external surface arguments](#25-garden-and-greenroof-schemes).
+In `src_dev` the [vegetation source rules](#25-garden-and-greenroof-schemes)
+use six `TPARAMS` properties and two `TOPTS` ratio selectors. The offline
+emulator supplies the host fields separately.
 The remaining [TEB](TEB_MSU_containers.md#53-tparams--teb-parameters-teb_params_t-56-param--4-flux)
 and [BEM](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-43-param)
 inputs have allocation defaults and no namelist keys. The tables below
-give the offline defaults. The API accepts resolved values in cell order.
+give the offline defaults. The API accepts values and source requests in cell order.
 
 #### 1.2.1 Basic Building Characteristics
 
@@ -254,18 +255,23 @@ supply three arrays of length `nvec`.
 
 #### 1.2.7 Green Infrastructure
 
+In `src_dev` the second default in each pair applies to an enabled `EXT`
+or `EXT_NEU` surface. Only these surfaces accept `-1` for the six
+[properties supplied by the host](#25-garden-and-greenroof-schemes).
+In `src_ctrl` use the physical ranges and the first default, subject to
+the separate garden roughness defaults described in that section.
+
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
 | `fr_garden` | Real | [0, 1] | `0.2` | ✓ | Garden area fraction. Set to zero when `teb_lgarden` is false. |
-| `urb_z0_gdn` | Real | m, > 0 | `0.1` | ✓ | Garden momentum roughness; [surface properties](#25-garden-and-greenroof-schemes). |
-| `urb_z0_o_z0h_gdn` | Real | `1 <= R < XUNDEF` in `src_dev` | Required for `'EXTERNAL'` only | ✓ | Offline garden ratios in `src_dev`. In `src_ctrl` this remains a scalar ratio >= 1 with default `4.0`. |
-| `urb_alb_gdn` | Real | [0, 1) | `0.15` | ✓ | Garden albedo. |
-| `urb_emis_gdn` | Real | (0, 1] | `0.98` | ✓ | Garden emissivity. |
+| `urb_z0_gdn` | Real | m, > 0 or `-1` | `0.1` / `-1` | ✓ | Garden momentum roughness. |
+| `urb_z0_o_z0h_gdn` | Real | Ratio >= 1 | `4.0` | — | Scalar garden ratio in `src_ctrl` only. |
+| `urb_alb_gdn` | Real | [0, 1) or `-1` | `0.15` / `-1` | ✓ | Garden albedo. |
+| `urb_emis_gdn` | Real | (0, 1] or `-1` | `0.98` / `-1` | ✓ | Garden emissivity. |
 | `teb_frac_gr` | Real | [0, 1] | `0.0` | ✓ | Greenroof fraction of roofs. Set to zero when `teb_lgreenroof` is false. |
-| `urb_z0_grf` | Real | m, > 0 | `0.01` | ✓ | Greenroof momentum roughness. |
-| `urb_alb_grf` | Real | [0, 1) | `0.15` | ✓ | Greenroof albedo. |
-| `urb_emis_grf` | Real | (0, 1] | `0.98` | ✓ | Greenroof emissivity. |
-| `urb_z0_o_z0h_grf` | Real | `1 <= R < XUNDEF` | Required for `'EXTERNAL'` only | ✓ | Offline greenroof ratios in `src_dev` only. |
+| `urb_z0_grf` | Real | m, > 0 or `-1` | `0.01` / `-1` | ✓ | Greenroof momentum roughness. |
+| `urb_alb_grf` | Real | [0, 1) or `-1` | `0.15` / `-1` | ✓ | Greenroof albedo. |
+| `urb_emis_grf` | Real | (0, 1] or `-1` | `0.98` / `-1` | ✓ | Greenroof emissivity. |
 | `proxy_phu_gdn` | Real | 0 < PHU <= 1 | `0.7` | — | Garden proxy surface relative humidity in `src_dev`. |
 | `proxy_phu_grf` | Real | 0 < PHU <= 1 | `0.7` | — | Greenroof proxy surface relative humidity in `src_dev`. |
 
@@ -777,37 +783,41 @@ used by TEB on the next model substep; `EXT_NEU` exposes the neutral
 coefficients used by these emulators. The garden exchanges with canyon air
 and, with CBS, with the atmosphere; the greenroof exchanges at roof level.
 
-Surface albedo, emissivity and momentum roughness apply to the selected
-surface model. Roughness must be positive, albedo must be in `[0,1)` and
-emissivity in `(0,1]`. In `src_dev`, garden and greenroof momentum
-roughness must also be below `XUNDEF`.
+**Selecting a source in `src_dev`**
 
-**Thermal roughness in `src_dev`.** Set `teb_ctype_z0_o_z0h_gdn` and
-`teb_ctype_z0_o_z0h_grf` independently in `&tebopts`. Each selects the
-source of the dimensionless ratio `R=z0/z0h`. TEB computes `z0h=z0/R`.
-Each ratio must be finite and satisfy `1 <= R < XUNDEF`.
+The garden and greenroof make independent choices. A surface is external
+when its switch is true and its scheme is `'EXT'` or `'EXT_NEU'`.
+For that surface each omitted `urb_z0_*`, `urb_alb_*` or `urb_emis_*`
+key defaults to `-1`. An internal or disabled surface uses the physical
+defaults in [§1.2.7](#127-green-infrastructure) and rejects `-1`.
 
-- A number or quoted number sets one ratio for all cells, by default
-  `4` for each surface. This works with `PROXY_NEW`, `EXT` and `EXT_NEU`.
-  The fixed Bowen balance in `PROXY_OLD` ignores the ratio.
-- `'EXTERNAL'` requires the corresponding surface to be enabled and set
-  to `'EXT'` or `'EXT_NEU'`. A [coupled host](TEB_MSU_containers.md#3-container-layer-teb_host-module)
-  supplies the ratios for each call. The offline emulator requires
-  `urb_z0_o_z0h_gdn` or `urb_z0_o_z0h_grf` in `&tebparams`, respectively.
-  Supply one number or exactly `nvec` numbers with `(:)` in input-cell order.
-  The emulator and the exchange diagnostics use the same ratios.
+- In `&tebparams`, `-1` selects the corresponding host field on every call.
+  A physical value takes precedence over the host field. Each of the six
+  keys accepts a scalar or `(:)` with exactly `nvec` entries in original
+  cell order. The two sources may be mixed within a list.
+- In `&tebopts`, `teb_ctype_z0_o_z0h_gdn` and `teb_ctype_z0_o_z0h_grf`
+  each set one rule for the block. An external surface defaults to `'EXT'`.
+  The numeric forms `-1`, `-1.0` and `'-1'` select the same source.
+  A [coupled host](TEB_MSU_containers.md#3-container-layer-teb_host-module)
+  supplies a ratio per cell on every call. Internal and disabled surfaces
+  default to `4` and reject a host request. A number or quoted number
+  sets one fixed ratio for any surface scheme.
 
-**Migrating older files.** Move a fixed ratio from `&tebparams` to its
-`teb_ctype_z0_o_z0h_*` option and remove the old assignment. Keeping
-a ratio in `&tebparams` without the matching `'EXTERNAL'` selector is
-an error. Cell lists are available only for external surfaces.
-Proxy simulations use one fixed ratio per surface.
-Changing the parameter file also changes its [restart checksum](#21-input-rules).
-Use migrated settings for a new run. To finish a run that used the old
-vegetation keys, keep its original executable and parameter file.
+The selected values must be finite, with `0 < z0 < XUNDEF` in metres,
+albedo in `[0,1)`, emissivity in `(0,1]` and the dimensionless ratio
+`1 <= R < XUNDEF`. An invalid selected value stops the run. An unused
+host value is ignored. TEB computes `z0h=z0/R` using the two independent
+choices. The fixed Bowen balance in `PROXY_OLD` ignores the ratio.
 
-In this `src_dev` example, the garden ratio varies by cell and the greenroof
-ratio is shared.
+The offline emulator supplies `0.10` m for garden roughness, `0.01` m for
+greenroof roughness, `0.15` for albedo, `0.98` for emissivity and `4` for
+the ratio wherever host data are requested. It also uses any explicit
+physical overrides. Each surface has one emulator ratio for the block.
+
+In this example, garden roughness comes from the host in cells 1 and 3
+and is fixed at 0.18 m in cell 2. All cells use a garden albedo of 0.20.
+Garden emissivity and the greenroof properties use the host defaults.
+The greenroof uses a fixed ratio of 6.
 
 ```fortran
 &teboffline
@@ -816,17 +826,28 @@ ratio is shared.
 &tebopts
   teb_lgarden = .TRUE.,
   teb_ctype_garden = 'EXT',
-  teb_ctype_z0_o_z0h_gdn = 'EXTERNAL',
+  teb_ctype_z0_o_z0h_gdn = 'EXT',
   teb_lgreenroof = .TRUE.,
   teb_ctype_greenroof = 'EXT_NEU',
-  teb_ctype_z0_o_z0h_grf = 4.0,
+  teb_ctype_z0_o_z0h_grf = 6.0,
 /
 &tebparams
   fr_garden = 0.2,
   teb_frac_gr = 0.25,
-  urb_z0_o_z0h_gdn(:) = 4.0, 6.0, 8.0,
+  urb_z0_gdn(:) = -1., 0.18, -1.,
+  urb_alb_gdn = 0.20,
 /
 ```
+
+**Migrating older `src_dev` files**
+
+Replace `'EXTERNAL'` with `'EXT'` and remove `urb_z0_o_z0h_gdn` and
+`urb_z0_o_z0h_grf` from `&tebparams`. Move a constant ratio to the
+corresponding `teb_ctype_z0_o_z0h_*` option in `&tebopts`. Cell-dependent
+ratios require the coupled API. The offline emulator no longer accepts
+ratio lists. Changing the parameter file changes its
+[restart checksum](#21-input-rules). Finish an existing run that uses
+removed inputs with its original executable and file.
 
 In `src_ctrl`, `PROXY_NEW` and `PROXY_OLD` share the fixed-Bowen-ratio
 formulation. `EXT` and `EXT_NEU` select the same external mode with the offline
@@ -844,11 +865,9 @@ the `0.80` m exchange and `0.10` m friction pair. To reproduce an old
 configuration with another exchange length and fixed `0.10` m friction,
 use its historical executable and parameter file.
 
-In `src_dev`, each `proxy_phu_*` key supplies one scalar relative humidity
-to the internal proxy and its offline external-surface emulator. The
-offline host uses the same garden and green roof roughness, albedo and
-emissivity arrays for the emulator and the step arguments. Coupled hosts
-continue to pass the [external surface fields](TEB_MSU_containers.md#511-ext--external-surfaces-teb_ext_surf_t-20-work)
+In `src_dev` each `proxy_phu_*` key supplies one scalar relative humidity
+to the internal proxy and its offline external-surface emulator. A coupled
+host continues to pass the [external surface fields](TEB_MSU_containers.md#511-ext--external-surfaces-teb_ext_surf_t-20-work)
 on each call.
 
 See the [garden and greenroof scheme description](schemes/TEB_MSU_garden_diagnostic_scheme.md)
@@ -1052,10 +1071,12 @@ In `src_dev`, `parameters.csv` and the API dump record the nominal
 `urb_z0_rd`, `urb_z0_rf` and `urb_z0_snow` values in metres for each cell.
 The road value is recorded before the [height limit](#23-urban-aerodynamics)
 is applied. The same metadata file lists all five `teb_ctype_z0_o_z0h_*`
-selectors. Its `urb_z0_o_z0h_gdn` and `urb_z0_o_z0h_grf` rows and the
-corresponding numeric dump fields always show the resolved ratios, even
-when they come from fixed options. On restart use the same parameter file.
-The offline driver restores vegetation ratios by the saved cell IDs.
+selectors. The six garden and greenroof property rows preserve configured
+values, including `-1`. The API dump contains physical emulator fields.
+The historical `urb_z0_o_z0h_gdn` and `urb_z0_o_z0h_grf` rows in both
+outputs report the physical emulator ratios. These names are output-only
+in `src_dev`. On restart the driver uses the same parameter file and
+restores the property source choices by saved cell ID.
 
 Both trees write the main CSV header once, immediately before the first
 sample in each file. A file opened without reaching that sample stays

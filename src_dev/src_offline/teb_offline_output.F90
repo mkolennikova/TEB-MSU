@@ -283,15 +283,17 @@ DO b=1,SIZE(blocks)
     END DO
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lgarden;',topts%LGARDEN
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_type_garden;',topts%CTYPE_GARDEN
+    ! Keep both historical ratio rows as emulator diagnostics. The
+    ! teb_ctype_z0_o_z0h_* rows below record the actual source rules.
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_gdn;',blocks(b)%TPARAMS%XZ0_GD(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_o_z0h_gdn;',blocks(b)%urb_z0_o_z0h_gdn(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_o_z0h_gdn;',blocks(b)%teb_z0_o_z0h_gd(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_gdn;',blocks(b)%TPARAMS%XALB_GD(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_gdn;',blocks(b)%TPARAMS%XEMIS_GD(j)
     WRITE(unit,'(I0,A,I0,A,L1)') b,';',ids(j,b),';teb_lgreenroof;',topts%LGREENROOF
     WRITE(unit,'(I0,A,I0,A,A)') b,';',ids(j,b),';teb_type_greenroof;',topts%CTYPE_GREENROOF
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';teb_frac_gr;',blocks(b)%TPARAMS%XGREENROOF(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_grf;',blocks(b)%TPARAMS%XZ0_GR(j)
-    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_o_z0h_grf;',blocks(b)%urb_z0_o_z0h_grf(j)
+    WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_z0_o_z0h_grf;',blocks(b)%teb_z0_o_z0h_gr(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_alb_grf;',blocks(b)%TPARAMS%XALB_GR(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_emis_grf;',blocks(b)%TPARAMS%XEMIS_GR(j)
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';proxy_phu_gdn;',blocks(b)%TPARAMS%XPROXY_PHU_GDN

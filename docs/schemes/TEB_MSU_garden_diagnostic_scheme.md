@@ -48,24 +48,29 @@ humidity (`PAC_GARDEN` is nonzero), unlike the legacy proxy.
 The selected garden model is stored in `TOPTS%CTYPE_GARDEN`.
 The offline reader rejects unknown names before the calculation starts.
 
-**Surface parameters** (namelist keys and defaults):
-
-| Key | Meaning | Default |
-| --- | --- | --- |
-| `urb_z0_gdn` | Garden momentum roughness, m | `0.1` (`XZ0_GD` from `src_dev/src_proxi_SVAT/modd_proxi_svat_par.F90`) |
-| `teb_ctype_z0_o_z0h_gdn` | Fixed ratio `R = z0/z0h` or `'EXTERNAL'` for an enabled external garden | `4` |
-| `urb_alb_gdn` | Garden albedo | `0.15` |
-| `urb_emis_gdn` | Garden emissivity | `0.98` |
-| `proxy_phu_gdn` | Garden surface relative humidity `PHU` (in **both** schemes: `'PROXY_NEW'` defines `LE = ρ·Lv·Ca·(PHU·qs(Ts) − qa)`; `'PROXY_OLD'` defines `PHU_AGG_GARDEN`) | `0.7` in `TPARAMS%XPROXY_PHU_GDN` (base model value `0.8`) |
+**Surface properties**
 
 The [namelist reference](../TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes)
-specifies input ranges and examples. The garden and greenroof use independent
-rules. Each can supply a fixed ratio for all cells. With `'EXTERNAL'`, the
-host supplies dimensionless ratios for each active column and substep.
-The offline emulator takes these data from `urb_z0_o_z0h_gdn` or
-`urb_z0_o_z0h_grf` in `&tebparams`. The resolved ratio satisfies
-`1 <= R < XUNDEF`. Heat and moisture use `z0h = z0/R`. Momentum retains
-`z0`. The fixed Bowen proxy ignores `R` in its energy balance.
+gives the accepted values and the defaults for each surface. The table
+below shows the physical defaults used by the garden proxies and offline
+emulator and the source requests for an enabled external garden.
+
+| Key | Meaning | Proxy or emulator value | External default |
+| --- | --- | --- | --- |
+| `urb_z0_gdn` | Momentum roughness (m) | `0.10` | `-1` |
+| `teb_ctype_z0_o_z0h_gdn` | Dimensionless ratio `R = z0/z0h` | `4` | `'EXT'` |
+| `urb_alb_gdn` | Albedo | `0.15` | `-1` |
+| `urb_emis_gdn` | Emissivity | `0.98` | `-1` |
+| `proxy_phu_gdn` | Relative humidity for the proxy and emulator | `0.7` | `0.7` for the emulator |
+
+`RESOLVE_VEG_PROPERTIES` selects roughness, albedo and emissivity for
+each active column in `teb_interface`. An explicit physical value overrides
+that host property. A `-1` requests it from `EXT`. The garden and greenroof
+each have a separate ratio rule. A fixed ratio applies to all cells.
+The `EXT` rule takes `R` from the host at the current substep. A coupled
+model can supply different ratios by cell. Heat and moisture use
+`z0h = z0/R` and momentum uses `z0`. The fixed Bowen proxy ignores `R`
+in its energy balance.
 
 **Files:**
 
@@ -76,7 +81,8 @@ The offline emulator takes these data from `urb_z0_o_z0h_gdn` or
 | `src_dev/src_proxi_SVAT/modd_proxi_svat_par.F90` | Default momentum roughness lengths `XZ0_GD` and `XZ0_GR` |
 | `src_dev/src_struct/modd_teb_paramsn.F90` | Block surface properties and the two scalar proxy humidities |
 | `src_dev/src_struct/modd_teb_optionn.F90` | Thermal roughness rules and vegetation default `CTEB_Z0H_VEG_DEFAULT` |
-| `src_dev/src_struct/modd_teb_ext_surfn.F90` | Ratios from the external model for the current step |
+| `src_dev/src_struct/modd_teb_ext_surfn.F90` | Host properties, ratios, state and fluxes for the current step |
+| `src_dev/src_api/sfc_teb.F90` | Selection and validation of vegetation properties in the working column |
 | `src_dev/src_teb/teb_garden.F90` (+ `modi`) | Mode selection, τ calculation and `GARDEN_CBS` call; does not recompute exchange coefficients, which are returned by the proxy |
 | `src_dev/src_teb/urban_drag.F90` | Garden exchange coefficients for canyon and atmospheric air (including `'EXT_NEU'`) |
 | `src_dev/src_offline/teb_offline_surfaces.F90` | External-surface emulators for individual cells (§9) |
@@ -139,9 +145,9 @@ PAC  = Ca_h                                             ! conductance for TEB
 ```
 
 where `κ` is the von Kármán constant (`XKARMAN`), `PZ` the reference
-height, `PZ0` the momentum roughness (`urb_z0_gdn`),
+height, `PZ0` the selected garden momentum roughness,
 `PZ0H = PZ0/PZ0_O_Z0H` the thermal roughness, `PZ0_O_Z0H` the resolved
-ratio `R` (default `4`), and `PV` the wind-speed magnitude at the reference
+ratio `R` (proxy default `4`), and `PV` the wind-speed magnitude at the reference
 height.
 
 **Reason for this form.** `PCH = PCD·ZFH` is the neutral limit of
@@ -590,19 +596,19 @@ host `teb_tch_gd`/`teb_tcm_gd`; CSV columns
 `PCH_GARDEN_CAN`/`PCD_GARDEN_CAN`) belongs entirely to garden models:
 `GARDEN`/`GARDEN_CBS` return it (§4), and in external mode it comes
 from `URBAN_DRAG` (the proxy is not called, so values remain in the
-arrays). `TEB_GARDEN` neither computes nor zeros it: external-mode
-coefficients describe exchange using host roughness; internal-mode
-coefficients come from the proxy (`'PROXY_OLD'` returns zeros because
-the Bowen proxy has no exchange coefficient). External-garden roughness
-is a host quantity (`teb_z0_gd` → `ZZ0_GD_EXT` →
-`PZ0_GARDEN_EXT`): `CALL_DRIVER` checks it and stops (`STOP 1`)
-if an enabled external garden has an unphysical value.
+arrays). Both paths use the selected `TPARAMS%XZ0_GD` in the working
+column. The Bowen proxy returns zeros because its balance has no
+exchange coefficient. The host interface checks the selected roughness
+before the first logarithm is evaluated. An explicit override applies
+to the initial neutral estimate, subsequent drag calculations and
+both exchange paths under CBS.
 
-**Offline-driver emulator.** In `'EXT_NEU'`, the offline driver
-(`src_dev/src_offline/teb_offline_surfaces.F90`) itself acts as the
+**Offline-driver emulator.** In `'EXT'` and `'EXT_NEU'`, the offline driver
+(`src_dev/src_offline/teb_offline_surfaces.F90`) acts as the
 external garden model (contained subroutine `PCD_GARDEN`).
-`call_driver`/TEB remain unchanged and cannot distinguish emulation
-from a real external model: they see the standard `EXT` interface.
+The emulator uses physical properties and one ratio per surface for
+the block. It passes these fields through the same API as a coupled host.
+Its neutral coefficients match the exchange diagnostics in `'EXT_NEU'`.
 
 Data flow at each substep (immediately after `CALL teb_interface`):
 
@@ -788,7 +794,7 @@ columns equal those values shifted by one row.
 | G5 | τ recovered from fluxes `(H_GARDEN − H_ATM)/(H_CAN − H_ATM)` | Matches the analytical value (σ ≤ 1.6e-13) |
 | G6 | Regression: scheme off / `PROXY_OLD` / `EXT` | Bit-for-bit match in all shared CSV columns (summer, winter, garden enabled and disabled) |
 | G7 | `PAC_GARDEN_CAN ≡ EMU_CA_CAN` in `'EXT_NEU'` | 0 (at each step) |
-| G8 | `PCDN_GARDEN_CAN = (κ/ln((H/2)/urb_z0_gdn))²`; `PCH_GARDEN_CAN = κ²/(ln((H/2)/z0)·ln((H/2)/z0h))`; `EMU_CH_NAIVE = τ·PCH_CAN + (1−τ)·PCH_ATM` | Exact (0) |
+| G8 | `PCDN_GARDEN_CAN = (κ/ln((H/2)/z0))²`; `PCH_GARDEN_CAN = κ²/(ln((H/2)/z0)·ln((H/2)/z0h))`; `EMU_CH_NAIVE = τ·PCH_CAN + (1−τ)·PCH_ATM` | Exact (0) |
 | G9 | `PCD = PCDN` and `PCH = PCDN·ZFH` in `'EXT_NEU'`; `ZZ0H_GARDEN_* = z0/R`; `PRI_GARDEN_*` | First relations exact; `XUNDEF` |
 | G10 | Town energy balance | Residual unchanged relative to runs without a garden |
 | G11 | Thermal roughness: `R = 1` (`z0h = z0`) | `PCH_GARDEN_CAN = PCD_GARDEN_CAN` exactly; all other columns match the case without `z0h` bit for bit |

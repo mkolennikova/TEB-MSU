@@ -35,6 +35,7 @@
 !!        Set DOE-2 multipliers and latent heat fluxes with the inputs.
 !!        Own block inputs and copy a full cell profile into the column.
 !!        Carry vegetation, panel and road watering inputs with each block.
+!!        Distinguish vegetation source requests from resolved properties.
 !!------------------------------------------------------------------------------
 USE MODD_SURF_PAR, ONLY : XUNDEF
 USE MODD_PROXI_SVAT_PAR, ONLY : XZ0_GD, XZ0_GR
@@ -96,6 +97,8 @@ TYPE TEB_PARAMS_INP_t
 ! Garden and green roof properties by cell. Each proxy uses one humidity
 ! for the entire block, including the offline external-surface emulator.
 !
+  ! These six inputs accept -1 for an enabled external surface. The
+  ! working column always contains the physical values selected this step.
   REAL, ALLOCATABLE, DIMENSION(:)    :: XZ0_GD          ! Garden momentum roughness length (m)
   REAL, ALLOCATABLE, DIMENSION(:)    :: XALB_GD         ! Garden shortwave albedo (-)
   REAL, ALLOCATABLE, DIMENSION(:)    :: XEMIS_GD        ! Garden longwave emissivity (-)

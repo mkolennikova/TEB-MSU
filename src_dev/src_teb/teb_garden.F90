@@ -65,6 +65,8 @@
 !!        Use the wind speed diagnosed for the active column by CALL_DRIVER.
 !!        Pass the prepared building parameters through TEB_GARDEN.
 !!        Supply each internal vegetation proxy with its block humidity.
+!!        Share resolved optical properties and roughness across radiation,
+!!        drag, internal proxies and neutral exchange.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -384,8 +386,8 @@ IF (LHOOK) CALL DR_HOOK('TEB_GARDEN',0,ZHOOK_HANDLE)
 ! Both the neutral and full exchange paths use the ratio for this column.
 ZZ0_O_Z0H_GD = TOPTS%TZ0H_GARDEN%XRATIO
 ZZ0_O_Z0H_GR = TOPTS%TZ0H_GREENROOF%XRATIO
-IF (TOPTS%TZ0H_GARDEN%CFORM == 'EXTERNAL') ZZ0_O_Z0H_GD = EXT%XZ0_O_Z0H_GD(icell)
-IF (TOPTS%TZ0H_GREENROOF%CFORM == 'EXTERNAL') ZZ0_O_Z0H_GR = EXT%XZ0_O_Z0H_GR(icell)
+IF (TOPTS%TZ0H_GARDEN%CFORM == 'EXT') ZZ0_O_Z0H_GD = EXT%XZ0_O_Z0H_GD(icell)
+IF (TOPTS%TZ0H_GREENROOF%CFORM == 'EXT') ZZ0_O_Z0H_GR = EXT%XZ0_O_Z0H_GR(icell)
 !
 ZDIR_SW(:) = 0.
 ZSCA_SW(:) = 0.
@@ -563,11 +565,9 @@ IF (TOPTS%LGARDEN) THEN
   ELSE
     ZTSRAD_GD = EXT%XTSRAD_GD
   ENDIF	
-  !* the albedo and the emissivity come from the namelist
-  !* (urb_alb_gdn / urb_emis_gdn) in EVERY mode, so that the radiation
-  !* budget of TEB and the internal proxy (GARDEN) use the same values
-  ZALB_GD  = EXT%XALB_GD
-  ZEMIS_GD = EXT%XEMIS_GD
+  !* Use the same resolved optical properties for radiation and the proxy.
+  ZALB_GD  = TPARAMS%XALB_GD
+  ZEMIS_GD = TPARAMS%XEMIS_GD
 ENDIF
 
 !
@@ -585,9 +585,8 @@ IF (TOPTS%LGREENROOF) THEN
     ZTSRAD_GR = EXT%XTSRAD_GR
   ENDIF	
 
-  !* albedo and emissivity from the namelist (urb_alb_grf / urb_emis_grf)
-  ZALB_GR  = EXT%XALB_GR
-  ZEMIS_GR = EXT%XEMIS_GR
+  ZALB_GR  = TPARAMS%XALB_GR
+  ZEMIS_GR = TPARAMS%XEMIS_GR
 ENDIF
 !
 !-------------------------------------------------------------------------------
@@ -691,7 +690,7 @@ CALL TEB_GARDEN2
 CALL TEB  (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TIR, DMT, HIMPLICIT_WIND, PBEM_AC,     &
            FORC%XTSUN, TSTATE%XT_CANYON(icell:icell), TSTATE%XQ_CANYON(icell:icell), DMT%XWIND_CANYON(1:1), TSTATE%XT_CANYON(icell:icell), TSTATE%XQ_CANYON(icell:icell), DMT%XWIND_CANYON(1:1),       &
            TPARAMS%XBLD_HEIGHT(icell:icell)/2, PPEW_A_COEF, PPEW_B_COEF, PPEW_A_COEF_LOWCAN,              &
-           PPEW_B_COEF_LOWCAN, EXT%XZ0_GD, EXT%XZ0_GR, ZZ0_O_Z0H_GD, ZZ0_O_Z0H_GR, &
+           PPEW_B_COEF_LOWCAN, TPARAMS%XZ0_GD, TPARAMS%XZ0_GR, ZZ0_O_Z0H_GD, ZZ0_O_Z0H_GR, &
            FORC%XPS, FORC%XPA, FORC%XEXNS, FORC%XEXNA, FORC%XTA, FORC%XQA, FORC%XRHOA, FORC%XLW, &
            FORC%XRAIN, FORC%XSNOW, FORC%XZREF, FORC%XUREF, DMT%XWIND_FORC, PH_TRAFFIC, TPARAMS%XLE_TRAFFIC(icell:icell), PTSTEP, &
            ZDF_RF, DMT%XPDN_RF(1:1), ZDF_RD, DMT%XPDN_RD(1:1), ZQSAT_RF, ZQSAT_RD, ZDELT_RF,         &
@@ -992,7 +991,7 @@ IF (TOPTS%LGARDEN) THEN
   !* skipped and the coupling quantities are built in the ELSE branch below
   IF (TOPTS%CTYPE_GARDEN /= 'EXT' .AND. TOPTS%CTYPE_GARDEN /= 'EXT_NEU') THEN
     CALL GARDEN_CBS(TOPTS%CTYPE_GARDEN, TPARAMS%XPROXY_PHU_GDN, TPARAMS%XBLD_HEIGHT(icell:icell)/2, &
-                    TSTATE%XT_CANYON(icell:icell), TSTATE%XQ_CANYON(icell:icell), DMT%XWIND_CANYON(1:1), EXT%XZ0_GD, &
+                    TSTATE%XT_CANYON(icell:icell), TSTATE%XQ_CANYON(icell:icell), DMT%XWIND_CANYON(1:1), TPARAMS%XZ0_GD, &
 !* z0/z0h ratio of the garden: the scalar (thermal) coefficient of the diagnostic
 !* balance is built from it (single value of TOPTS, the same one that URBAN_DRAG
 !* exports and that the emulator of the offline driver uses)
@@ -1001,7 +1000,7 @@ IF (TOPTS%LGARDEN) THEN
 !* 'PROXY_OLD' has a single flux which is reported in both branches
                     FORC%XUREF, DMT%XWIND_FORC, FORC%XTA, FORC%XQA,                                                     &
                     ZTAU, ( TOPTS%LCBS_SCHEME .AND. TOPTS%CTYPE_GARDEN == 'PROXY_NEW' ),           &
-                    EXT%XALB_GD, EXT%XEMIS_GD, FORC%XRHOA, FORC%XPS, ZREC_SW_GD, ZREC_LW_GD,             &
+                    TPARAMS%XALB_GD, TPARAMS%XEMIS_GD, FORC%XRHOA, FORC%XPS, ZREC_SW_GD, ZREC_LW_GD,             &
                     ZRN_GD, ZH_GD, ZLE_GD, ZGFLUX_GD,                                          &
                     ZSFCO2_GD, ZEVAP_GD, ZUW_GD, ZRUNOFF_GD, DMT%CAN%PAC_GARDEN(1:1), ZQSAT_GD, ZTSRAD_GD,      &
                     ZDRAIN_GD, ZIRRIG_GD,                              &
@@ -1026,7 +1025,7 @@ IF (TOPTS%LGARDEN) THEN
     WHERE (PCD_GD(:) > 0. .AND. PCD_GD(:) < XUNDEF)
       ZUW_GD(:) = - PCD_GD(:) * DMT%XWIND_CANYON(1:1)**2
     ELSEWHERE
-      PCD_GD(:) = GARDEN_PCD_NEUTRAL(TPARAMS%XBLD_HEIGHT(icell:icell)/2, EXT%XZ0_GD(:))
+      PCD_GD(:) = GARDEN_PCD_NEUTRAL(TPARAMS%XBLD_HEIGHT(icell:icell)/2, TPARAMS%XZ0_GD(:))
       ZUW_GD(:) = - PCD_GD(:) * DMT%XWIND_CANYON(1:1)**2
     END WHERE
     ZGFLUX_GD(:) = 0.
@@ -1106,7 +1105,7 @@ IF (TOPTS%LGREENROOF) THEN
                    FORC%TTIME, FORC%XTSUN, PPEW_A_COEF, PPEW_B_COEF, &
                    ZPET_A_COEF, ZPEQ_A_COEF, ZPET_B_COEF, ZPEQ_B_COEF, PTSTEP, FORC%XZREF,  &
     FORC%XUREF, FORC%XTA, FORC%XQA, FORC%XEXNS, FORC%XEXNA,FORC%XRHOA, FORC%XCO2, FORC%XPS, FORC%XRAIN, FORC%XSNOW, FORC%XZENITH,  &
-                   ZREC_SW_RF, ZREC_LW_RF, DMT%XWIND_FORC, EXT%XALB_GR, EXT%XEMIS_GR, EXT%XZ0_GR,  &
+                   ZREC_SW_RF, ZREC_LW_RF, DMT%XWIND_FORC, TPARAMS%XALB_GR, TPARAMS%XEMIS_GR, TPARAMS%XZ0_GR,  &
 !* z0/z0h ratio of the greenroof: the scalar (thermal) coefficient of the
 !* diagnostic balance is built from it (single value of TOPTS, the same one
 !* that URBAN_DRAG exports and that the emulator of the driver uses)
@@ -1129,7 +1128,7 @@ IF (TOPTS%LGREENROOF) THEN
     WHERE (DMT%XPCD_GREENROOF_ATM(:) > 0. .AND. DMT%XPCD_GREENROOF_ATM(:) < XUNDEF)
       ZUW_GR(:) = - DMT%XPCD_GREENROOF_ATM(:) * DMT%XWIND_FORC(:)**2
     ELSEWHERE
-      DMT%XPCD_GREENROOF_ATM(:) = GARDEN_PCD_NEUTRAL(FORC%XUREF(:), EXT%XZ0_GR(:))
+      DMT%XPCD_GREENROOF_ATM(:) = GARDEN_PCD_NEUTRAL(FORC%XUREF(:), TPARAMS%XZ0_GR(:))
       ZUW_GR(:) = - DMT%XPCD_GREENROOF_ATM(:) * DMT%XWIND_FORC(:)**2
     END WHERE
     ZHU_AGG_GR(:)         = EXT%XQV_GR(:)/ZQSAT_GR(:)

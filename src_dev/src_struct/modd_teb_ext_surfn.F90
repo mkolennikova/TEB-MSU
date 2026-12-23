@@ -10,21 +10,15 @@
 !!
 !!    PURPOSE
 !!    -------
-!!    The state and the fluxes that the HOST computes for the external garden and
-!!    the external greenroof (its own surface model, emulated by the offline
-!!    driver), and that TEB reads through the 'EXT'/'EXT_NEU' interface: one
-!!    container instead of the 18 individual arguments that used to run from
-!!    teb_interface to TEB_GARDEN.
+!!    TEB_FILL_EXT stores the host fields of the active column for one
+!!    sub-step. Each surface supplies roughness, albedo, emissivity,
+!!    radiative temperature, humidity, sensible and latent heat fluxes,
+!!    evaporation, runoff and, for the EXT ratio rule, z0/z0h.
 !!
-!!      * greenroof: roughness, albedo, emissivity, radiative temperature,
-!!        surface humidity, sensible and latent heat flux, evaporation, runoff;
-!!      * garden: the same nine quantities.
-!!
-!!    The values flow from the host into TEB (the opposite of the garden
-!!    conductances CH/CD, which TEB writes and the host reads: they stay outside
-!!    this container). The container is filled once per sub-step by
-!!    TEB_FILL_EXT of TEB_HOST before the per-cell loop and is reached as
-!!    EXT%XALB_GD(icell); it is read-only on the TEB side.
+!!    The interface selects roughness and optical properties independently
+!!    for the working column. EXT keeps the raw host fields, including any
+!!    unused values. TEB_GARDEN reads the ratio only for the EXT rule.
+!!    Conductances returned to the host stay outside this input container.
 !!
 !!    REFERENCE
 !!    ---------

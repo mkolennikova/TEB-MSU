@@ -1,6 +1,6 @@
 # TEB-MSU change history
 
-Selected repository history through 2026-12-23.
+Selected repository history through 2026-12-24.
 
 | Commit | Date | Author | Files changed | Brief description |
 | --- | --- | --- | ---: | --- |
@@ -172,4 +172,5 @@ Selected repository history through 2026-12-23.
 | [`54424cf`](https://github.com/mkolennikova/TEB-MSU/commit/54424cf072fc7e0c77b21164a89a460f4fb3bca3) | 2026-12-21 | mvarentsov | 51 | Set TEB and BEM column defaults in the input types and derive geometry and window properties directly in the src_dev workspace. Reuse the floor count at cold start, distinguish neutral and effective town lengths, and update parameter ownership checks and documentation. |
 | [`67f5d3c`](https://github.com/mkolennikova/TEB-MSU/commit/67f5d3c30654bb1c037855e5e893abcba994d9f2) | 2026-12-22 | mvarentsov | 17 | Pass read-only TEB and BEM parameter blocks to teb_interface in src_dev and copy active cells into the physics workspace. Preserve offline namelists and checkpoint layouts, check the interface and field copies, and document migration for coupled callers. |
 | [`b70651b`](https://github.com/mkolennikova/TEB-MSU/commit/b70651b6b421ad1f8a581e9a4f8927e4c8de35e6) (local) | 2026-12-23 | mvarentsov | 28 | Separate &teboffline settings from &tebopts in both trees and select CSV cells by block and cell ID. Move layer counts into TOPTS and initialize logging outside teb_interface in src_dev, preserve checkpoint layouts, and update CAPITOUL, tests and documentation. |
-| Uncommitted | 2026-12-23 | mvarentsov | N/A | Move vegetation properties, proxy humidities, panel cover and road watering into TPARAMS in src_dev and separate BEM cold-start inputs from evolving state. Remove six step arguments, preserve checkpoint layouts, and update block tests, API checks and documentation. |
+| [`17d372d`](https://github.com/mkolennikova/TEB-MSU/commit/17d372d07ec9cc1c849bfac50ab90b6f58923096) (local) | 2026-12-23 | mvarentsov | 24 | Move vegetation properties, proxy humidities, panel cover and road watering into TPARAMS in src_dev and separate BEM cold-start inputs from evolving state. Remove six step arguments, preserve checkpoint layouts, and update block tests, API checks and documentation. |
+| Uncommitted | 2026-12-24 | mvarentsov | N/A | Select garden and greenroof properties per cell from TPARAMS or EXT in src_dev and choose each roughness ratio through TOPTS. Separate offline emulator values from source requests, preserve checkpoint layouts, and update the block tests and migration guidance. |

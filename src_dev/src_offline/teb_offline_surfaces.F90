@@ -9,6 +9,7 @@
 !!      12/2026 -- mvarentsov
 !!        Take canyon height from the cell's outdoor inputs.
 !!        Use the same block properties and humidity as the internal proxies.
+!!        Drive the emulator with physical values for each active cell.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_SURFACES
 USE sfc_teb, ONLY: TEB_OPTIONS_t
@@ -47,15 +48,15 @@ DO JI = 1, c%nvec
   !* PCD (momentum, friction only) and PCH (heat and moisture, z0h) come
   !* from the module of the internal garden, so that the emulated garden and
   !* the internal one use exactly the same coefficients
-  c%emu_pcd_can(JI)                         = GARDEN_PCD_NEUTRAL(c%TPARAMS%XBLD_HEIGHT(JI)/2., c%TPARAMS%XZ0_GD(JI))
-  c%emu_pch_can(JI)                         = GARDEN_PCH_NEUTRAL(c%TPARAMS%XBLD_HEIGHT(JI)/2., c%TPARAMS%XZ0_GD(JI), &
-    c%urb_z0_o_z0h_gdn(JI))
+  c%emu_pcd_can(JI)                         = GARDEN_PCD_NEUTRAL(c%TPARAMS%XBLD_HEIGHT(JI)/2., c%teb_z0_gd(JI))
+  c%emu_pch_can(JI)                         = GARDEN_PCH_NEUTRAL(c%TPARAMS%XBLD_HEIGHT(JI)/2., c%teb_z0_gd(JI), &
+    c%teb_z0_o_z0h_gd(JI))
   c%emu_v_can(JI)                           = 0.
   IF (c%emu_pcd_can(JI) > 0.) c%emu_v_can(JI) = MAX(c%teb_wind_canyon(JI), XVMIN_GD)
   !* atmosphere path: reference air of the forcing level
-  c%emu_pcd_atm(JI)                         = GARDEN_PCD_NEUTRAL(c%hlev_teb(JI), c%TPARAMS%XZ0_GD(JI))
-  c%emu_pch_atm(JI)                         = GARDEN_PCH_NEUTRAL(c%hlev_teb(JI), c%TPARAMS%XZ0_GD(JI), &
-    c%urb_z0_o_z0h_gdn(JI))
+  c%emu_pcd_atm(JI)                         = GARDEN_PCD_NEUTRAL(c%hlev_teb(JI), c%teb_z0_gd(JI))
+  c%emu_pch_atm(JI)                         = GARDEN_PCH_NEUTRAL(c%hlev_teb(JI), c%teb_z0_gd(JI), &
+    c%teb_z0_o_z0h_gd(JI))
   c%emu_v_atm(JI)                           = 0.
   IF (c%emu_pcd_atm(JI) > 0.) c%emu_v_atm(JI) = MAX(SQRT(c%u(JI)**2+c%v(JI)**2), XVMIN_GD)
   !* tau aggregation of the THERMAL conductances (they carry the balance)
@@ -80,13 +81,13 @@ DO JI = 1, c%nvec
   !* radiation received by the garden, from the fluxes absorbed by TEB
   c%emu_psw(JI) = 0.
   c%emu_plw(JI) = 0.
-  IF (1.-c%TPARAMS%XALB_GD(JI) > 1.E-6) c%emu_psw(JI) = c%teb_sobs(JI)/(1.-c%TPARAMS%XALB_GD(JI))
-  IF (c%TPARAMS%XEMIS_GD(JI) > 1.E-6) THEN
-    c%emu_plw(JI) = c%teb_thbs(JI)/c%TPARAMS%XEMIS_GD(JI) + XSTEFAN*c%teb_ts_gd(JI)**4
+  IF (1.-c%teb_alb_gd(JI) > 1.E-6) c%emu_psw(JI) = c%teb_sobs(JI)/(1.-c%teb_alb_gd(JI))
+  IF (c%teb_emis_gd(JI) > 1.E-6) THEN
+    c%emu_plw(JI) = c%teb_thbs(JI)/c%teb_emis_gd(JI) + XSTEFAN*c%teb_ts_gd(JI)**4
   END IF
   CALL GARDEN_PCD('PROXY_NEW', c%emu_cd_eff(JI:JI), c%emu_ch_eff(JI:JI), c%emu_v_star(JI:JI), &
                   c%emu_t_star(JI:JI), c%emu_q_star(JI:JI), c%TPARAMS%XPROXY_PHU_GDN,   &
-                  c%TPARAMS%XALB_GD(JI:JI), c%TPARAMS%XEMIS_GD(JI:JI), c%rho(JI:JI), c%ps(JI:JI), c%emu_psw(JI:JI), &
+                  c%teb_alb_gd(JI:JI), c%teb_emis_gd(JI:JI), c%rho(JI:JI), c%ps(JI:JI), c%emu_psw(JI:JI), &
                   c%emu_plw(JI:JI),            &
                   c%emu_rn(JI:JI), c%emu_h(JI:JI), c%emu_le(JI:JI), c%emu_gflux(JI:JI), c%emu_sfco2(JI:JI), &
                   c%emu_evap(JI:JI),         &
@@ -113,9 +114,9 @@ DO JI = 1, c%nvec
   !* wind PVMOD), with the same height, the same roughness length and the
   !* same thermal roughness as the internal diagnostic greenroof (the
   !* shared neutral formulation, see MODE_GARDEN_BALANCE)
-  c%emu_gr_pcd(JI)                        = GARDEN_PCD_NEUTRAL(c%hlev_teb(JI), c%TPARAMS%XZ0_GR(JI))
-  c%emu_gr_pch(JI)                        = GARDEN_PCH_NEUTRAL(c%hlev_teb(JI), c%TPARAMS%XZ0_GR(JI), &
-    c%urb_z0_o_z0h_grf(JI))
+  c%emu_gr_pcd(JI)                        = GARDEN_PCD_NEUTRAL(c%hlev_teb(JI), c%teb_z0_gr(JI))
+  c%emu_gr_pch(JI)                        = GARDEN_PCH_NEUTRAL(c%hlev_teb(JI), c%teb_z0_gr(JI), &
+    c%teb_z0_o_z0h_gr(JI))
   c%emu_gr_v(JI)                          = 0.
   IF (c%emu_gr_pcd(JI) > 0.) c%emu_gr_v(JI) = MAX(SQRT(c%u(JI)**2+c%v(JI)**2), XVMIN_GD)
   c%emu_gr_ca(JI)                         = c%emu_gr_pch(JI)*c%emu_gr_v(JI)
@@ -131,7 +132,7 @@ DO JI = 1, c%nvec
   c%emu_gr_plw(JI) = c%lwd_s(JI) * (1.-c%TPARAMS%XFRAC_PANEL(JI))
   CALL GARDEN_PCD('PROXY_NEW', c%emu_gr_cd(JI:JI), c%emu_gr_ch(JI:JI), c%emu_gr_v(JI:JI), &
                   c%emu_gr_t(JI:JI), c%emu_gr_q(JI:JI), c%TPARAMS%XPROXY_PHU_GRF, &
-                  c%TPARAMS%XALB_GR(JI:JI), c%TPARAMS%XEMIS_GR(JI:JI), c%rho(JI:JI), c%ps(JI:JI), &
+                  c%teb_alb_gr(JI:JI), c%teb_emis_gr(JI:JI), c%rho(JI:JI), c%ps(JI:JI), &
                   c%emu_gr_psw(JI:JI), c%emu_gr_plw(JI:JI),                   &
                   c%emu_gr_rn(JI:JI), c%emu_gr_h(JI:JI), c%emu_gr_le(JI:JI), c%emu_gr_gflux(JI:JI), &
                   c%emu_gr_sfco2(JI:JI), c%emu_gr_evap(JI:JI),    &

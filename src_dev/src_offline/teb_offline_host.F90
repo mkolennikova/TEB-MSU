@@ -31,12 +31,14 @@
 !!        and main-output slots only in the serialized formats.
 !!        Preserve vegetation, panel and irrigation packet slots when
 !!        moving inputs to TPARAMS. Recover BEM inputs by saved cell ID.
+!!        Separate emulator values from source requests and recover the
+!!        latter by saved cell ID without changing the checkpoint layout.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t, &
                    TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, TEB_PARAMS_COPY_COLUMN, &
                    BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, BEM_PARAMS_COPY_COLUMN
-USE MODD_TEB_OPTION_n, ONLY: CTEB_TOWN_DYNCORR_DEFAULT
+USE MODD_TEB_OPTION_n, ONLY: CTEB_TOWN_DYNCORR_DEFAULT, XTEB_USE_EXT
 USE MODD_CSTS, ONLY: XRD,XRV,XG,XSTEFAN
 USE MODI_INI_CSTS, ONLY: INI_CSTS
 USE MODE_THERMOS, ONLY: QSAT
@@ -185,9 +187,16 @@ TYPE TEB_BLOCK
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_tch_gd
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_tcm_gd
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: teb_runoff_gd
-  ! Resolved ratios for the emulator, dump and EXTERNAL host inputs.
-  REAL(teb_real_kind), ALLOCATABLE :: urb_z0_o_z0h_gdn(:)
-  REAL(teb_real_kind), ALLOCATABLE :: urb_z0_o_z0h_grf(:)
+  ! Physical host properties by cell. Only TPARAMS can contain source requests.
+  REAL(teb_real_kind), ALLOCATABLE :: teb_z0_gd(:)      ! Roughness (m) for garden
+  REAL(teb_real_kind), ALLOCATABLE :: teb_alb_gd(:)     ! Albedo (-) for garden
+  REAL(teb_real_kind), ALLOCATABLE :: teb_emis_gd(:)    ! Emissivity (-) for garden
+  REAL(teb_real_kind), ALLOCATABLE :: teb_z0_gr(:)      ! Roughness (m) for green roof
+  REAL(teb_real_kind), ALLOCATABLE :: teb_alb_gr(:)     ! Albedo (-) for green roof
+  REAL(teb_real_kind), ALLOCATABLE :: teb_emis_gr(:)    ! Emissivity (-) for green roof
+  ! Physical ratios for the emulator and the historical diagnostic slots.
+  REAL(teb_real_kind), ALLOCATABLE :: teb_z0_o_z0h_gd(:)  ! Garden z0/z0h (-)
+  REAL(teb_real_kind), ALLOCATABLE :: teb_z0_o_z0h_gr(:)  ! Green roof z0/z0h (-)
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_wind_canyon
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_u_can_ped
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_u_can_10m
@@ -485,7 +494,9 @@ ALLOCATE(c%prg_gsp(knvec))
 ALLOCATE(c%lwd_s(knvec))
 ALLOCATE(c%swdir_s(knvec))
 ALLOCATE(c%swdifd_s(knvec))
-ALLOCATE(c%urb_z0_o_z0h_gdn(knvec),c%urb_z0_o_z0h_grf(knvec))
+ALLOCATE(c%teb_z0_gd(knvec),c%teb_alb_gd(knvec),c%teb_emis_gd(knvec))
+ALLOCATE(c%teb_z0_gr(knvec),c%teb_alb_gr(knvec),c%teb_emis_gr(knvec))
+ALLOCATE(c%teb_z0_o_z0h_gd(knvec),c%teb_z0_o_z0h_gr(knvec))
 ALLOCATE(c%urb_alb_rd_th(knvec))
 ALLOCATE(c%urb_alb_rf_th(knvec))
 ALLOCATE(c%urb_alb_wl_th(knvec))
@@ -667,8 +678,14 @@ c%teb_qvfl_gd=0.
 c%teb_tch_gd=XUNDEF
 c%teb_tcm_gd=0.
 c%teb_runoff_gd=0.
-c%urb_z0_o_z0h_gdn=0.
-c%urb_z0_o_z0h_grf=0.
+c%teb_z0_gd=c%TPARAMS%XZ0_GD
+c%teb_alb_gd=c%TPARAMS%XALB_GD
+c%teb_emis_gd=c%TPARAMS%XEMIS_GD
+c%teb_z0_gr=c%TPARAMS%XZ0_GR
+c%teb_alb_gr=c%TPARAMS%XALB_GR
+c%teb_emis_gr=c%TPARAMS%XEMIS_GR
+c%teb_z0_o_z0h_gd=0.
+c%teb_z0_o_z0h_gr=0.
 c%teb_wind_canyon=XUNDEF
 c%teb_u_can_ped=XUNDEF
 c%teb_u_can_10m=XUNDEF
@@ -930,8 +947,14 @@ d%teb_qvfl_gd(k:k)=s%teb_qvfl_gd(j:j)
 d%teb_tch_gd(k:k)=s%teb_tch_gd(j:j)
 d%teb_tcm_gd(k:k)=s%teb_tcm_gd(j:j)
 d%teb_runoff_gd(k:k)=s%teb_runoff_gd(j:j)
-d%urb_z0_o_z0h_gdn(k)=s%urb_z0_o_z0h_gdn(j)
-d%urb_z0_o_z0h_grf(k)=s%urb_z0_o_z0h_grf(j)
+d%teb_z0_gd(k)=s%teb_z0_gd(j)
+d%teb_alb_gd(k)=s%teb_alb_gd(j)
+d%teb_emis_gd(k)=s%teb_emis_gd(j)
+d%teb_z0_gr(k)=s%teb_z0_gr(j)
+d%teb_alb_gr(k)=s%teb_alb_gr(j)
+d%teb_emis_gr(k)=s%teb_emis_gr(j)
+d%teb_z0_o_z0h_gd(k)=s%teb_z0_o_z0h_gd(j)
+d%teb_z0_o_z0h_gr(k)=s%teb_z0_o_z0h_gr(j)
 d%teb_wind_canyon(k:k)=s%teb_wind_canyon(j:j)
 d%teb_u_can_ped(k:k)=s%teb_u_can_ped(j:j)
 d%teb_u_can_10m(k:k)=s%teb_u_can_10m(j:j)
@@ -1160,14 +1183,14 @@ CALL teb_interface(topts=topts, bopts=bopts, tparams=c%TPARAMS, bparams=c%BPARAM
                    teb_twin2=c%teb_twin2, teb_albwin=c%teb_albwin, teb_cap_sys_rat=c%teb_cap_sys_rat, &
                    teb_m_sys_rat=c%teb_m_sys_rat, teb_shad_day=c%teb_shad_day, &
                    teb_natvent_night=c%teb_natvent_night, &
-                   teb_z0_gr=c%TPARAMS%XZ0_GR, teb_alb_gr=c%TPARAMS%XALB_GR, &
-                   teb_emis_gr=c%TPARAMS%XEMIS_GR, teb_ts_gr=c%teb_ts_gr, teb_qs_gr=c%teb_qs_gr, &
+                   teb_z0_gr=c%teb_z0_gr, teb_alb_gr=c%teb_alb_gr, &
+                   teb_emis_gr=c%teb_emis_gr, teb_ts_gr=c%teb_ts_gr, teb_qs_gr=c%teb_qs_gr, &
                    teb_shfl_gr=c%teb_shfl_gr, teb_lhfl_gr=c%teb_lhfl_gr, teb_qvfl_gr=c%teb_qvfl_gr, &
-                   teb_runoff_gr=c%teb_runoff_gr, teb_z0_gd=c%TPARAMS%XZ0_GD, teb_alb_gd=c%TPARAMS%XALB_GD, &
-                   teb_emis_gd=c%TPARAMS%XEMIS_GD, teb_ts_gd=c%teb_ts_gd, teb_qs_gd=c%teb_qs_gd, &
+                   teb_runoff_gr=c%teb_runoff_gr, teb_z0_gd=c%teb_z0_gd, teb_alb_gd=c%teb_alb_gd, &
+                   teb_emis_gd=c%teb_emis_gd, teb_ts_gd=c%teb_ts_gd, teb_qs_gd=c%teb_qs_gd, &
                    teb_shfl_gd=c%teb_shfl_gd, teb_lhfl_gd=c%teb_lhfl_gd, teb_qvfl_gd=c%teb_qvfl_gd, &
                    teb_tch_gd=c%teb_tch_gd, teb_tcm_gd=c%teb_tcm_gd, teb_runoff_gd=c%teb_runoff_gd, &
-                   teb_z0_o_z0h_gd=c%urb_z0_o_z0h_gdn, teb_z0_o_z0h_gr=c%urb_z0_o_z0h_grf, &
+                   teb_z0_o_z0h_gd=c%teb_z0_o_z0h_gd, teb_z0_o_z0h_gr=c%teb_z0_o_z0h_gr, &
                    teb_wind_canyon=c%teb_wind_canyon, teb_u_can_ped=c%teb_u_can_ped, &
                    teb_u_can_10m=c%teb_u_can_10m, teb_sobs=c%teb_sobs, teb_thbs=c%teb_thbs, &
                    teb_runoff_road=c%teb_runoff_road, teb_runoff_roof=c%teb_runoff_roof, &
@@ -1316,9 +1339,9 @@ CALL add_value(MERGE(1.,0.,c%teb_shad_day(j)))
 CALL add_value(MERGE(1.,0.,c%teb_natvent_night(j)))
 CALL add_value(MERGE(1.,0.,topts%LGREENROOF))
 CALL add_value(c%TPARAMS%XGREENROOF(j))
-CALL add_value(c%TPARAMS%XZ0_GR(j))
-CALL add_value(c%TPARAMS%XALB_GR(j))
-CALL add_value(c%TPARAMS%XEMIS_GR(j))
+CALL add_value(c%teb_z0_gr(j))
+CALL add_value(c%teb_alb_gr(j))
+CALL add_value(c%teb_emis_gr(j))
 CALL add_value(c%teb_ts_gr(j))
 CALL add_value(c%teb_qs_gr(j))
 CALL add_value(c%teb_shfl_gr(j))
@@ -1326,9 +1349,9 @@ CALL add_value(c%teb_lhfl_gr(j))
 CALL add_value(c%teb_qvfl_gr(j))
 CALL add_value(c%teb_runoff_gr(j))
 CALL add_value(MERGE(1.,0.,topts%LGARDEN))
-CALL add_value(c%TPARAMS%XZ0_GD(j))
-CALL add_value(c%TPARAMS%XALB_GD(j))
-CALL add_value(c%TPARAMS%XEMIS_GD(j))
+CALL add_value(c%teb_z0_gd(j))
+CALL add_value(c%teb_alb_gd(j))
+CALL add_value(c%teb_emis_gd(j))
 CALL add_value(c%teb_ts_gd(j))
 CALL add_value(c%teb_qs_gd(j))
 CALL add_value(c%teb_shfl_gd(j))
@@ -1361,8 +1384,8 @@ CALL add_value(c%TPARAMS%XRD_END_HOUR(j))
 CALL add_value(c%TPARAMS%XRD_24H_IRRIG(j))
 CALL add_value(REAL(c%TPARAMS%NUTC_HOUR(j),teb_real_kind))
 CALL add_value(MERGE(1.,0.,bopts%LSHADE))
-CALL add_value(c%urb_z0_o_z0h_gdn(j))
-CALL add_value(c%urb_z0_o_z0h_grf(j))
+CALL add_value(c%teb_z0_o_z0h_gd(j))
+CALL add_value(c%teb_z0_o_z0h_gr(j))
 CALL add_value(MERGE(1.,0.,topts%LCBS_SCHEME))
 CALL add_value(topts%XTAU_HW_THRESH)
 CALL add_value(topts%XTAU_HW_WIDTH)
@@ -1845,9 +1868,9 @@ WRITE(unit) c%teb_shad_day
 WRITE(unit) c%teb_natvent_night
 WRITE(unit) topts%LGREENROOF
 WRITE(unit) c%TPARAMS%XGREENROOF
-WRITE(unit) c%TPARAMS%XZ0_GR
-WRITE(unit) c%TPARAMS%XALB_GR
-WRITE(unit) c%TPARAMS%XEMIS_GR
+WRITE(unit) c%teb_z0_gr
+WRITE(unit) c%teb_alb_gr
+WRITE(unit) c%teb_emis_gr
 WRITE(unit) c%teb_ts_gr
 WRITE(unit) c%teb_qs_gr
 WRITE(unit) c%teb_shfl_gr
@@ -1855,9 +1878,9 @@ WRITE(unit) c%teb_lhfl_gr
 WRITE(unit) c%teb_qvfl_gr
 WRITE(unit) c%teb_runoff_gr
 WRITE(unit) topts%LGARDEN
-WRITE(unit) c%TPARAMS%XZ0_GD
-WRITE(unit) c%TPARAMS%XALB_GD
-WRITE(unit) c%TPARAMS%XEMIS_GD
+WRITE(unit) c%teb_z0_gd
+WRITE(unit) c%teb_alb_gd
+WRITE(unit) c%teb_emis_gd
 WRITE(unit) c%teb_ts_gd
 WRITE(unit) c%teb_qs_gd
 WRITE(unit) c%teb_shfl_gd
@@ -1891,8 +1914,8 @@ WRITE(unit) c%TPARAMS%NUTC_HOUR(1)
 WRITE(unit) bopts%LSHADE
 WRITE(unit) town_specs
 ! Retain the scalar slots in checkpoint v2. The lists come from the namelist.
-WRITE(unit) c%urb_z0_o_z0h_gdn(1)
-WRITE(unit) c%urb_z0_o_z0h_grf(1)
+WRITE(unit) c%teb_z0_o_z0h_gd(1)
+WRITE(unit) c%teb_z0_o_z0h_gr(1)
 WRITE(unit) topts%LCBS_SCHEME
 WRITE(unit) topts%XTAU_HW_THRESH
 WRITE(unit) topts%XTAU_HW_WIDTH
@@ -2213,11 +2236,11 @@ READ(unit,IOSTAT=rc) saved_topts%LGREENROOF
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%TPARAMS%XGREENROOF
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%TPARAMS%XZ0_GR
+READ(unit,IOSTAT=rc) c%teb_z0_gr
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%TPARAMS%XALB_GR
+READ(unit,IOSTAT=rc) c%teb_alb_gr
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%TPARAMS%XEMIS_GR
+READ(unit,IOSTAT=rc) c%teb_emis_gr
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_ts_gr
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2233,11 +2256,11 @@ READ(unit,IOSTAT=rc) c%teb_runoff_gr
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) saved_topts%LGARDEN
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%TPARAMS%XZ0_GD
+READ(unit,IOSTAT=rc) c%teb_z0_gd
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%TPARAMS%XALB_GD
+READ(unit,IOSTAT=rc) c%teb_alb_gd
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%TPARAMS%XEMIS_GD
+READ(unit,IOSTAT=rc) c%teb_emis_gd
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_ts_gd
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2302,9 +2325,9 @@ READ(unit,IOSTAT=rc) saved_bopts%LSHADE
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) saved_town_specs
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%urb_z0_o_z0h_gdn(1)
+READ(unit,IOSTAT=rc) c%teb_z0_o_z0h_gd(1)
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%urb_z0_o_z0h_grf(1)
+READ(unit,IOSTAT=rc) c%teb_z0_o_z0h_gr(1)
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) saved_topts%LCBS_SCHEME
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2855,8 +2878,10 @@ DO j=1,c%nvec
     c%TPARAMS%XCAN_HW_RATIO(j)=c%TPARAMS%XCAN_HW_RATIO(j)*mult+offset
     IF(c%TPARAMS%XCAN_HW_RATIO(j)<=0.) ERROR STOP 'Nonpositive aspect ratio'
   CASE('teb_z0_gr')
-    c%TPARAMS%XZ0_GR(j)=c%TPARAMS%XZ0_GR(j)*mult+offset
-    IF(c%TPARAMS%XZ0_GR(j)<=0. .OR. c%TPARAMS%XZ0_GR(j)>=c%hlev_teb(j)) ERROR STOP 'Invalid roof roughness'
+    ! Perturb the physical input, preserving an external source request.
+    c%teb_z0_gr(j)=c%teb_z0_gr(j)*mult+offset
+    IF (c%TPARAMS%XZ0_GR(j)/=XTEB_USE_EXT) c%TPARAMS%XZ0_GR(j)=c%teb_z0_gr(j)
+    IF(c%teb_z0_gr(j)<=0. .OR. c%teb_z0_gr(j)>=c%hlev_teb(j)) ERROR STOP 'Invalid roof roughness'
   CASE('u')
     c%u(j)=c%u(j)*mult+offset
   CASE('t')
@@ -2993,15 +3018,23 @@ DO b=1,SIZE(blocks)
     CALL BEM_PARAMS_COPY_COLUMN(blocks(b)%BPARAMS,j,base%BPARAMS,columns(j))
   END DO
   CALL read_packet(unit,blocks(b),header(2))
+  ! The six packet slots have always held physical values. Recover the
+  ! source mask from the matching namelist, retaining saved perturbations.
+  blocks(b)%TPARAMS%XZ0_GD=MERGE(XTEB_USE_EXT,blocks(b)%teb_z0_gd,base%TPARAMS%XZ0_GD(columns)==XTEB_USE_EXT)
+  blocks(b)%TPARAMS%XALB_GD=MERGE(XTEB_USE_EXT,blocks(b)%teb_alb_gd,base%TPARAMS%XALB_GD(columns)==XTEB_USE_EXT)
+  blocks(b)%TPARAMS%XEMIS_GD=MERGE(XTEB_USE_EXT,blocks(b)%teb_emis_gd,base%TPARAMS%XEMIS_GD(columns)==XTEB_USE_EXT)
+  blocks(b)%TPARAMS%XZ0_GR=MERGE(XTEB_USE_EXT,blocks(b)%teb_z0_gr,base%TPARAMS%XZ0_GR(columns)==XTEB_USE_EXT)
+  blocks(b)%TPARAMS%XALB_GR=MERGE(XTEB_USE_EXT,blocks(b)%teb_alb_gr,base%TPARAMS%XALB_GR(columns)==XTEB_USE_EXT)
+  blocks(b)%TPARAMS%XEMIS_GR=MERGE(XTEB_USE_EXT,blocks(b)%teb_emis_gr,base%TPARAMS%XEMIS_GR(columns)==XTEB_USE_EXT)
   IF (header(2)<7) THEN
     blocks(b)%TPARAMS%XZ0_ROAD=base%TPARAMS%XZ0_ROAD(columns)
     blocks(b)%TPARAMS%XZ0_ROOF=base%TPARAMS%XZ0_ROOF(columns)
     blocks(b)%TPARAMS%XZ0_SNOW=base%TPARAMS%XZ0_SNOW(columns)
   END IF
-  ! Rules are block options from the current namelist. The v4-v7 scalar
-  ! ratio slots are retained for layout only. Restore by original cell ID.
-  blocks(b)%urb_z0_o_z0h_gdn=base%urb_z0_o_z0h_gdn(columns)
-  blocks(b)%urb_z0_o_z0h_grf=base%urb_z0_o_z0h_grf(columns)
+  ! The scalar ratio slots are retained for layout only. Rebuild the
+  ! uniform emulator arrays from the current block options.
+  blocks(b)%teb_z0_o_z0h_gd=base%teb_z0_o_z0h_gd(columns)
+  blocks(b)%teb_z0_o_z0h_gr=base%teb_z0_o_z0h_gr(columns)
 END DO
 CLOSE(unit)
 END SUBROUTINE

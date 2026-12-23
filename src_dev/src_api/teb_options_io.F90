@@ -8,11 +8,12 @@
 !!        Resolve neutral lengths and heat roughness before the first step.
 !!        Read scalar physics options through the common option reader.
 !!        Read layer counts and a separate CSV selection for the host.
+!!        Set ratio defaults from each vegetation switch and scheme.
 !-------------------------------------------------------------------------------
 MODULE TEB_OPTIONS_IO
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, &
                            get_option, fail, check_values, check_integer_range, TEB_LOG_OPTIONS_t, read_log_options
-USE MODD_TEB_OPTION_n, ONLY: TEB_OPTIONS_t, TEB_OPTIONS_INIT, TEB_Z0H_RULE_t, TEB_PARSE_Z0H, &
+USE MODD_TEB_OPTION_n, ONLY: TEB_EXTERNAL_SURFACE, TEB_OPTIONS_t, TEB_OPTIONS_INIT, TEB_Z0H_RULE_t, TEB_PARSE_Z0H, &
                              TEB_TOWN_LENGTH_RULE_t, TEB_PARSE_TOWN_LENGTH, TEB_PARSE_TOWN_DYNCORR, &
                              CTEB_Z0_TOWN_DEFAULT, CTEB_ZD_TOWN_DEFAULT, CTEB_Z0H_DEFAULT, CTEB_Z0H_VEG_DEFAULT
 USE MODD_BEM_OPTION_n, ONLY: BEM_OPTIONS_t, BEM_OPTIONS_INIT
@@ -115,7 +116,7 @@ CALL read_town_rule('teb_ctype_zd_town',town(2),TOPTS%TZD_TOWN)
 CALL read_correction('teb_ctype_z0_town_dyncorr',TOPTS%CTYPE_Z0_TOWN_DYNCORR)
 CALL read_correction('teb_ctype_zd_town_dyncorr',TOPTS%CTYPE_ZD_TOWN_DYNCORR)
 
-! Resolve EXTERNAL only after reading both surface switches and models.
+! Select the default source after reading both switches and scheme names.
 heat(1:3)=CTEB_Z0H_DEFAULT
 heat(4:5)=CTEB_Z0H_VEG_DEFAULT
 CALL read_z0h_rule('teb_ctype_z0_o_z0h_rd',heat(1),TOPTS%TZ0H_ROAD)
@@ -165,12 +166,18 @@ CONTAINS
   INTEGER :: line
 
   CALL get_option(o,path,key,spec,line)
-  IF (line==0) RETURN
+  IF (line==0) THEN
+    IF (.NOT. PRESENT(model)) RETURN
+    IF (.NOT. TEB_EXTERNAL_SURFACE(enabled,model)) RETURN
+    spec='EXT'
+  END IF
+  IF (PRESENT(model) .AND. spec=='EXTERNAL') &
+    CALL fail(path,key,line,"EXTERNAL is no longer supported. Use 'EXT' or -1.")
   CALL TEB_PARSE_Z0H(spec,rule,valid,model,enabled)
   IF (valid) RETURN
   IF (PRESENT(model)) THEN
     CALL fail(path,key,line, &
-      'expected a finite ratio >= 1 below XUNDEF or EXTERNAL for an enabled EXT or EXT_NEU surface, got '//TRIM(spec))
+      'expected a finite ratio >= 1 below XUNDEF or EXT (-1) for an enabled EXT or EXT_NEU surface, got '//TRIM(spec))
   ELSE
     CALL fail(path,key,line,'expected a finite ratio >= 1, KANDA07 or BRUT82, got '//TRIM(spec))
   END IF

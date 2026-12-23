@@ -36,6 +36,7 @@
 !!        Take material dimensions from TOPTS and initialize CSV selection
 !!        outside the model step.
 !!        Read panel coverage and watering schedules from the input block.
+!!        Resolve host vegetation inputs in the active column before physics.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -50,7 +51,7 @@ USE MODI_WINDOW_DATA, ONLY : WINDOW_DATA
 USE MODI_INI_CSTS,   ONLY : INI_CSTS
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_EXCH_VALID, TEB_Z0H_RULE_t, TEB_Z0_RATIO_VALID, TEB_VEG_RATIO_VALID, &
-                              TEB_TOWN_LENGTH_RULE_t, TEB_TOWN_LENGTH_VALID
+                              TEB_TOWN_LENGTH_RULE_t, TEB_TOWN_LENGTH_VALID, TEB_EXTERNAL_SURFACE, XTEB_USE_EXT
 USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
 USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TEB_PARAMS_INP, &
                               TEB_PARAMS_SET_DEFAULTS, TEB_PARAMS_COPY_COLUMN
@@ -154,12 +155,15 @@ REAL ,DIMENSION(nvec), INTENT(IN) :: swdifd_s  !IN diffuse downward comp. of sho
 
 REAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_ti_bld  !INOUT indoor air temperature (K)
 
-! One rule per surface for the whole block. External ratios may vary by step and column.
-REAL, OPTIONAL, INTENT(IN) :: teb_z0_o_z0h_gd(:), teb_z0_o_z0h_gr(:)
+! A host ratio is required only for the EXT rule of the corresponding surface.
+REAL, OPTIONAL, INTENT(IN) :: teb_z0_o_z0h_gd(:)  ! Garden z0/z0h by cell (-)
+REAL, OPTIONAL, INTENT(IN) :: teb_z0_o_z0h_gr(:)  ! Green roof z0/z0h by cell (-)
+!
+! Only a -1 in the corresponding input property selects the host value.
 
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_z0_gr
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_alb_gr
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_emis_gr
+REAL ,DIMENSION(nvec), INTENT(IN) :: teb_z0_gr     ! Host green roof roughness (m)
+REAL ,DIMENSION(nvec), INTENT(IN) :: teb_alb_gr    ! Host green roof albedo (-)
+REAL ,DIMENSION(nvec), INTENT(IN) :: teb_emis_gr   ! Host green roof emissivity (-)
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_ts_gr
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_qs_gr
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_shfl_gr
@@ -167,9 +171,9 @@ REAL ,DIMENSION(nvec), INTENT(IN) :: teb_lhfl_gr
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_qvfl_gr
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_runoff_gr
 
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_z0_gd
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_alb_gd
-REAL ,DIMENSION(nvec), INTENT(IN) :: teb_emis_gd
+REAL ,DIMENSION(nvec), INTENT(IN) :: teb_z0_gd     ! Host garden roughness (m)
+REAL ,DIMENSION(nvec), INTENT(IN) :: teb_alb_gd    ! Host garden albedo (-)
+REAL ,DIMENSION(nvec), INTENT(IN) :: teb_emis_gd   ! Host garden emissivity (-)
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_ts_gd
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_qs_gd
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_shfl_gd
@@ -326,12 +330,12 @@ CALL INI_CSTS
 CALL TEB_HOST_ENSURE(1, TOPTS%NROOF_LAYER, TOPTS%NROAD_LAYER, TOPTS%NWALL_LAYER, TOPTS%NFLOOR_LAYER)
 DO i = ivstart, ivend
   IF (.NOT. (sa_uc(i) > 0.)) CYCLE
-  IF (TOPTS%TZ0H_GARDEN%CFORM == 'EXTERNAL') THEN
+  IF (TOPTS%TZ0H_GARDEN%CFORM == 'EXT') THEN
     IF (.NOT. TEB_VEG_RATIO_VALID(teb_z0_o_z0h_gd(i))) &
       ERROR STOP 'TEB_INTERFACE: teb_z0_o_z0h_gd must be a finite ratio in [1,XUNDEF)'
     ZZ0_O_Z0H_GD(1) = teb_z0_o_z0h_gd(i)
   END IF
-  IF (TOPTS%TZ0H_GREENROOF%CFORM == 'EXTERNAL') THEN
+  IF (TOPTS%TZ0H_GREENROOF%CFORM == 'EXT') THEN
     IF (.NOT. TEB_VEG_RATIO_VALID(teb_z0_o_z0h_gr(i))) &
       ERROR STOP 'TEB_INTERFACE: teb_z0_o_z0h_gr must be a finite ratio in [1,XUNDEF)'
     ZZ0_O_Z0H_GR(1) = teb_z0_o_z0h_gr(i)
@@ -345,6 +349,18 @@ DO i = ivstart, ivend
   ! Copy all inputs, including host overrides of the allocation defaults.
   CALL TEB_PARAMS_COPY_COLUMN(TCOL%TEB_PARAMS_INP_t, 1, TPARAMS, i)
   CALL BEM_PARAMS_COPY_COLUMN(BCOL%BEM_PARAMS_INP_t, 1, BPARAMS, i)
+  !* Copy external garden/greenroof state and fluxes for this column.
+  !* Convert both runoffs from kg/m2 to kg/m2/s by dividing by dt.
+  CALL TEB_FILL_EXT (1, 1, dt, teb_z0_gr(i:i), teb_alb_gr(i:i), teb_emis_gr(i:i), teb_ts_gr(i:i), &
+                     teb_qs_gr(i:i), teb_shfl_gr(i:i), teb_lhfl_gr(i:i), teb_qvfl_gr(i:i), teb_runoff_gr(i:i), &
+                     teb_z0_gd(i:i), teb_alb_gd(i:i), teb_emis_gd(i:i), teb_ts_gd(i:i), teb_qs_gd(i:i), teb_shfl_gd(i:i), &
+                     teb_lhfl_gd(i:i), teb_qvfl_gd(i:i), teb_runoff_gd(i:i), ZZ0_O_Z0H_GR, ZZ0_O_Z0H_GD)
+  CALL RESOLVE_VEG_PROPERTIES('GD', TEB_EXTERNAL_SURFACE(TOPTS%LGARDEN,TOPTS%CTYPE_GARDEN), &
+                              TCOL%XZ0_GD(1), TCOL%XALB_GD(1), TCOL%XEMIS_GD(1), &
+                              EXT%XZ0_GD(1), EXT%XALB_GD(1), EXT%XEMIS_GD(1))
+  CALL RESOLVE_VEG_PROPERTIES('GR', TEB_EXTERNAL_SURFACE(TOPTS%LGREENROOF,TOPTS%CTYPE_GREENROOF), &
+                              TCOL%XZ0_GR(1), TCOL%XALB_GR(1), TCOL%XEMIS_GR(1), &
+                              EXT%XZ0_GR(1), EXT%XALB_GR(1), EXT%XEMIS_GR(1))
   CALL CHECK_COLUMN_INPUTS(TCOL%TEB_PARAMS_INP_t, BCOL%BEM_PARAMS_INP_t)
   CALL TEB_FILL_PANEL_IRRIG(TCOL)
   CALL TEB_COMPUTE_DERIVED(TOPTS, TCOL, BCOL)
@@ -353,12 +369,6 @@ DO i = ivstart, ivend
   CALL TEB_FILL_FORCING (1, 1, teb_year, teb_month, teb_day, teb_hour_seconds(1), lon_teb(i:i), lat_teb(i:i), &
                          u(i:i), v(i:i), t(i:i), qv(i:i), ps(i:i), prr_con(i:i), prs_con(i:i), prr_gsp(i:i), prs_gsp(i:i), &
                          prg_gsp(i:i), lwd_s(i:i), swdir_s(i:i), swdifd_s(i:i), hlev_teb(i:i), hlev_teb(i:i))
-  !* Copy external garden/greenroof state and fluxes for this column.
-  !* Convert both runoffs from kg/m2 to kg/m2/s by dividing by dt.
-  CALL TEB_FILL_EXT (1, 1, dt, teb_z0_gr(i:i), teb_alb_gr(i:i), teb_emis_gr(i:i), teb_ts_gr(i:i), &
-                     teb_qs_gr(i:i), teb_shfl_gr(i:i), teb_lhfl_gr(i:i), teb_qvfl_gr(i:i), teb_runoff_gr(i:i), &
-                     teb_z0_gd(i:i), teb_alb_gd(i:i), teb_emis_gd(i:i), teb_ts_gd(i:i), teb_qs_gd(i:i), teb_shfl_gd(i:i), &
-                     teb_lhfl_gd(i:i), teb_qvfl_gd(i:i), teb_runoff_gd(i:i), ZZ0_O_Z0H_GR, ZZ0_O_Z0H_GD)
   CALL TEB_BIND_STATE (1, 1, teb_ti_bld(i:i), teb_twin2(i:i), teb_qi_bld(i:i), teb_cap_sys_rat(i:i), &
                        teb_m_sys_rat(i:i), teb_twin1(i:i), teb_shad_day(i:i), teb_natvent_night(i:i), &
                        teb_ws_roof(i:i), teb_troof(i:i,:), teb_troad(i:i,:), teb_twalla(i:i,:), teb_twallb(i:i,:), &
@@ -530,14 +540,14 @@ INTEGER, INTENT(IN) :: nvec
 SELECT CASE (rule%CFORM)
 CASE ('RATIO')
   IF (TEB_VEG_RATIO_VALID(rule%XRATIO)) RETURN
-CASE ('EXTERNAL')
-  IF (enabled .AND. (model == 'EXT' .OR. model == 'EXT_NEU')) THEN
-    IF (.NOT. PRESENT(ratios)) ERROR STOP 'TEB_INTERFACE: EXTERNAL requires '//ratio_key
+CASE ('EXT')
+  IF (TEB_EXTERNAL_SURFACE(enabled,model)) THEN
+    IF (.NOT. PRESENT(ratios)) ERROR STOP 'TEB_INTERFACE: EXT requires '//ratio_key
     IF (SIZE(ratios) /= nvec) ERROR STOP 'TEB_INTERFACE: '//ratio_key//' must have nvec elements'
     RETURN
   END IF
 END SELECT
-ERROR STOP 'TEB_INTERFACE: '//option_key//' expects a ratio in [1,XUNDEF) or EXTERNAL for enabled EXT/EXT_NEU'
+ERROR STOP 'TEB_INTERFACE: '//option_key//' expects a ratio in [1,XUNDEF) or EXT for enabled EXT/EXT_NEU'
 END SUBROUTINE CHECK_VEG_Z0H
 
 !------------------------------------------------------------------------------
@@ -651,6 +661,40 @@ CONTAINS
     ERROR STOP 'TEB_INTERFACE: invalid dimensions for '//HNAME
   END SUBROUTINE CHECK_PROFILE
 END SUBROUTINE CHECK_INPUT_SHAPES
+
+SUBROUTINE RESOLVE_VEG_PROPERTIES(HSURF, OEXT, PZ0, PALB, PEMIS, PZ0_EXT, PALB_EXT, PEMIS_EXT)
+!! Replace source requests in the working column only. A missing or invalid
+!! selected value is an error, even if the other source has a valid value.
+!
+CHARACTER(LEN=*), INTENT(IN) :: HSURF     ! GD for garden, GR for green roof
+LOGICAL, INTENT(IN)          :: OEXT      ! Enabled EXT or EXT_NEU surface
+REAL, INTENT(INOUT)          :: PZ0       ! Configured or selected roughness (m)
+REAL, INTENT(INOUT)          :: PALB      ! Configured or selected albedo (-)
+REAL, INTENT(INOUT)          :: PEMIS     ! Configured or selected emissivity (-)
+REAL, INTENT(IN)             :: PZ0_EXT   ! Host momentum roughness length (m)
+REAL, INTENT(IN)             :: PALB_EXT  ! Host shortwave albedo (-)
+REAL, INTENT(IN)             :: PEMIS_EXT ! Host longwave emissivity (-)
+!
+CALL SELECT_VALUE(PZ0,   PZ0_EXT,   'XZ0_')
+CALL SELECT_VALUE(PALB,  PALB_EXT,  'XALB_')
+CALL SELECT_VALUE(PEMIS, PEMIS_EXT, 'XEMIS_')
+IF (PZ0 <= 0. .OR. PZ0 >= teb_undef) ERROR STOP 'TEB_INTERFACE: XZ0_'//HSURF//' must be in (0,XUNDEF)'
+IF (PALB < 0. .OR. PALB >= 1.) ERROR STOP 'TEB_INTERFACE: XALB_'//HSURF//' must be in [0,1)'
+IF (PEMIS <= 0. .OR. PEMIS > 1.) ERROR STOP 'TEB_INTERFACE: XEMIS_'//HSURF//' must be in (0,1]'
+!
+CONTAINS
+  SUBROUTINE SELECT_VALUE(PVALUE, PHOST, HFIELD)
+  REAL, INTENT(INOUT)          :: PVALUE ! Keep a number or replace -1 with host data
+  REAL, INTENT(IN)             :: PHOST  ! Current value from the external model
+  CHARACTER(LEN=*), INTENT(IN) :: HFIELD ! Field prefix for diagnostics
+  !
+  IF (.NOT. IEEE_IS_FINITE(PVALUE)) ERROR STOP 'TEB_INTERFACE: nonfinite TPARAMS%'//HFIELD//HSURF
+  IF (PVALUE /= XTEB_USE_EXT) RETURN
+  IF (.NOT. OEXT) ERROR STOP 'TEB_INTERFACE: -1 in '//HFIELD//HSURF//' requires an enabled EXT or EXT_NEU surface'
+  IF (.NOT. IEEE_IS_FINITE(PHOST)) ERROR STOP 'TEB_INTERFACE: nonfinite EXT%'//HFIELD//HSURF
+  PVALUE = PHOST
+  END SUBROUTINE SELECT_VALUE
+END SUBROUTINE RESOLVE_VEG_PROPERTIES
 
 SUBROUTINE CHECK_COLUMN_INPUTS(TPARAMS, BPARAMS)
 !! Validate complete profiles in the one-cell workspace before deriving geometry.

@@ -38,6 +38,8 @@
 !!        Split driver input from layer counts and CSV selection.
 !!        Read vegetation, panel, irrigation and building start values
 !!        into the input blocks before the host initializes state.
+!!        Resolve the vegetation source defaults and initialize physical
+!!        emulator properties separately from block configuration.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block, set_block_emissivity
@@ -51,7 +53,8 @@ USE MODD_CSTS, ONLY: XPI
 USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_SNOW_PAR, ONLY: XZ0SN
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t, TEB_LOG_OPTIONS_t
-USE MODD_TEB_OPTION_n, ONLY: TEB_Z0H_RULE_t
+USE MODD_TEB_OPTION_n, ONLY: TEB_Z0H_RULE_t, TEB_EXTERNAL_SURFACE, XTEB_USE_EXT, &
+                             TEB_DEFAULT_VEG_RATIO
 USE TEB_OPTIONS_IO, ONLY: TEB_OPTIONS_FROM_ITEMS
 USE MODE_THERMOS, ONLY: QSAT
 USE MODI_URB_AERO_PARAMS, ONLY: URB_AERO_PARAMS
@@ -100,9 +103,7 @@ REAL, ALLOCATABLE :: teb_bem_cop(:)
 REAL, ALLOCATABLE :: teb_cap_sys_heat(:)
 REAL, ALLOCATABLE :: ahf_traffic(:)
 REAL, ALLOCATABLE :: ahf_industry(:)
-REAL, ALLOCATABLE :: urb_z0_o_z0h_gdn(:)
 REAL, ALLOCATABLE :: teb_frac_gr(:)
-REAL, ALLOCATABLE :: urb_z0_o_z0h_grf(:)
 INTEGER :: teb_utc_hour
 REAL, ALLOCATABLE :: urb_z0_rd(:), urb_z0_rf(:), urb_z0_snow(:)
 
@@ -141,9 +142,7 @@ ALLOCATE(teb_bem_cop(nvec))
 ALLOCATE(teb_cap_sys_heat(nvec))
 ALLOCATE(ahf_traffic(nvec))
 ALLOCATE(ahf_industry(nvec))
-ALLOCATE(urb_z0_o_z0h_gdn(nvec))
 ALLOCATE(teb_frac_gr(nvec))
-ALLOCATE(urb_z0_o_z0h_grf(nvec))
 ALLOCATE(urb_emis_rf(nvec))
 ALLOCATE(urb_emis_rd(nvec))
 ALLOCATE(urb_emis_wl(nvec))
@@ -179,8 +178,6 @@ teb_utc_hour=3
 urb_z0_rd=0.05
 urb_z0_rf=0.15
 urb_z0_snow=XZ0SN
-CALL read_vegetation_ratio(path,o,a,'gdn',topts%TZ0H_GARDEN,urb_z0_o_z0h_gdn)
-CALL read_vegetation_ratio(path,o,a,'grf',topts%TZ0H_GREENROOF,urb_z0_o_z0h_grf)
 
 CALL get_parameter(a,path,'urb_h_bld',            urb_h_bld)
 CALL get_parameter(a,path,'urb_fr_bld',           urb_fr_bld)
@@ -215,15 +212,7 @@ CALL get_parameter(a,path,'teb_cap_sys_heat',     teb_cap_sys_heat)
 CALL get_parameter(a,path,'ahf_traffic',          ahf_traffic)
 CALL get_parameter(a,path,'ahf_industry',         ahf_industry)
 
-CALL get_parameter(a,path,'urb_z0_gdn',           c%TPARAMS%XZ0_GD)
-CALL get_parameter(a,path,'urb_z0_o_z0h_gdn',     urb_z0_o_z0h_gdn)
-CALL get_parameter(a,path,'urb_alb_gdn',          c%TPARAMS%XALB_GD)
-CALL get_parameter(a,path,'urb_emis_gdn',         c%TPARAMS%XEMIS_GD)
 CALL get_parameter(a,path,'teb_frac_gr',          teb_frac_gr)
-CALL get_parameter(a,path,'urb_z0_grf',           c%TPARAMS%XZ0_GR)
-CALL get_parameter(a,path,'urb_z0_o_z0h_grf',     urb_z0_o_z0h_grf)
-CALL get_parameter(a,path,'urb_alb_grf',          c%TPARAMS%XALB_GR)
-CALL get_parameter(a,path,'urb_emis_grf',         c%TPARAMS%XEMIS_GR)
 CALL get_parameter(a,path,'proxy_phu_gdn',        c%TPARAMS%XPROXY_PHU_GDN)
 CALL get_parameter(a,path,'proxy_phu_grf',        c%TPARAMS%XPROXY_PHU_GRF)
 
@@ -256,10 +245,14 @@ CALL check_irrigation(path,a,topts%LROAD_IRRIG,c%TPARAMS%XRD_START_MONTH,c%TPARA
 CALL check_surface(path,a,'rf',urb_alb_rf_so,urb_emis_rf,urb_alb_rf_th,0.03)
 CALL check_surface(path,a,'rd',urb_alb_rd_so,urb_emis_rd,urb_alb_rd_th,0.04)
 CALL check_surface(path,a,'wl',urb_alb_wl_so,urb_emis_wl,urb_alb_wl_th,0.03)
-CALL check_vegetation(path,a,'gdn',c%TPARAMS%XZ0_GD,c%TPARAMS%XALB_GD,c%TPARAMS%XEMIS_GD, &
-  urb_z0_o_z0h_gdn,XUNDEF,c%TPARAMS%XPROXY_PHU_GDN)
-CALL check_vegetation(path,a,'grf',c%TPARAMS%XZ0_GR,c%TPARAMS%XALB_GR,c%TPARAMS%XEMIS_GR, &
-  urb_z0_o_z0h_grf,XUNDEF,c%TPARAMS%XPROXY_PHU_GRF)
+CALL read_vegetation('gdn',TEB_EXTERNAL_SURFACE(topts%LGARDEN,topts%CTYPE_GARDEN), &
+                     topts%TZ0H_GARDEN,c%TPARAMS%XPROXY_PHU_GDN, &
+                     c%TPARAMS%XZ0_GD,c%TPARAMS%XALB_GD,c%TPARAMS%XEMIS_GD, &
+                     c%teb_z0_gd,c%teb_alb_gd,c%teb_emis_gd,c%teb_z0_o_z0h_gd)
+CALL read_vegetation('grf',TEB_EXTERNAL_SURFACE(topts%LGREENROOF,topts%CTYPE_GREENROOF), &
+                     topts%TZ0H_GREENROOF,c%TPARAMS%XPROXY_PHU_GRF, &
+                     c%TPARAMS%XZ0_GR,c%TPARAMS%XALB_GR,c%TPARAMS%XEMIS_GR, &
+                     c%teb_z0_gr,c%teb_alb_gr,c%teb_emis_gr,c%teb_z0_o_z0h_gr)
 CALL check_initial_state(path,a,c%BPARAMS%XTI_BLD_INIT,c%BPARAMS%XQI_BLD_INIT,teb_tcool_target,XUNDEF)
 ! CRC32 guards restart against changed physical input, independent of its path.
 cfg%parameter_signature=NOT(0_INT32)
@@ -329,9 +322,7 @@ c%BPARAMS%XCOP_RAT=teb_bem_cop
 c%BPARAMS%XCAP_SYS_HEAT=teb_cap_sys_heat
 c%TPARAMS%XH_TRAFFIC_MEAN=ahf_traffic
 c%TPARAMS%XH_INDUSTRY=ahf_industry
-c%urb_z0_o_z0h_gdn=urb_z0_o_z0h_gdn
 c%TPARAMS%XGREENROOF=teb_frac_gr
-c%urb_z0_o_z0h_grf=urb_z0_o_z0h_grf
 c%TPARAMS%NUTC_HOUR(:)=teb_utc_hour
 ! Resolve each column as in TEB_COMPUTE_DERIVED, including the default FAI.
 DO k=1,nvec
@@ -357,6 +348,49 @@ IF(topts%LGREENROOF_EXT) THEN
   c%teb_ts_gr=c%t
   c%teb_qs_gr=c%TPARAMS%XPROXY_PHU_GRF*QSAT(c%teb_ts_gr,c%ps)
 END IF
+
+CONTAINS
+  SUBROUTINE read_vegetation(suffix,external,rule,humidity,z0,alb,emis,host_z0,host_alb,host_emis,host_ratio)
+  !! Keep the source requests in the block. The emulator starts with the
+  !! physical allocation defaults and uses any explicit property overrides.
+  !
+  CHARACTER(LEN=*), INTENT(IN)      :: suffix        ! gdn or grf
+  LOGICAL, INTENT(IN)               :: external      ! Enabled EXT or EXT_NEU surface
+  TYPE(TEB_Z0H_RULE_t), INTENT(IN)  :: rule          ! Single z0/z0h rule for all cells
+  REAL, INTENT(IN)                  :: humidity      ! Proxy relative humidity (-)
+  REAL, INTENT(INOUT)               :: z0(:)         ! Roughness (m) or host request
+  REAL, INTENT(INOUT)               :: alb(:)        ! Albedo (-) or host request
+  REAL, INTENT(INOUT)               :: emis(:)       ! Emissivity (-) or host request
+  REAL, INTENT(INOUT)               :: host_z0(:)    ! Emulator roughness by cell (m)
+  REAL, INTENT(INOUT)               :: host_alb(:)   ! Emulator albedo by cell (-)
+  REAL, INTENT(INOUT)               :: host_emis(:)  ! Emulator emissivity by cell (-)
+  REAL, INTENT(OUT)                 :: host_ratio(:) ! Uniform emulator z0/z0h (-)
+  !
+  CHARACTER(LEN=:), ALLOCATABLE :: old_key      ! Removed per-cell ratio input
+  !
+  old_key='urb_z0_o_z0h_'//suffix
+  IF (supplied(a,old_key)) CALL fail(path,old_key,line_of(a,old_key), &
+    'removed in src_dev. Please use &tebopts teb_ctype_z0_o_z0h_'//suffix)
+  IF (external) THEN
+    z0=XTEB_USE_EXT
+    alb=XTEB_USE_EXT
+    emis=XTEB_USE_EXT
+  END IF
+  CALL get_parameter(a,path,'urb_z0_'//suffix,z0)
+  CALL get_parameter(a,path,'urb_alb_'//suffix,alb)
+  CALL get_parameter(a,path,'urb_emis_'//suffix,emis)
+  ! A request is legal only for a coupled surface. Otherwise -1 reaches
+  ! the ordinary bounds check, which reports the input line and cell.
+  WHERE (.NOT.external .OR. z0/=XTEB_USE_EXT) host_z0=z0
+  WHERE (.NOT.external .OR. alb/=XTEB_USE_EXT) host_alb=alb
+  WHERE (.NOT.external .OR. emis/=XTEB_USE_EXT) host_emis=emis
+  CALL check_vegetation(path,a,suffix,host_z0,host_alb,host_emis,undef=XUNDEF,humidity=humidity)
+  IF (rule%CFORM=='EXT') THEN
+    host_ratio=TEB_DEFAULT_VEG_RATIO()
+  ELSE
+    host_ratio=rule%XRATIO
+  END IF
+  END SUBROUTINE read_vegetation
 END SUBROUTINE READ_OFFLINE_PARAMETERS
 
 SUBROUTINE check_layer_depths(path,a,key,depths)
@@ -439,25 +473,5 @@ ELSE
   target(cell,:)=profile
 END IF
 END SUBROUTINE set_profile
-
-SUBROUTINE read_vegetation_ratio(path,o,a,suffix,rule,ratios)
-CHARACTER(LEN=*), INTENT(IN) :: path,suffix
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:),a(:)
-TYPE(TEB_Z0H_RULE_t), INTENT(IN) :: rule
-REAL, INTENT(OUT) :: ratios(:)
-CHARACTER(LEN=:), ALLOCATABLE :: key,data_key
-
-key='teb_ctype_z0_o_z0h_'//suffix
-data_key='urb_z0_o_z0h_'//suffix
-! Both the offline emulator and the host call must use the same ratios.
-IF(rule%CFORM=='EXTERNAL') THEN
-  IF(.NOT.supplied(a,data_key)) CALL fail(path,key,line_of(o,key),'EXTERNAL requires &tebparams '//data_key)
-  ratios=XUNDEF
-ELSE
-  IF(supplied(a,data_key)) CALL fail(path,data_key,line_of(a,data_key), &
-    'use &tebopts '//key//' for a constant ratio. Per-cell data require '//key//"='EXTERNAL' with EXT or EXT_NEU")
-  ratios=rule%XRATIO
-END IF
-END SUBROUTINE read_vegetation_ratio
 
 END MODULE TEB_OFFLINE_NAMELISTS

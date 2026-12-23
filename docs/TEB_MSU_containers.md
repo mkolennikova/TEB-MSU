@@ -214,22 +214,23 @@ blocks. Hosts calling `teb_interface` directly may supply distinct
 [namelist selectors](TEB_MSU_variables_description.md#23-urban-aerodynamics)
 into the rules in `TOPTS` before the first step.
 
-| Namelist key | `TOPTS` field | Offline default ratio | Optional host data for `'EXTERNAL'` |
+| Namelist key | `TOPTS` field | Default rule | Optional host data for `'EXT'` |
 | --- | --- | --- | --- |
 | `teb_ctype_z0_o_z0h_rd` | `TZ0H_ROAD` | 200 | — |
 | `teb_ctype_z0_o_z0h_rf` | `TZ0H_ROOF` | 200 | — |
 | `teb_ctype_z0_o_z0h_town` | `TZ0H_TOWN` | 200 | — |
-| `teb_ctype_z0_o_z0h_gdn` | `TZ0H_GARDEN` | 4 | `teb_z0_o_z0h_gd(:)` |
-| `teb_ctype_z0_o_z0h_grf` | `TZ0H_GREENROOF` | 4 | `teb_z0_o_z0h_gr(:)` |
+| `teb_ctype_z0_o_z0h_gdn` | `TZ0H_GARDEN` | `'EXT'` for external surfaces, otherwise 4 | `teb_z0_o_z0h_gd(:)` |
+| `teb_ctype_z0_o_z0h_grf` | `TZ0H_GREENROOF` | `'EXT'` for external surfaces, otherwise 4 | `teb_z0_o_z0h_gr(:)` |
 
-A host can select `'EXTERNAL'` independently for each enabled `EXT` or
-`EXT_NEU` vegetation surface. This requires the corresponding
-`REAL, OPTIONAL, INTENT(IN)` array of length `nvec` on every call.
-Its entries are dimensionless `z0/z0h` ratios and may vary between cells and
-substeps. Each active urban value must be finite and satisfy
-`1 <= R < teb_undef`. TEB computes the length in metres from the current
-`teb_z0_gd` or `teb_z0_gr` and this ratio. For a fixed rule, the ratio
-comes from `TOPTS`.
+For an enabled `EXT` or `EXT_NEU` surface the option reader selects
+`'EXT'` by default, including in offline runs. This rule requires the
+corresponding `REAL, OPTIONAL, INTENT(IN)` array of length `nvec` on
+every call. Each active urban value must be finite and satisfy
+`1 <= R < teb_undef`. These dimensionless ratios may vary between cells
+and substeps. With a fixed rule, `R` comes from `TOPTS` and the array
+can be omitted. The selected [momentum roughness](#53-tparams--teb-parameters-teb_params_t-56-param--4-flux)
+and `R` determine `z0h=z0/R` independently of the sources used for other
+surface properties.
 
 Work containers are thread-local module variables of `TEB_HOST` in
 `src_api/teb_host.F90`.
@@ -304,7 +305,10 @@ For each active urban cell `i`, `teb_interface` then performs three steps.
    indices. They leave other rows untouched and perform no allocation.
    The TEB copy also replaces the two scalar humidities of the destination
    block. Use a common humidity pair for all cells of a given block.
-2. `CHECK_COLUMN_INPUTS` requires finite, positive, defined roughness lengths,
+2. `TEB_FILL_EXT` copies the host surface data into `EXT`.
+   `RESOLVE_VEG_PROPERTIES` replaces each `-1` in the working column
+   with the selected host value and validates the six properties.
+   `CHECK_COLUMN_INPUTS` requires finite, positive, defined roughness lengths,
    FAI, material properties and depths, including the floor. The two
    scalar humidities must be finite and in `(0, 1]`. The
    [building checks](#56-bparams--bem-parameters-bem_params_t-43-param)
@@ -365,8 +369,11 @@ the original longwave albedos for the roof, road and wall. The four
 dimension slots are checked against the allocated arrays. The old
 `model_log` slot carries `LOGOPTS%LWRITE_OUTPUT` at its original offset.
 The driver resolves the selectors again after restoring the cell IDs.
-The six vegetation properties, panel fraction and five watering inputs
-keep their original slots. The four BEM state arrays keep their current
+The six vegetation slots retain physical emulator values, including
+any test perturbations. The reader restores each `-1` request from the
+checked parameter file using the saved cell ID and keeps serialized
+physical overrides. Panel fraction and five watering inputs keep their
+original slots. The four BEM state arrays keep their current
 values. The host reconstructs the separate cold-start inputs from the
 checked namelist in saved cell order and retains the block humidities.
 See [§5.8](#58-tpn--solar-panels-teb_panel_t-4-param--1-state) for the
@@ -469,12 +476,13 @@ run_teb_offline
       → TEB_HOST_ENSURE(1,…) allocate workspace on demand
       → loop over urban columns i:
           → TEB_PARAMS_COPY_COLUMN, BEM_PARAMS_COPY_COLUMN   i → 1
+          → TEB_FILL_EXT         EXT ← external surfaces of column i
+          → RESOLVE_VEG_PROPERTIES   resolve six properties in TCOL
           → CHECK_COLUMN_INPUTS  active values and complete profiles
           → TEB_FILL_PANEL_IRRIG TCOL → TPN and TIR
           → TEB_COMPUTE_DERIVED  outdoor geometry, neutral lengths, BEM_MORPHO
           → WINDOW_DATA          BSTATE ← window properties
           → TEB_FILL_FORCING     FORC ← UTC timestamp and forcing of column i
-          → TEB_FILL_EXT         EXT ← external surfaces of column i
           → TEB_BIND_STATE       TSTATE/BSTATE ← state of column i
           → TEB_INIT_STATE       cold start, only at ntstep == 0
             or load              previous u*, roof CD and 1/L for ZIL2008, ntstep > 0
@@ -581,7 +589,7 @@ stability corrections independently.
 `LROAD_IRRIG` enables prescribed road watering. `LSNOW_CHECK` enables the
 trace-snow filter on bare surfaces.
 
-The option reader parses the five thermal roughness selectors into `TEB_Z0H_RULE_t` values at startup. Each rule has a `CFORM` tag. Only `RATIO` uses the numeric `XRATIO` payload. `KANDA07` and `BRUT82` use local flow conditions. `EXTERNAL` obtains a ratio from `EXT`. Thermal lengths are computed within the applicable exchange paths. The exchange algorithm is selected independently.
+The option reader parses the five thermal roughness selectors into `TEB_Z0H_RULE_t` values at startup. Each rule has a `CFORM` tag. Only `RATIO` uses the numeric `XRATIO` payload. `KANDA07` and `BRUT82` use local flow conditions. The `EXT` rule obtains a ratio from the external surface container. Thermal lengths are computed within the applicable exchange paths. The exchange algorithm is selected independently.
 
 For an offline continuation, supply the checkpoint through `restart_file`
 in `&block_test`. The driver validates the parameter file checksum and builds
@@ -589,9 +597,8 @@ the model and CSV options from that file. Checkpoint formats 4–8 retain their
 original layout. The writer preserves the two 16-character town expressions.
 Changing an alias in the parameter file changes its checksum, so use the
 same file contents for a continuation. The reader consumes the saved scalar
-option slots and restores vegetation ratios from the namelist by saved
-column ID. Format 5 and later
-preserve per-cell `1/L`. Format 4 requires both town stability options to be `'OFF'`.
+option slots and rebuilds the two uniform emulator ratios from the
+current options. Format 5 and later preserve per-cell `1/L`. Format 4 requires both town stability options to be `'OFF'`.
 
 ### 5.3 `TPARAMS` — TEB parameters (`TEB_PARAMS_t`, 56 param + 4 flux)
 
@@ -608,13 +615,23 @@ They have no namelist keys.
 
 For the garden and green roof, the allocator sets `XZ0_GD` to 0.10 m,
 `XZ0_GR` to 0.01 m, both albedos to 0.15 and both emissivities to 0.98.
-The two proxy humidities default to 0.7. The internal proxies and offline
-emulators read the corresponding scalar for the block. The offline host
-passes the six surface arrays as the existing `teb_z0_*`, `teb_alb_*` and
-`teb_emis_*` arguments to [`EXT`](#511-ext--external-surfaces-teb_ext_surf_t-20-work).
-A coupled caller still supplies these arguments. Physics reads their values
-for both internal and external vegetation. Surface temperatures, specific
-humidity, fluxes and runoff remain host data in `EXT`.
+These physical defaults apply to a bare allocation. A caller building
+`TPARAMS` directly sets `-1` explicitly for each property and cell that
+should follow the external surface. For example, `tparams%XZ0_GD(:)=-1.`
+requests host garden roughness throughout the block. The offline reader
+applies the [scheme-dependent defaults](TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes)
+before reading property overrides. The two scalar proxy humidities default
+to 0.7 and are shared with the offline emulators.
+
+A coupled caller continues to supply `teb_z0_*`, `teb_alb_*` and
+`teb_emis_*`. The offline host owns separate physical arrays for these
+arguments. A `-1` in `TPARAMS` selects the corresponding [`EXT`](#511-ext--external-surfaces-teb_ext_surf_t-20-work)
+field only for an enabled `EXT` or `EXT_NEU` surface. The selected value
+must be valid. A physical override ignores the host property even if that
+field is undefined. The original `TPARAMS` and `EXT` retain their inputs.
+The physics uses the working column for radiation, drag and the proxy
+balance. External surface temperatures, humidity, fluxes and runoff
+remain host data in `EXT`.
 
 Panel cover and road watering default to the
 [offline values](TEB_MSU_variables_description.md#26-solar-panels-and-road-watering).
@@ -816,7 +833,7 @@ No previous solar time is stored. The host interface is unchanged.
 
 | Procedure | File | Arguments |
 | --- | --- | --- |
-| `teb_interface` | `src_api/sfc_teb.F90` | **142** (95 required + 44 OPTIONAL OUT + 2 OPTIONAL IN + 1 OPTIONAL INOUT). The two ratio arrays are conditional on `EXTERNAL`. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
+| `teb_interface` | `src_api/sfc_teb.F90` | **142** (95 required + 44 OPTIONAL OUT + 2 OPTIONAL IN + 1 OPTIONAL INOUT). Each ratio array is required for the corresponding `EXT` ratio rule. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
 | `CALL_DRIVER` | `src_driver/call_driver.F90` | **24** = 10 transient + 2 host-export + 1 host-state + 11 containers |
 | `TEB_GARDEN` | `src_teb/teb_garden.F90` | **27** = 2 indices + 11 containers + 5 flags/strings + 4 coupling coefficients + 1 `KSW` + 2 (`PH_TRAFFIC`, `PTSTEP`) + 2 conductances (`PCH_GD`, `PCD_GD`) |
 

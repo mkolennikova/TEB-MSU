@@ -38,7 +38,7 @@ AERODYNAMIC_DEFAULTS = {
     "urb_z0_snow": "0.001",
 }
 
-# A shared fixture can omit both vegetation ratios. Their keys differ.
+# Pin the physical ratios in fixtures even when external vegetation defaults to EXT.
 CTRL_AERODYNAMIC_DEFAULTS = {**AERODYNAMIC_DEFAULTS, "urb_z0_o_z0h_gdn": "4.0"}
 DEV_AERODYNAMIC_DEFAULTS = {
     **AERODYNAMIC_DEFAULTS,

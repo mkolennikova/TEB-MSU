@@ -52,6 +52,7 @@
 !!        Initialize the model defaults and resolve neutral town length
 !!        expressions and Macdonald aliases before entering physics.
 !!        Share strict numeric parsing of length and heat roughness rules.
+!!        Select host ratios for enabled external vegetation surfaces.
 !             ------------
 !
 USE MODD_SURF_PAR, ONLY : XUNDEF
@@ -67,6 +68,7 @@ CHARACTER(LEN=7), PARAMETER :: CTEB_TOWN_DYNCORR_DEFAULT = 'OFF'
 
 CHARACTER(LEN=*), PARAMETER :: CTEB_Z0H_DEFAULT = '200'
 CHARACTER(LEN=*), PARAMETER :: CTEB_Z0H_VEG_DEFAULT = '4'
+REAL, PARAMETER :: XTEB_USE_EXT = -1.  ! Request a property of the coupled vegetation surface
 
 CHARACTER(LEN=*), PARAMETER :: CTEB_Z0_TOWN_DEFAULT = '0.1H'
 CHARACTER(LEN=*), PARAMETER :: CTEB_ZD_TOWN_DEFAULT = 'H/3'
@@ -78,7 +80,7 @@ TYPE TEB_TOWN_LENGTH_RULE_t
   REAL :: XVALUE = 0.
 END TYPE TEB_TOWN_LENGTH_RULE_t
 
-! Only a fixed RATIO carries a number. EXTERNAL obtains it from the host.
+! Only a fixed RATIO carries a number. EXT obtains it from the host.
 TYPE TEB_Z0H_RULE_t
   CHARACTER(LEN=8) :: CFORM = ''
   REAL :: XRATIO = 0.
@@ -196,6 +198,24 @@ TEB_VEG_RATIO_VALID = TEB_Z0_RATIO_VALID(PRATIO)
 IF (TEB_VEG_RATIO_VALID) TEB_VEG_RATIO_VALID = PRATIO < XUNDEF
 END FUNCTION TEB_VEG_RATIO_VALID
 
+PURE LOGICAL FUNCTION TEB_EXTERNAL_SURFACE(OENABLED, HMODEL) RESULT(LEXT)
+!! A scheme name alone does not activate an external vegetation surface.
+LOGICAL, INTENT(IN)          :: OENABLED  ! Garden or green roof enabled
+CHARACTER(LEN=*), INTENT(IN) :: HMODEL    ! Scheme of the same surface
+!
+LEXT = OENABLED .AND. (HMODEL == 'EXT' .OR. HMODEL == 'EXT_NEU')
+END FUNCTION TEB_EXTERNAL_SURFACE
+
+REAL FUNCTION TEB_DEFAULT_VEG_RATIO() RESULT(ZRATIO)
+!! Physical z0/z0h (-) shared by internal vegetation and offline emulators.
+USE TEB_NAMELIST_LITERALS, ONLY: parse_real_literal, literal_ok
+INTEGER :: IOS  ! Status of the built-in numeric option
+!
+CALL parse_real_literal(CTEB_Z0H_VEG_DEFAULT,ZRATIO,IOS)
+IF (IOS /= literal_ok) ERROR STOP 'Invalid default vegetation z0/z0h'
+IF (.NOT. TEB_VEG_RATIO_VALID(ZRATIO)) ERROR STOP 'Default vegetation z0/z0h out of range'
+END FUNCTION TEB_DEFAULT_VEG_RATIO
+
 SUBROUTINE TEB_PARSE_Z0H(HSPEC, YRULE, OVALID, HSURFACE, OENABLED)
 USE TEB_NAMELIST_LITERALS, ONLY: parse_real_literal, literal_ok
 CHARACTER(LEN=*), INTENT(IN) :: HSPEC
@@ -215,15 +235,20 @@ SELECT CASE (CSPEC)
 CASE ('KANDA07','BRUT82')
   IF (PRESENT(HSURFACE)) RETURN
   YRULE%CFORM = CSPEC
-CASE ('EXTERNAL')
-  IF (.NOT. PRESENT(HSURFACE)) RETURN
-  IF (.NOT. OENABLED) RETURN
-  IF (HSURFACE /= 'EXT' .AND. HSURFACE /= 'EXT_NEU') RETURN
-  YRULE%CFORM = 'EXTERNAL'
 CASE DEFAULT
-  CALL parse_real_literal(TRIM(CSPEC),ZRATIO,IOS)
-  IF (IOS /= literal_ok) RETURN
+  IF (CSPEC == 'EXT') THEN
+    ZRATIO = XTEB_USE_EXT
+  ELSE
+    CALL parse_real_literal(TRIM(CSPEC),ZRATIO,IOS)
+    IF (IOS /= literal_ok) RETURN
+  END IF
   IF (PRESENT(HSURFACE)) THEN
+    IF (ZRATIO == XTEB_USE_EXT) THEN
+      IF (.NOT. TEB_EXTERNAL_SURFACE(OENABLED, HSURFACE)) RETURN
+      YRULE%CFORM = 'EXT'
+      OVALID = .TRUE.
+      RETURN
+    END IF
     IF (.NOT. TEB_VEG_RATIO_VALID(ZRATIO)) RETURN
   ELSE
     IF (.NOT. TEB_Z0_RATIO_VALID(ZRATIO)) RETURN
@@ -338,8 +363,7 @@ CALL TEB_PARSE_Z0H(CTEB_Z0H_DEFAULT,YTEB_OPTIONS%TZ0H_ROAD,valid)
 IF (.NOT. valid) ERROR STOP 'Invalid default dry surface z0/z0h'
 YTEB_OPTIONS%TZ0H_ROOF=YTEB_OPTIONS%TZ0H_ROAD
 YTEB_OPTIONS%TZ0H_TOWN=YTEB_OPTIONS%TZ0H_ROAD
-CALL TEB_PARSE_Z0H(CTEB_Z0H_VEG_DEFAULT,YTEB_OPTIONS%TZ0H_GARDEN,valid,'PROXY_NEW',.TRUE.)
-IF (.NOT. valid) ERROR STOP 'Invalid default vegetation z0/z0h'
+YTEB_OPTIONS%TZ0H_GARDEN=TEB_Z0H_RULE_t('RATIO',TEB_DEFAULT_VEG_RATIO())
 YTEB_OPTIONS%TZ0H_GREENROOF=YTEB_OPTIONS%TZ0H_GARDEN
 YTEB_OPTIONS%LCCH_DOE2=.FALSE.
 YTEB_OPTIONS%CBEM='BEM'

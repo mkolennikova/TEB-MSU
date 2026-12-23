@@ -79,6 +79,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IHOUR, IMIN, ISEC, &
 !        the calm threshold before the canyon profile and surface exchange.
 !        Recover town humidity using the wind that normalizes PCH_TWN.
 !        Read prepared parameters and use neutral lengths to start each step.
+!        Use garden roughness validated at the host interface.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -371,26 +372,6 @@ XRIMAX = 0.2  ! Maximum richardson number for exchange coefficients computations
 !
 
 !
-! -----------------------------------------------------------
-! Geometric parameters
-! -----------------------------------------------------------
-!
-
-
-!* for the external garden the coefficients of URBAN_DRAG are computed with the
-!* roughness of the host (teb_z0_gd, container EXT%XZ0_GD); a non-physical value
-!* would silently give wrong coefficients and a wrong teb_tch_gd/teb_tcm_gd to
-!* the host (see the garden diagnostic scheme, section 9)
-IF (TOPTS%LGARDEN .AND. (TOPTS%CTYPE_GARDEN == 'EXT' .OR. TOPTS%CTYPE_GARDEN == 'EXT_NEU')) THEN
-  IF (EXT%XZ0_GD(icell) <= 0. .OR. EXT%XZ0_GD(icell) >= XUNDEF) THEN
-    WRITE(*,*) 'ERROR in CALL_DRIVER: garden type ', TRIM(TOPTS%CTYPE_GARDEN), ' but ZZ0_GD_EXT = ', EXT%XZ0_GD(icell), ' m'
-    WRITE(*,*) '   an external garden needs the garden roughness of the host (teb_z0_gd)'
-    STOP 1
-  ENDIF
-ENDIF
-! -----------------------------------------------------------
-
-! -----------------------------------------------------------
 ! -----------------------------------------------------------
 ! Forcing of the sub-step
 ! -----------------------------------------------------------
