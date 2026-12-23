@@ -15,18 +15,20 @@
 !!        material properties, including layer thickness.
 !!        Check the control column count through the shared option reader.
 !!        Leave scalar parameter assignment to the control driver.
+!!        Read offline controls separately and validate one-cell CSV output.
 !-------------------------------------------------------------------------------
 MODULE TEB_CTRL_NAMELIST_INPUT
 USE MODD_TEB_n, ONLY: TEB_MATERIAL_PROFILES_t, TEB_MATERIAL_LAYERS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, &
-                          is_profile, read_profile_values, check_integer_range, get_option, fail
+                          is_profile, read_profile_values, read_offline_options, TEB_LOG_OPTIONS_t, &
+                          read_log_options, line_of, fail
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: CTRL_PREPARE_NAMELISTS
 
 CONTAINS
 
-SUBROUTINE CTRL_PREPARE_NAMELISTS(path,o,a,materials,fai,undef)
+SUBROUTINE CTRL_PREPARE_NAMELISTS(path,o,a,materials,fai,undef,dt)
 CHARACTER(LEN=*),INTENT(IN)::path
 TYPE(NML_ASSIGNMENT),ALLOCATABLE,INTENT(OUT)::o(:),a(:)
 TYPE(TEB_MATERIAL_PROFILES_t),INTENT(OUT)::materials
@@ -34,7 +36,13 @@ REAL,INTENT(INOUT)::fai(8)
 REAL,INTENT(IN)::undef
 CHARACTER(LEN=:),ALLOCATABLE::text
 LOGICAL::found
-INTEGER::j,n
+REAL, INTENT(OUT)        :: dt       ! Integration step from &teboffline (s)
+TYPE(TEB_LOG_OPTIONS_t)  :: logopts  ! Only block 1, cell 1 is available in src_ctrl
+INTEGER                  :: j        ! Parameter assignment
+INTEGER                  :: n        ! Validated block length, always one
+LOGICAL                  :: emu      ! Compatibility switch for emulator files
+LOGICAL                  :: runoff   ! Compatibility switch for runoff files
+LOGICAL                  :: dump     ! Test packets are unavailable in src_ctrl
 REAL::profile(TEB_MATERIAL_LAYERS)
 CALL read_text(path,text)
 CALL scan_group(text,'tebopts',o,found,path,.TRUE.)
@@ -42,9 +50,14 @@ CALL scan_group(text,'tebparams',a,found,path,.TRUE.)
 IF(.NOT.found) CALL fail(path,'tebparams',0,'missing namelist group')
 CALL check_items(o,path,'tebopts',.TRUE.)
 CALL check_items(a,path,'tebparams',.TRUE.)
-n=1
-CALL get_option(o,path,'nvec',n)
-CALL check_integer_range(path,o,'nvec',n,1,'src_ctrl supports nvec=1 only',1)
+CALL read_offline_options(text,path,.TRUE.,n,dt,emu,runoff,dump)
+CALL read_log_options(o,path,logopts)
+IF (.NOT.logopts%LWRITE_OUTPUT) CALL fail(path,'teb_lwrite_output',line_of(o,'teb_lwrite_output'), &
+  'src_ctrl requires teb_lwrite_output=.TRUE. for TEB_output.csv')
+IF (ANY(logopts%NLOG_BLOCK>1)) CALL fail(path,'teb_log_block',line_of(o,'teb_log_block'), &
+  'src_ctrl supports block 1 or -1 only')
+IF (ANY(logopts%NLOG_CELL>1)) CALL fail(path,'teb_log_cell',line_of(o,'teb_log_cell'), &
+  'src_ctrl supports cell 1 or -1 only')
 DO j=1,SIZE(a)
   IF(a(j)%name=='teb_fai') THEN
     CALL read_profile_values(a(j),path,fai,undef)

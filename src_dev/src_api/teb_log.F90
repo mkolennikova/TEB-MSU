@@ -16,6 +16,7 @@
 !!        Share CSV column and timestamp formatting with the offline drivers.
 !!        Build a header on the first sample and track columns per file.
 !!        Use the shared solar and forcing output for all hosts.
+!!        Open the host's resolved pairs once per run in TEB_LOG_INIT.
 !!------------------------------------------------------------------------------
 !     ###################
       MODULE TEB_LOG
@@ -27,7 +28,7 @@
 !!    -------
 !!    One CSV file per selected (block, cell) pair, the pair number is part of
 !!    the file name (<prefix>_b<block>_c<cell>.csv). The host passes the path
-!!    prefix and the output cadence (in model calls) once in TEB_LOG_INIT.
+!!    prefix, cadence (in calls) and resolved pairs once in TEB_LOG_INIT.
 !!
 !!    Console: the module itself prints only errors and the one-off list of the
 !!    columns it writes. The informational output of the model (e.g. the
@@ -85,18 +86,46 @@ NTEB_LOG_ID_BLOCK = KBLOCK
 TEB_LOG_POINT_IDS = KIDS
 END SUBROUTINE TEB_LOG_SET_POINT_IDS
 !
-SUBROUTINE TEB_LOG_INIT (CPATH_PREFIX, KCADENCE, KRC)
-!
-CHARACTER(LEN=*), INTENT(IN)  :: CPATH_PREFIX  ! files: <prefix>_b<B>_c<C>.csv
-INTEGER,          INTENT(IN)  :: KCADENCE      ! model calls per output row
-INTEGER,          INTENT(OUT) :: KRC           ! status (0 = ok)
-!
-CTEB_LOG_PREFIX   = CPATH_PREFIX
-NTEB_LOG_CADENCE  = MAX(KCADENCE, 1)
-NTEB_LOG_NSUB     = 0
-LTEB_LOG_CFG_DONE = .FALSE.      ! a new run prints its configuration once more
-KRC               = 0
-!
+SUBROUTINE TEB_LOG_INIT (CPATH_PREFIX, KCADENCE, KRC, KBLOCK, KCELL)
+! Register resolved file targets before time stepping. A new initialization
+! closes the previous run. On open failure release all units opened so far.
+CHARACTER(LEN=*), INTENT(IN) :: CPATH_PREFIX ! Files: <prefix>_b<B>_c<C>.csv
+INTEGER, INTENT(IN)          :: KCADENCE     ! Model calls per output row
+INTEGER, INTENT(OUT)         :: KRC          ! 0 success, -1 invalid selection, otherwise OPEN status
+INTEGER, INTENT(IN)          :: KBLOCK(:)    ! Positive block IDs, empty to disable main output
+INTEGER, INTENT(IN)          :: KCELL(:)     ! Matching stable cell IDs, no wildcards
+CHARACTER(LEN=16)            :: CB           ! Block suffix
+CHARACTER(LEN=16)            :: CC           ! Cell suffix
+CHARACTER(LEN=512)           :: CFILE        ! Full CSV path
+INTEGER                      :: J            ! File index
+INTEGER                      :: U            ! New file unit
+
+KRC=-1
+IF (SIZE(KBLOCK)/=SIZE(KCELL) .OR. ANY(KBLOCK<1) .OR. ANY(KCELL<1)) RETURN
+IF (KCADENCE<1 .OR. LEN_TRIM(CPATH_PREFIX)>LEN(CTEB_LOG_PREFIX)) RETURN
+IF (SIZE(KBLOCK)>0 .AND. LEN_TRIM(CPATH_PREFIX)==0) RETURN
+CALL TEB_LOG_FINAL
+KRC=0
+IF (SIZE(KBLOCK)==0) RETURN
+CTEB_LOG_PREFIX=CPATH_PREFIX
+NTEB_LOG_CADENCE=KCADENCE
+TEB_LOG_BLOCK=KBLOCK
+TEB_LOG_POINT=KCELL
+ALLOCATE(TEB_LOG_UNITS(SIZE(KBLOCK)), NTEB_LOG_COLS(SIZE(KBLOCK)))
+TEB_LOG_UNITS=-1
+NTEB_LOG_COLS=0
+DO J=1,SIZE(KBLOCK)
+  WRITE(CB,'(I0)') KBLOCK(J)
+  WRITE(CC,'(I0)') KCELL(J)
+  CFILE=TRIM(CTEB_LOG_PREFIX)//'_b'//TRIM(CB)//'_c'//TRIM(CC)//'.csv'
+  OPEN(NEWUNIT=U,FILE=CFILE,STATUS='REPLACE',ACTION='WRITE',IOSTAT=KRC)
+  IF (KRC/=0) THEN
+    WRITE(*,*) 'ERROR TEB_LOG: cannot open ',TRIM(CFILE),' IOSTAT=',KRC
+    CALL TEB_LOG_FINAL
+    RETURN
+  END IF
+  TEB_LOG_UNITS(J)=U
+END DO
 END SUBROUTINE TEB_LOG_INIT
 !
 SUBROUTINE TEB_LOG_SET_VERBOSE (LVERBOSE)
@@ -121,58 +150,6 @@ TEB_LOG_VERBOSE_FIRST = LTEB_LOG_VERBOSE .AND. (.NOT. LTEB_LOG_CFG_DONE)
 IF (TEB_LOG_VERBOSE_FIRST) LTEB_LOG_CFG_DONE = .TRUE.
 !
 END FUNCTION TEB_LOG_VERBOSE_FIRST
-!
-SUBROUTINE TEB_LOG_SET_FILTER (KBLOCK, KPOINT)
-!
-!* Empty lists mean no files at all (the default of the coupled model).
-!
-INTEGER, DIMENSION(:), INTENT(IN) :: KBLOCK
-INTEGER, DIMENSION(:), INTENT(IN) :: KPOINT
-CHARACTER(LEN=16)  :: CB, CC
-CHARACTER(LEN=512) :: CFILE
-INTEGER :: J, U, IERR
-!
-!* Idempotent: the host calls this at every model call; the files are created
-!* once and kept open until the selection changes (or the run ends).
-!
-IF (ALLOCATED(TEB_LOG_BLOCK)) THEN
-  IF (SIZE(TEB_LOG_BLOCK) == SIZE(KBLOCK) .AND. SIZE(TEB_LOG_POINT) == SIZE(KPOINT)) THEN
-    IF (ALL(TEB_LOG_BLOCK == KBLOCK) .AND. ALL(TEB_LOG_POINT == KPOINT)) RETURN
-  END IF
-END IF
-!
-IF (ALLOCATED(TEB_LOG_UNITS)) THEN
-  DO J = 1, SIZE(TEB_LOG_UNITS)
-    IF (TEB_LOG_UNITS(J) /= -1) CLOSE(TEB_LOG_UNITS(J))
-  END DO
-END IF
-IF (ALLOCATED(TEB_LOG_BLOCK))  DEALLOCATE(TEB_LOG_BLOCK)
-IF (ALLOCATED(TEB_LOG_POINT))  DEALLOCATE(TEB_LOG_POINT)
-IF (ALLOCATED(TEB_LOG_UNITS))  DEALLOCATE(TEB_LOG_UNITS)
-IF (ALLOCATED(NTEB_LOG_COLS))  DEALLOCATE(NTEB_LOG_COLS)
-ALLOCATE(TEB_LOG_BLOCK(SIZE(KBLOCK)), TEB_LOG_POINT(SIZE(KPOINT)))
-TEB_LOG_BLOCK(:) = KBLOCK(:)
-TEB_LOG_POINT(:) = KPOINT(:)
-IF (SIZE(KBLOCK) == 0 .OR. SIZE(KBLOCK) /= SIZE(KPOINT)) RETURN
-ALLOCATE(TEB_LOG_UNITS(SIZE(KBLOCK)), NTEB_LOG_COLS(SIZE(KBLOCK)))
-TEB_LOG_UNITS(:) = -1
-NTEB_LOG_COLS(:) = 0
-IF (LEN_TRIM(CTEB_LOG_PREFIX) == 0) RETURN
-DO J = 1, SIZE(KBLOCK)
-  WRITE(CB, '(I0)') KBLOCK(J)
-  WRITE(CC, '(I0)') KPOINT(J)
-  CFILE = TRIM(CTEB_LOG_PREFIX)//'_b'//TRIM(CB)//'_c'//TRIM(CC)//'.csv'
-  OPEN(NEWUNIT=U, FILE=CFILE, STATUS='REPLACE', ACTION='WRITE', IOSTAT=IERR)
-  IF (IERR == 0) THEN
-    TEB_LOG_UNITS(J) = U
-  ELSE
-    TEB_LOG_UNITS(J) = -1
-    WRITE(*,*) 'ERROR TEB_LOG: cannot open ', TRIM(CFILE), ' IOSTAT=', IERR
-    ERROR STOP 'TEB_LOG: output file could not be opened'
-  END IF
-END DO
-!
-END SUBROUTINE TEB_LOG_SET_FILTER
 !
 ! The separate header and row interfaces below accept or return plain
 ! strings. Only these entry points need to recover labels from a header.

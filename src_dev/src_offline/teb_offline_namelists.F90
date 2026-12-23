@@ -35,19 +35,20 @@
 !!        Check geometry using the resolved neutral town length rules.
 !!        Share the geometric FAI default with the control driver.
 !!        Resolve inputs in host-owned TEB and BEM parameter blocks.
+!!        Split driver input from layer counts and CSV selection.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block, set_block_emissivity
 USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, &
-                           line_of, supplied, fail, read_profile_values, check_values, check_integer_range, check_geometry, &
-                           check_roughness, check_timestep, get_option, get_parameter, &
+                           line_of, supplied, fail, read_profile_values, check_values, read_offline_options, check_geometry, &
+                           check_roughness, get_parameter, &
                            check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
                            check_town_lengths, is_profile
 USE MODD_CSTS, ONLY: XPI
 USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_SNOW_PAR, ONLY: XZ0SN
-USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
+USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t, TEB_LOG_OPTIONS_t
 USE MODD_TEB_OPTION_n, ONLY: TEB_Z0H_RULE_t
 USE TEB_OPTIONS_IO, ONLY: TEB_OPTIONS_FROM_ITEMS
 USE MODD_PROXI_SVAT_PAR, ONLY: XZ0_GD, XZ0_GR, proxy_phu_gdn, proxy_phu_grf
@@ -58,53 +59,18 @@ IMPLICIT NONE
 PRIVATE
 PUBLIC :: READ_OFFLINE_PARAMETERS
 CONTAINS
-SUBROUTINE READ_OFFLINE_OPTIONS(path,o,cfg,nroof,nroad,nwall)
-CHARACTER(LEN=*), INTENT(IN) :: path
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
-TYPE(BLOCK_CONFIG), INTENT(INOUT) :: cfg
-INTEGER, INTENT(OUT) :: nroof,nroad,nwall
-INTEGER :: nvec
-
-! Model-file defaults also apply when the test harness supplied settings.
-nvec=1
-nroof=5
-nroad=5
-nwall=5
-cfg%dt=300.
-cfg%model_log=.TRUE.
-cfg%write_emu=.TRUE.
-cfg%write_runoff=.TRUE.
-cfg%test_dump=.FALSE.
-CALL get_option(o,path,'nvec',nvec)
-CALL get_option(o,path,'teb_nroof_layer',nroof)
-CALL get_option(o,path,'teb_nroad_layer',nroad)
-CALL get_option(o,path,'teb_nwall_layer',nwall)
-CALL get_option(o,path,'dt',cfg%dt)
-CALL get_option(o,path,'teb_lwrite_output',cfg%model_log)
-CALL get_option(o,path,'teb_lwrite_emu',cfg%write_emu)
-CALL get_option(o,path,'teb_lwrite_runoff',cfg%write_runoff)
-CALL get_option(o,path,'teb_lwrite_test_dump',cfg%test_dump)
-CALL check_integer_range(path,o,'nvec',nvec,1,'must be positive')
-CALL check_integer_range(path,o,'teb_nroof_layer',nroof,1,'must be positive')
-CALL check_integer_range(path,o,'teb_nroad_layer',nroad,1,'must be positive')
-CALL check_integer_range(path,o,'teb_nwall_layer',nwall,1,'must be positive')
-IF (cfg%test_mode .AND. cfg%nvec>0 .AND. cfg%nvec/=nvec) &
-  CALL fail(path,'nvec',line_of(o,'nvec'),'differs from block_test nvec')
-cfg%nvec=nvec
-CALL check_timestep(path,o,cfg%dt)
-END SUBROUTINE READ_OFFLINE_OPTIONS
-
-SUBROUTINE READ_OFFLINE_PARAMETERS(path,c,cfg,topts,bopts,z0h_specs,town_specs)
+SUBROUTINE READ_OFFLINE_PARAMETERS(path,c,cfg,topts,bopts,z0h_specs,town_specs,logopts,log_lines)
 CHARACTER(LEN=*), INTENT(IN) :: path
 TYPE(TEB_BLOCK), INTENT(OUT) :: c
 TYPE(BLOCK_CONFIG), INTENT(INOUT) :: cfg
 TYPE(TEB_OPTIONS_t), INTENT(OUT) :: topts
 TYPE(BEM_OPTIONS_t), INTENT(OUT) :: bopts
 CHARACTER(LEN=16), INTENT(OUT) :: z0h_specs(5),town_specs(2)
+TYPE(TEB_LOG_OPTIONS_t), INTENT(OUT) :: logopts      ! Shared main CSV switch and raw indices
+INTEGER, INTENT(OUT)                 :: log_lines(2) ! Block and cell lines, zero for omitted selectors
 TYPE(NML_ASSIGNMENT), ALLOCATABLE :: a(:),o(:)
 CHARACTER(LEN=:), ALLOCATABLE :: text
 INTEGER :: nvec,j,k
-INTEGER :: teb_nroof_layer, teb_nroad_layer, teb_nwall_layer
 LOGICAL :: found
 REAL :: z0(1), zd(1)
 REAL, ALLOCATABLE :: urb_h_bld(:)
@@ -157,9 +123,11 @@ REAL, ALLOCATABLE :: urb_z0_rd(:), urb_z0_rf(:), urb_z0_snow(:)
 
 CALL read_text(path,text)
 CALL scan_group(text,'tebopts',o,found,path,.FALSE.)
-CALL TEB_OPTIONS_FROM_ITEMS(path,o,topts,bopts,z0h_specs,town_specs)
-CALL READ_OFFLINE_OPTIONS(path,o,cfg,teb_nroof_layer,teb_nroad_layer,teb_nwall_layer)
-nvec=cfg%nvec
+CALL TEB_OPTIONS_FROM_ITEMS(path,o,topts,bopts,z0h_specs,town_specs,logopts)
+log_lines=[line_of(o,'teb_log_block',1),line_of(o,'teb_log_cell',1)]
+CALL read_offline_options(text,path,.FALSE.,nvec,cfg%dt,cfg%write_emu,cfg%write_runoff,cfg%test_dump, &
+                          MERGE(cfg%nvec,0,cfg%test_mode))
+cfg%nvec=nvec
 CALL scan_group(text,'tebparams',a,found,path,.FALSE.)
 IF(.NOT.found) CALL fail(path,'tebparams',0,'missing namelist group')
 CALL check_items(a,path,'tebparams',.FALSE.)
@@ -348,15 +316,11 @@ DO j=1,LEN(text)
   END DO
 END DO
 cfg%parameter_signature=NOT(cfg%parameter_signature)
-CALL allocate_block(c,nvec,teb_nroof_layer,teb_nroad_layer,teb_nwall_layer)
+CALL allocate_block(c,nvec,topts)
 c%iblock=1
 c%ivstart=1
 c%ivend=nvec
 c%sa_uc=1.
-c%teb_nroof_layer=teb_nroof_layer
-c%teb_nroad_layer=teb_nroad_layer
-c%teb_nwall_layer=teb_nwall_layer
-c%teb_nfloor_layer=5
 c%dt=cfg%dt
 c%TPARAMS%XBLD_HEIGHT=urb_h_bld
 c%TPARAMS%XBLD=urb_fr_bld

@@ -9,7 +9,8 @@
 !!        library resources through the public finalization procedure.
 !!        Size serial workspaces and diagnostic records from layer options.
 !!      12/2026 -- mvarentsov
-!!        Resolve and reuse one pair of option containers for the run.
+!!        Resolve shared model options once per run and select stable
+!!        CSV targets after applying the mask and restoring any checkpoint.
 !!        Use the library's common meteorological wind convention.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_DRIVER
@@ -19,7 +20,8 @@ USE TEB_NAMELIST_IO, ONLY: check_humidity
 USE TEB_OFFLINE_NAMELISTS, ONLY: READ_OFFLINE_PARAMETERS
 USE TEB_OFFLINE_OUTPUT
 USE TEB_OFFLINE_SURFACES, ONLY: EXTERNAL_SURFACES
-USE TEB_LOG, ONLY: TEB_LOG_INIT, TEB_LOG_SET_VERBOSE, TEB_LOG_SET_POINT_IDS
+USE sfc_teb, ONLY: TEB_LOG_OPTIONS_t, TEB_LOG_SELECT, TEB_LOG_INIT, TEB_LOG_SET_POINT_IDS
+USE TEB_LOG, ONLY: TEB_LOG_SET_VERBOSE
 USE TEB_HOST, ONLY: TEB_HOST_FINAL
 USE MODI_INI_CSTS, ONLY: INI_CSTS
 USE MODE_THERMOS, ONLY: QSAT
@@ -77,7 +79,6 @@ IF(LEN_TRIM(config_path)>0) THEN
 ELSE
   cfg%forcing_source='FILE'
   cfg%nsteps=0
-  cfg%model_log=.TRUE.
 END IF
 IF(LEN_TRIM(param_path)>LEN(cfg%param_nml)) ERROR STOP 'Parameter namelist path is too long'
 IF(LEN_TRIM(param_path)>0) cfg%param_nml=TRIM(param_path)
@@ -103,16 +104,21 @@ TYPE(TEB_BLOCK)::base,single,saved
 TYPE(TEB_BLOCK),ALLOCATABLE::blocks(:)
 TYPE(OUTPUT_FILES)::files
 REAL(teb_real_kind),ALLOCATABLE::table(:,:)
-INTEGER,ALLOCATABLE::ids(:,:),log_blocks(:),log_points(:)
+INTEGER, ALLOCATABLE    :: ids(:,:)      ! Stable cell IDs by storage slot and block
+INTEGER, ALLOCATABLE    :: log_blocks(:) ! Resolved block numbers for all CSV streams
+INTEGER, ALLOCATABLE    :: log_cells(:)  ! Matching stable cell IDs
+LOGICAL, ALLOCATABLE    :: mask(:,:)     ! Active urban slots after restart
+TYPE(TEB_LOG_OPTIONS_t) :: logopts       ! Host-only CSV options
+INTEGER                 :: log_lines(2)  ! Locations of explicit selectors
 CHARACTER(LEN=:),ALLOCATABLE::prefix
-INTEGER::b,j,k,m,nselected,cadence,rc,unit,meta_unit,step,first_step,last_step
+INTEGER::b,j,nselected,cadence,rc,unit,meta_unit,step,first_step,last_step
 TYPE(TEB_OPTIONS_t)::topts
 TYPE(BEM_OPTIONS_t)::bopts
 CHARACTER(LEN=16)::z0h_specs(5),town_specs(2)
 CALL INI_CSTS
-CALL READ_OFFLINE_PARAMETERS(TRIM(cfg%param_nml),base,cfg,topts,bopts,z0h_specs,town_specs)
+CALL READ_OFFLINE_PARAMETERS(TRIM(cfg%param_nml),base,cfg,topts,bopts,z0h_specs,town_specs,logopts,log_lines)
 IF(cfg%test_dump .AND. STORAGE_SIZE(base%t)/=64) ERROR STOP 'Block dump requires REAL64'
-CALL validate(cfg)
+CALL validate(cfg,logopts%LWRITE_OUTPUT)
 cadence=1
 IF(cfg%forcing_source=='FILE') THEN
   CALL load_file(cfg,table,cadence)
@@ -121,7 +127,7 @@ ELSE
 END IF
 IF(cfg%nsteps<1) ERROR STOP 'No model steps requested'
 prefix=TRIM(output_dir)//'/'
-CALL config_echo(prefix//'config.txt',cfg)
+CALL config_echo(prefix//'config.txt',cfg,logopts%LWRITE_OUTPUT)
 ALLOCATE(blocks(cfg%nblocks),ids(cfg%nvec,cfg%nblocks))
 DO b=1,cfg%nblocks
   blocks(b)=base
@@ -140,44 +146,31 @@ DO b=1,cfg%nblocks
   END DO
   IF(cfg%reverse) CALL permute(blocks(b),ids(:,b))
 END DO
-IF(cfg%layout=='SERIAL') CALL allocate_block(single,1, &
-  base%teb_nroof_layer,base%teb_nroad_layer,base%teb_nwall_layer)
+IF(cfg%layout=='SERIAL') CALL allocate_block(single,1,topts)
 first_step=0
-IF(LEN_TRIM(cfg%restart_file)>0) CALL load_checkpoint(cfg%restart_file,cfg,first_step,blocks,ids,base,topts)
+IF(LEN_TRIM(cfg%restart_file)>0) &
+  CALL load_checkpoint(cfg%restart_file,cfg,first_step,blocks,ids,base,topts,logopts%LWRITE_OUTPUT)
 last_step=cfg%nsteps-1
 IF(cfg%stop_after>0) THEN
   IF(cfg%stop_after<=first_step .OR. cfg%stop_after>=cfg%nsteps) ERROR STOP 'Invalid stop_after'
   IF(LEN_TRIM(cfg%checkpoint_file)==0) ERROR STOP 'stop_after requires checkpoint_file'
   last_step=cfg%stop_after-1
 END IF
-CALL WRITE_METADATA(prefix,cfg,blocks,ids,topts,bopts,z0h_specs,town_specs)
-CALL OPEN_OFFLINE_OUTPUT(prefix,cfg,blocks,ids,files)
-nselected=0
-IF(cfg%model_log) THEN
-  DO b=1,cfg%nblocks
-    DO j=1,cfg%nvec
-      IF(blocks(b)%sa_uc(j)>0.) nselected=nselected+1
-    END DO
-  END DO
-END IF
-ALLOCATE(log_blocks(nselected),log_points(nselected))
-k=0
-IF(cfg%model_log) THEN
-  DO b=1,cfg%nblocks
-    DO j=1,cfg%nvec
-      IF(.NOT.(blocks(b)%sa_uc(j)>0.)) CYCLE
-      k=k+1
-      log_blocks(k)=b
-      log_points(k)=ids(j,b)
-    END DO
-  END DO
-END IF
+! Resolve all streams against the same IDs before creating any CSV files.
+ALLOCATE(mask(cfg%nvec,cfg%nblocks))
 DO b=1,cfg%nblocks
-  blocks(b)%kteb_log_block=log_blocks
-  blocks(b)%kteb_log_point=log_points
+  DO j=1,cfg%nvec
+    mask(j,b)=active(blocks(b),j)
+  END DO
 END DO
-CALL TEB_LOG_INIT(prefix//'TEB_output',cadence,rc)
+CALL TEB_LOG_SELECT(logopts,ids,mask,log_blocks,log_cells,TRIM(cfg%param_nml),log_lines)
+DEALLOCATE(mask)
+CALL WRITE_METADATA(prefix,cfg,blocks,ids,topts,bopts,z0h_specs,town_specs)
+CALL OPEN_OFFLINE_OUTPUT(prefix,cfg,MAXVAL(ids),log_blocks,log_cells,files)
+nselected=MERGE(SIZE(log_cells),0,logopts%LWRITE_OUTPUT)
+CALL TEB_LOG_INIT(prefix//'TEB_output',cadence,rc,log_blocks(:nselected),log_cells(:nselected))
 IF(rc/=0) ERROR STOP 'Cannot initialize model CSV output'
+DEALLOCATE(log_blocks,log_cells)
 CALL TEB_LOG_SET_VERBOSE(cfg%verbose)
 IF(cfg%test_dump) THEN
   CALL write_schema(prefix//'fields.csv',base)
@@ -232,7 +225,7 @@ DO step=first_step,last_step
 END DO
 IF(cfg%test_dump) CLOSE(unit)
 IF(LEN_TRIM(cfg%checkpoint_file)>0) &
-  CALL save_checkpoint(cfg%checkpoint_file,cfg,last_step+1,blocks,ids,topts,bopts,town_specs)
+  CALL save_checkpoint(cfg%checkpoint_file,cfg,last_step+1,blocks,ids,topts,bopts,town_specs,logopts%LWRITE_OUTPUT)
 CALL CLOSE_OFFLINE_OUTPUT(files)
 CALL teb_finalize
 OPEN(NEWUNIT=meta_unit,FILE=prefix//'completed.txt',STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)

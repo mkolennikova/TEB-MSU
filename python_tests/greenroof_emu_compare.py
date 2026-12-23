@@ -221,7 +221,7 @@ def build_namelist(base_nml: Path, lcz_tag: str, mode_tag: str, path: Path,
     # no solar panel: the panel long-wave term is not part of the emulator
     opts['teb_lsolar_panel'] = False
     p['teb_fr_panel'] = 0.0
-    opts['dt'] = float(dt)
+    nml['teboffline']['dt'] = float(dt)
     path.parent.mkdir(parents=True, exist_ok=True)
     nml.write(str(path), force=True)
     return path

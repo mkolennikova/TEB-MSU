@@ -29,6 +29,8 @@
 !!        source positions and expanding scalars to the destination shape.
 !!        Decode one value per offline forcing key, sharing scalar reads,
 !!        path, calendar and cadence checks between the two drivers.
+!!        Separate driver controls from model options and decode block
+!!        and cell lists for CSV output in both trees.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_IO
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
@@ -42,6 +44,7 @@ PUBLIC :: check_items, get_option, get_parameter, is_profile, read_profile_value
 PUBLIC :: check_string_length, check_enum, read_scalar
 PUBLIC :: check_values, check_integer_range, check_geometry, check_town_lengths, check_surface
 PUBLIC :: check_roughness, check_timestep
+PUBLIC :: read_offline_options, TEB_LOG_OPTIONS_t, read_log_options
 PUBLIC :: check_vegetation, check_building, check_irrigation, check_initial_state, check_humidity
 PUBLIC :: FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, days_in_month
 
@@ -66,7 +69,7 @@ INTERFACE read_scalar
   MODULE PROCEDURE read_integer, read_real, read_logical
 END INTERFACE read_scalar
 
-!*    Span of one &tebparams token in NML_ASSIGNMENT%value.
+!*    Span of one list or profile token in NML_ASSIGNMENT%value.
 TYPE NML_TOKEN
   INTEGER :: first  ! First character in the normalized value (1-based)
   INTEGER :: last   ! Last character of this token, inclusive
@@ -75,7 +78,7 @@ END TYPE NML_TOKEN
 
 !*    One assignment before conversion. A base assignment is bare or uses (:).
 TYPE NML_ASSIGNMENT
-  TYPE(NML_TOKEN), ALLOCATABLE  :: tokens(:)          ! Token spans, used only in &tebparams
+  TYPE(NML_TOKEN), ALLOCATABLE  :: tokens(:)          ! Token spans for profiles and lists
   INTEGER                       :: value_line=0       ! Source line of the first value
   CHARACTER(LEN=64)             :: name=''            ! Lowercase key without a selector
   CHARACTER(LEN=:), ALLOCATABLE :: value              ! Tokens joined by a comma and a space
@@ -84,6 +87,14 @@ TYPE NML_ASSIGNMENT
   LOGICAL                       :: cell_list=.FALSE.  ! True for (:) in input cell order
   INTEGER                       :: profile_cell=0     ! Cell i in (i,:), zero for a base assignment
 END TYPE NML_ASSIGNMENT
+
+!*    Selection before the host applies its active mask and stable IDs.
+!     Two empty vectors mean the implicit default (block 1, cell 1).
+TYPE TEB_LOG_OPTIONS_t
+  LOGICAL              :: LWRITE_OUTPUT = .TRUE. ! Enable main CSV independently of auxiliary files
+  INTEGER, ALLOCATABLE :: NLOG_BLOCK(:)          ! Block IDs from 1, or -1 alone for all blocks
+  INTEGER, ALLOCATABLE :: NLOG_CELL(:)           ! Cell IDs from 1, or -1 alone for all active cells
+END TYPE TEB_LOG_OPTIONS_t
 
 !*    One location, UTC start time and record sequence for all offline cells.
 TYPE FORCING_NAMELIST
@@ -101,17 +112,20 @@ TYPE FORCING_NAMELIST
   INTEGER                       :: step_line   ! Source line of the forc_step value
 END TYPE FORCING_NAMELIST
 
-!*    Scalar &tebopts keys by type, followed by the full set of options.
+!*    Only CSV selectors accept lists outside &tebparams.
+CHARACTER(LEN=32), PARAMETER :: offline_items(*)=[CHARACTER(LEN=32) :: &
+  'nvec','dt','teb_lwrite_emu','teb_lwrite_runoff','teb_lwrite_test_dump']
+CHARACTER(LEN=32), PARAMETER :: log_lists(*)=[CHARACTER(LEN=32) :: 'teb_log_block','teb_log_cell']
 !
 CHARACTER(LEN=32), PARAMETER :: integer_options(*)=[CHARACTER(LEN=32) :: &
-  'nvec','teb_nroof_layer','teb_nroad_layer','teb_nwall_layer']
+  'teb_nroof_layer','teb_nroad_layer','teb_nwall_layer','teb_nfloor_layer']
 CHARACTER(LEN=32), PARAMETER :: real_options(*)=[CHARACTER(LEN=32) :: &
-  'dt','teb_cbs_hw_thresh','teb_cbs_hw_width']
+  'teb_cbs_hw_thresh','teb_cbs_hw_width']
 CHARACTER(LEN=32), PARAMETER :: logical_options(*)=[CHARACTER(LEN=32) :: &
   'teb_lbem_ac','teb_lgarden','teb_lgreenroof','teb_lsolar_panel','teb_lroad_irrig','teb_lshade', &
-  'teb_snow_check','teb_lcbs_scheme','teb_lwrite_output','teb_lwrite_emu','teb_lwrite_runoff','teb_lwrite_test_dump']
+  'teb_snow_check','teb_lcbs_scheme','teb_lwrite_output']
 CHARACTER(LEN=32), PARAMETER :: options(*)=[CHARACTER(LEN=32) :: &
-  integer_options, real_options, logical_options, 'teb_ctype_bem', 'teb_ctype_natvent', &
+  integer_options, real_options, logical_options, log_lists, 'teb_ctype_bem', 'teb_ctype_natvent', &
   'teb_ctype_bem_cool', 'teb_ctype_bem_heat', 'teb_ctype_wind', 'teb_ctype_garden', &
   'teb_ctype_greenroof', 'teb_hroad_dir', 'teb_wall_opt', 'teb_ctype_exch_rd', 'teb_ctype_exch_rf', &
   'teb_ctype_exch_canyon', 'teb_ctype_z0_town', 'teb_ctype_zd_town', 'teb_ctype_z0_town_dyncorr', &
@@ -152,7 +166,7 @@ CHARACTER(LEN=32), PARAMETER :: profile_keys(*)=[CHARACTER(LEN=32) :: &
 !
 CHARACTER(LEN=32), PARAMETER :: dev_only(*)=[CHARACTER(LEN=32) :: &
   'teb_cbs_hw_thresh', 'teb_cbs_hw_width', 'teb_ctype_z0_town_dyncorr', 'teb_ctype_zd_town_dyncorr', &
-  'teb_nroad_layer', 'teb_nroof_layer', 'teb_nwall_layer', 'proxy_phu_gdn', 'proxy_phu_grf', &
+  'teb_nroad_layer', 'teb_nroof_layer', 'teb_nwall_layer', 'teb_nfloor_layer', 'proxy_phu_gdn', 'proxy_phu_grf', &
   'urb_z0_o_z0h_grf', 'teb_ctype_z0_o_z0h_gdn', 'teb_ctype_z0_o_z0h_grf']
 
 CONTAINS
@@ -392,7 +406,7 @@ DO
   p=p+1
   name=get_name(text,p)
   SELECT CASE(name)
-  CASE('tebopts','tebparams','tebforcing','block_test')
+  CASE('teboffline','tebopts','tebparams','tebforcing','block_test')
   CASE('tebparam')
     CALL fail(path,name,line,'&tebparam is no longer supported. Use &tebopts and &tebparams.')
   CASE DEFAULT
@@ -521,7 +535,8 @@ DO
       IF(entry%count>0) entry%value=entry%value//', '
       start=LEN(entry%value)+1
       entry%value=entry%value//value
-      IF(group=='tebparams') entry%tokens=[entry%tokens,NML_TOKEN(start,LEN(entry%value),token_line)]
+      IF(group=='tebparams' .OR. ANY(entry%name==log_lists)) &
+        entry%tokens=[entry%tokens,NML_TOKEN(start,LEN(entry%value),token_line)]
       entry%count=entry%count+1
       comma=.FALSE.
     END DO
@@ -728,7 +743,8 @@ line=0
 DO j=1,SIZE(a)
   IF(a(j)%name/=name) CYCLE
   ! Structural checks use the key line directly. Scalar ranges use the value.
-  IF (ANY(name==options) .OR. ANY(name==forcing_items)) THEN
+  IF (ANY(name==offline_items) .OR. ANY(name==forcing_items) .OR. &
+      (ANY(name==options) .AND. .NOT.ANY(name==log_lists))) THEN
     line=a(j)%value_line
     RETURN
   END IF
@@ -888,16 +904,16 @@ INTEGER                       :: j         ! Assignment in input order
 !
 DO j=1,SIZE(a)
   expected=''
+  IF(ANY(a(j)%name==offline_items)) expected='teboffline'
   IF(ANY(a(j)%name==options)) expected='tebopts'
   IF(ANY(a(j)%name==parameters)) expected='tebparams'
   IF(ANY(a(j)%name==forcing_items)) expected='tebforcing'
   IF(expected=='') CALL fail(path,a(j)%name,a(j)%line,'unknown parameter in &'//group)
-  IF(expected/=group) CALL fail(path,a(j)%name,a(j)%line,'belongs in &'//expected//'.')
+  IF(expected/=group) CALL fail(path,'&'//group,a(j)%line,TRIM(a(j)%name)//' belongs in &'//expected//'.')
   IF(reference .AND. ANY(a(j)%name==dev_only)) &
     CALL fail(path,a(j)%name,a(j)%line,'supported only in src_dev')
-  ! Only eligible &tebparams keys can have several values.
-  IF(a(j)%count==1) CYCLE
-  IF(group=='tebopts' .OR. group=='tebforcing') &
+  IF(a(j)%count==1 .OR. ANY(a(j)%name==log_lists)) CYCLE
+  IF(group/='tebparams') &
     CALL fail(path,a(j)%name,a(j)%line,'received '//int_text(a(j)%count)//' values, expected exactly 1')
   IF(group=='tebparams' .AND. .NOT.is_profile(a(j)%name)) THEN
     IF(reference .OR. ANY(a(j)%name==scalar_keys)) &
@@ -923,6 +939,113 @@ DO j=1,SIZE(a)
   END IF
 END DO
 END FUNCTION assignment_index
+
+SUBROUTINE read_offline_options(text,path,reference,nvec,dt,emu,runoff,dump,expected_nvec)
+! Read the optional driver group once, retaining the same defaults in both trees.
+! A supplied test block size must agree with the model file.
+CHARACTER(LEN=*), INTENT(IN)  :: text          ! Complete parameter file
+CHARACTER(LEN=*), INTENT(IN)  :: path          ! Source label for diagnostics
+LOGICAL, INTENT(IN)           :: reference     ! Enforce the single-column control driver limits
+INTEGER, INTENT(OUT)          :: nvec          ! Number of columns in one block
+REAL, INTENT(OUT)             :: dt            ! Model time step (s)
+LOGICAL, INTENT(OUT)          :: emu           ! Write emulator diagnostics
+LOGICAL, INTENT(OUT)          :: runoff        ! Write runoff diagnostics
+LOGICAL, INTENT(OUT)          :: dump          ! Write binary test records
+INTEGER, OPTIONAL, INTENT(IN) :: expected_nvec ! Test block size, unchecked if omitted or zero
+TYPE(NML_ASSIGNMENT), ALLOCATABLE :: a(:)     ! Driver assignments with source positions
+LOGICAL                           :: found    ! Group present in the parameter file
+
+CALL scan_group(text,'teboffline',a,found,path,reference)
+CALL check_items(a,path,'teboffline',reference)
+nvec=1
+dt=300.
+emu=.TRUE.
+runoff=.TRUE.
+dump=.FALSE.
+CALL get_option(a,path,'nvec',nvec)
+CALL get_option(a,path,'dt',dt)
+CALL get_option(a,path,'teb_lwrite_emu',emu)
+CALL get_option(a,path,'teb_lwrite_runoff',runoff)
+CALL get_option(a,path,'teb_lwrite_test_dump',dump)
+CALL check_timestep(path,a,dt)
+IF (reference) THEN
+  CALL check_integer_range(path,a,'nvec',nvec,1,'src_ctrl supports nvec=1 only',1)
+  IF (.NOT.emu) CALL fail(path,'teb_lwrite_emu',line_of(a,'teb_lwrite_emu'), &
+    'src_ctrl requires teb_lwrite_emu=.TRUE. for compatibility and does not write emulator diagnostics')
+  IF (.NOT.runoff) CALL fail(path,'teb_lwrite_runoff',line_of(a,'teb_lwrite_runoff'), &
+    'src_ctrl requires teb_lwrite_runoff=.TRUE. for compatibility and does not write runoff diagnostics')
+  IF (dump) CALL fail(path,'teb_lwrite_test_dump',line_of(a,'teb_lwrite_test_dump'),'src_ctrl does not support block dumps')
+ELSE
+  CALL check_integer_range(path,a,'nvec',nvec,1,'must be positive')
+END IF
+IF (PRESENT(expected_nvec)) THEN
+  IF (expected_nvec>0 .AND. nvec/=expected_nvec) CALL fail(path,'nvec',line_of(a,'nvec'),'differs from block_test nvec')
+END IF
+END SUBROUTINE read_offline_options
+
+SUBROUTINE read_log_indices(o,path,key,indices)
+! Preserve scalar and list lengths. A wildcard represents a complete axis.
+TYPE(NML_ASSIGNMENT), INTENT(IN)  :: o(:)       ! Validated &tebopts assignments
+CHARACTER(LEN=*), INTENT(IN)      :: path       ! Source label for diagnostics
+CHARACTER(LEN=*), INTENT(IN)      :: key        ! Block or cell selector
+INTEGER, ALLOCATABLE, INTENT(OUT) :: indices(:) ! Original order, [1] if omitted
+INTEGER                           :: j          ! Assignment index, zero if absent
+INTEGER                           :: i          ! List position
+INTEGER                           :: status     ! Literal conversion status
+
+j=assignment_index(o,key)
+IF (j==0) THEN
+  indices=[1]
+  RETURN
+END IF
+ALLOCATE(indices(o(j)%count))
+DO i=1,SIZE(indices)
+  ASSOCIATE (pos=>o(j)%tokens(i))
+    ASSOCIATE (token=>o(j)%value(pos%first:pos%last))
+      CALL parse_integer_literal(token,indices(i),status)
+      IF (status==literal_overflow) CALL fail(path,key,pos%line,'integer overflow (input='//token//')')
+      IF (status/=literal_ok) CALL fail(path,key,pos%line,'expected an integer (input='//token//')')
+    END ASSOCIATE
+    IF (indices(i)==-1 .AND. SIZE(indices)==1) CYCLE
+    IF (indices(i)<1) CALL fail(path,key,pos%line,'expected positive indices or -1 alone')
+  END ASSOCIATE
+END DO
+END SUBROUTINE read_log_indices
+
+SUBROUTINE read_log_options(o,path,logopts)
+! Validate both axes before the host knows its grid. Scalar selectors apply
+! to the entire opposite list. Repeated values on one axis alone are valid.
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)    ! Validated &tebopts assignments
+CHARACTER(LEN=*), INTENT(IN)     :: path    ! Source label for diagnostics
+TYPE(TEB_LOG_OPTIONS_t), INTENT(OUT) :: logopts ! CSV switch and unexpanded selectors
+INTEGER :: nb  ! Length of the block list
+INTEGER :: nc  ! Length of the cell list
+INTEGER :: i   ! Current pair
+INTEGER :: j   ! Earlier pair compared with i
+
+CALL get_option(o,path,'teb_lwrite_output',logopts%LWRITE_OUTPUT)
+! Preserve the distinction between a default target and an explicit
+! request for (1,1) even when no source location is available to the host.
+IF (.NOT.supplied(o,'teb_log_block') .AND. .NOT.supplied(o,'teb_log_cell')) THEN
+  ALLOCATE(logopts%NLOG_BLOCK(0),logopts%NLOG_CELL(0))
+  RETURN
+END IF
+CALL read_log_indices(o,path,'teb_log_block',logopts%NLOG_BLOCK)
+CALL read_log_indices(o,path,'teb_log_cell',logopts%NLOG_CELL)
+nb=SIZE(logopts%NLOG_BLOCK)
+nc=SIZE(logopts%NLOG_CELL)
+IF (nb/=nc .AND. MIN(nb,nc)>1) CALL fail(path,'teb_log_cell',line_of(o,'teb_log_cell',1), &
+  'teb_log_block and teb_log_cell require equal lengths or one scalar')
+ASSOCIATE (blocks=>logopts%NLOG_BLOCK, cells=>logopts%NLOG_CELL)
+  DO i=2,MAX(nb,nc)
+    DO j=1,i-1
+      IF (blocks(MIN(i,nb))/=blocks(MIN(j,nb)) .OR. cells(MIN(i,nc))/=cells(MIN(j,nc))) CYCLE
+      IF (nc==1) CALL fail(path,'teb_log_block',line_of(o,'teb_log_block',i),'duplicate block/cell pair')
+      CALL fail(path,'teb_log_cell',line_of(o,'teb_log_cell',i),'duplicate block/cell pair')
+    END DO
+  END DO
+END ASSOCIATE
+END SUBROUTINE read_log_options
 
 SUBROUTINE get_integer(o,path,key,value)
 ! Read an optional integer from the selected group.
@@ -968,7 +1091,7 @@ END SUBROUTINE get_real
 SUBROUTINE get_logical(o,path,key,value)
 ! Apply a logical switch to the current option settings.
 !
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)   ! Assignments from &tebopts
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)   ! Assignments from the selected group
 CHARACTER(LEN=*), INTENT(IN)     :: path   ! Input source for diagnostics
 CHARACTER(LEN=*), INTENT(IN)     :: key    ! Logical switch to look up
 LOGICAL, INTENT(INOUT)           :: value  ! Retain the initial switch when the key is absent
@@ -992,7 +1115,7 @@ SUBROUTINE get_character(o,path,key,value,line)
 !
 !*    0.1   Arguments
 !
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)   ! Assignments from &tebopts
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)   ! Assignments from the selected group
 CHARACTER(LEN=*), INTENT(IN)     :: path   ! Input source for diagnostics
 CHARACTER(LEN=*), INTENT(IN)     :: key    ! Character option to look up
 CHARACTER(LEN=*), INTENT(INOUT)  :: value  ! Decoded option or the unchanged default if absent
@@ -1826,11 +1949,11 @@ INTEGER FUNCTION forcing_cadence(path,forcing,dt) RESULT(cadence)
 !
 CHARACTER(LEN=*), INTENT(IN)       :: path     ! Forcing namelist file used in diagnostics
 TYPE(FORCING_NAMELIST), INTENT(IN) :: forcing  ! Record count, record spacing and line of forc_step
-REAL, INTENT(IN)                   :: dt       ! Positive model time step from &tebopts (s)
+REAL, INTENT(IN)                   :: dt       ! Positive model time step from &teboffline (s)
 
 !*    1.    Check the step ratio and the total model step count.
 !
-! Both drivers check dt in &tebopts before evaluating the cadence.
+! Both drivers check dt in &teboffline before evaluating the cadence.
 IF(dt<=forcing%step/REAL(HUGE(cadence))) CALL invalid('forcing cadence exceeds integer range')
 IF(MOD(forcing%step,dt)/=0.) CALL invalid('forcing step must be divisible by dt')
 cadence=NINT(forcing%step/dt)
@@ -1880,7 +2003,7 @@ TYPE(NML_ASSIGNMENT), INTENT(IN) :: a        ! Assignment whose spelling is appe
 INTEGER                          :: line     ! Value line for an option, key line otherwise
 
 line=a%line
-IF (ANY(a%name==options)) line=a%value_line
+IF (ANY(a%name==options) .OR. ANY(a%name==offline_items)) line=a%value_line
 CALL fail(path,a%name,line,TRIM(message)//' (input='//TRIM(a%value)//')')
 END SUBROUTINE fail_read
 
@@ -1889,11 +2012,12 @@ SUBROUTINE fail(path,item,line,message)
 !
 CHARACTER(LEN=*), INTENT(IN)  :: path     ! Namelist file or source label
 CHARACTER(LEN=*), INTENT(IN)  :: item     ! Key, group or input component in error
-CHARACTER(LEN=*), INTENT(IN)  :: message  ! Source line (1-based), zero if no line is available
-INTEGER, INTENT(IN)           :: line     ! Constraint or parse failure reported to the user
+CHARACTER(LEN=*), INTENT(IN)  :: message  ! Constraint or parse failure reported to the user
+INTEGER, INTENT(IN)           :: line     ! Source line (1-based), zero if unavailable
 CHARACTER(LEN=:), ALLOCATABLE :: group    ! Owning namelist group when the key is recognized
 
 group=''
+IF(ANY(offline_items==item)) group='&teboffline '
 IF(ANY(options==item)) group='&tebopts '
 IF(ANY(parameters==item)) group='&tebparams '
 IF(ANY(forcing_items==item)) group='&tebforcing '

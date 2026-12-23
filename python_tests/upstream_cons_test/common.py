@@ -64,6 +64,7 @@ FORCING_STEPS = 18000
 FORCING_STEP_SECONDS = 1800
 
 #: namelist groups of the two drivers
+GROUP_CTRL_OFFLINE = 'teboffline'
 GROUP_CTRL_OPTS = 'tebopts'
 GROUP_CTRL_PARAMS = 'tebparams'
 GROUP_CTRL_FORCING = 'tebforcing'

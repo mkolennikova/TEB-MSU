@@ -15,6 +15,7 @@
     - [1.2.8 Solar Panels](#128-solar-panels)
     - [1.2.9 Street Watering](#129-street-watering)
   - [1.3 tebforcing](#13-tebforcing)
+  - [1.4 teboffline](#14-teboffline)
 - [2. Parameter notes](#2-parameter-notes)
   - [2.1 Input rules](#21-input-rules)
   - [2.2 Initial conditions and BEM](#22-initial-conditions-and-bem)
@@ -44,8 +45,10 @@ behavior for shared options. The table defaults apply to `src_dev` when an
 entry is omitted. See [§2.2](#22-initial-conditions-and-bem) for initialization
 expressions.
 
-The model file uses `&tebopts` and `&tebparams`. The forcing file uses
-`&tebforcing`. Options and atmospheric forcing are common to all cells.
+The offline parameter file (`-param_nml`) requires `&tebparams` and accepts
+the optional groups `&tebopts` and [`&teboffline`](#14-teboffline) in any
+order. The forcing file (`-forcing_nml`) uses `&tebforcing`. Options and
+atmospheric forcing are common to all cells.
 In the `List` column, ✓ marks keys that accept a `key(:)` list of exactly
 `nvec` values in input-cell order in `src_dev`. A — marks keys without
 cell lists. The [FAI](#24-cbs-and-canopy-wind) and
@@ -55,19 +58,17 @@ See the [input and migration rules](#21-input-rules).
 
 ### 1.1 tebopts
 
-Each `&tebopts` key accepts one unindexed scalar shared by the whole block.
-Keys can appear in any order. Both drivers use the same scalar reader.
-An omitted or empty group leaves all options at their defaults.
-In `src_dev`, the library initializes the physics options once at startup.
-The offline driver reads and validates the timestep, dimensions and output
-switches before allocating the column arrays.
+All keys are unindexed. Only `teb_log_block` and `teb_log_cell` accept
+multiple values. Their [CSV selectors](#31-files-and-time-sampling)
+are independent of the `key(:)` notation for cell-dependent parameters.
+An omitted or empty group keeps the defaults. In `src_dev` the library
+reads the four layer counts into `TOPTS` and CSV settings into `LOGOPTS`.
 See the [public API](TEB_MSU_containers.md#3-container-layer-teb_host-module)
 for reading `&tebopts` in a coupled host.
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `nvec` | Integer | >= 1 | `1` | — | Number of cells in the block. Only `1` is supported in `src_ctrl`. |
-| `dt` | Real | s, > 0 | `300` | — | Model timestep; `forc_step/dt` must be an integer. |
+| `teb_nfloor_layer` | Integer | 5 only | `5` | — | Layers of floor and internal thermal mass in `src_dev`. |
 | `teb_nroof_layer` | Integer | >= 1 | `5` | — | Number of roof material layers in `src_dev`; [layer configuration](#29-layer-configuration). |
 | `teb_nwall_layer` | Integer | >= 1 | `5` | — | Number of wall material layers in `src_dev`; [layer configuration](#29-layer-configuration). |
 | `teb_nroad_layer` | Integer | >= 1 | `5` | — | Number of road material layers in `src_dev`; [layer configuration](#29-layer-configuration). |
@@ -103,18 +104,12 @@ for reading `&tebopts` in a coupled host.
 | `teb_hroad_dir` | Character | `'UNIF'` / `'ORIE'` | `'UNIF'` | — | Uniform road orientations or the specified canyon azimuth. |
 | `teb_wall_opt` | Character | `'UNIF'` / `'TWO'` | `'UNIF'` | — | One wall energy balance or two opposite walls. |
 | `teb_lwrite_output` | Logical | True / False | `.TRUE.` | — | Write the [main CSV](#31-files-and-time-sampling). Required to be true in `src_ctrl`. |
-| `teb_lwrite_emu` | Logical | True / False | `.TRUE.` | — | Write a separate [emulator CSV](#38-external-surface-emulators) in `src_dev`. |
-| `teb_lwrite_runoff` | Logical | True / False | `.TRUE.` | — | Write a separate [runoff CSV](#39-runoff) in `src_dev`. |
-| `teb_lwrite_test_dump` | Logical | True / False | `.FALSE.` | — | Write full API input/output dumps and their schema. |
+| `teb_log_block` | Integer or list | Positive IDs or `-1` alone | `1` | — | Select blocks for all three [CSV streams](#31-files-and-time-sampling). |
+| `teb_log_cell` | Integer or list | Positive IDs or `-1` alone | `1` | — | Select original cell IDs within blocks. |
 
-The 31 options shared with `src_ctrl` include switches whose only supported
-value in that tree is the default. Keep `nvec=1`, `teb_lcbs_scheme=.FALSE.`
-and `teb_lwrite_test_dump=.FALSE.`. In `src_ctrl`, `teb_lwrite_output`,
-`teb_lwrite_emu` and `teb_lwrite_runoff` must all stay `.TRUE.`. The last two
-switches are accepted for namelist compatibility only. The control driver
-writes `TEB_output.csv` and `materials.csv` and exports no emulator or runoff
-columns. In `src_dev` the three switches operate independently.
-Only `src_dev` accepts the three layer counts, the two CBS H/W parameters,
+In `src_ctrl` keep `teb_lcbs_scheme=.FALSE.` and `teb_lwrite_output=.TRUE.`.
+Each selector accepts `1` or `-1` for the single control cell.
+Only `src_dev` accepts the four layer counts, the two CBS H/W parameters,
 the two dynamic corrections and the two vegetation roughness ratio selectors.
 
 In both trees, each `teb_ctype_exch_*` key selects the `SURFACE_*` routines
@@ -179,7 +174,7 @@ limit applies separately in each cell. The example varies road and roof
 roughness and sets the same snow roughness in all three cells.
 
 ```fortran
-&tebopts
+&teboffline
   nvec = 3,
 /
 &tebparams
@@ -314,19 +309,37 @@ Both drivers derive the [CSV direction](#37-atmospheric-forcing) and apply
 the [calm threshold](#24-cbs-and-canopy-wind) after interpolation. Opposing
 wind vectors can cancel even if both forcing records have large speeds.
 
+### 1.4 teboffline
+
+These optional driver settings belong in the parameter file. Both trees
+accept one unindexed scalar per key. Coupled hosts supply their own block
+length and timestep and do not need this group.
+
+| Variable | Type | Units / values | Default | List | Description |
+| --- | --- | --- | --- | --- | --- |
+| `nvec` | Integer | >= 1 | `1` | — | Number of cells in the block. Only `1` is supported in `src_ctrl`. |
+| `dt` | Real | s, > 0 | `300` | — | Model timestep. `forc_step/dt` must be an integer. |
+| `teb_lwrite_emu` | Logical | True / False | `.TRUE.` | — | Write a separate [emulator CSV](#38-external-surface-emulators) in `src_dev`. |
+| `teb_lwrite_runoff` | Logical | True / False | `.TRUE.` | — | Write a separate [runoff CSV](#39-runoff) in `src_dev`. |
+| `teb_lwrite_test_dump` | Logical | True / False | `.FALSE.` | — | Write all before/after block records and their schema in `src_dev`. |
+
+In `src_ctrl` keep all five defaults except the timestep. The emulator and
+runoff switches are accepted for compatibility only. The control driver
+writes `TEB_output.csv` and `materials.csv`.
+
 ## 2. Parameter notes
 
 ### 2.1 Input rules
 
-A model namelist requires `&tebparams`. Omit `&tebopts` or individual options to
-use their documented defaults. Enclose scheme names in single or double
+A model namelist requires `&tebparams`. Omit `&tebopts`, `&teboffline` or
+individual options to use their documented defaults. Enclose scheme names in single or double
 quotes, e.g. `teb_ctype_bem='BEM'` or `teb_ctype_bem="BEM"`. Use the
 uppercase names shown in the tables. Town length expressions and the
 `OFF` / `ZIL2008` selectors retain their case-insensitive spelling rules.
 Both offline drivers validate selectors before starting the calculation and
 report invalid input with a nonzero exit status.
 
-**Literal syntax.** Both trees apply these rules to `&tebopts`,
+**Literal syntax.** Both trees apply these rules to `&teboffline`, `&tebopts`,
 `&tebparams` and `&tebforcing`. The type column in the tables above
 determines the expected spelling. Omit an optional key to use its default.
 An explicit assignment must provide a value.
@@ -352,7 +365,7 @@ values remain subject to the parameter's physical limits.
 
 A bracket includes a range endpoint and a parenthesis excludes it. The
 drivers check each original input cell after expanding scalar values.
-Diagnostics identify the file, line, group and key. In all three
+Diagnostics identify the file, line, group and key. In all four
 groups, an unknown key or an invalid value count points to the
 assignment. A malformed literal points to its own line, even after a
 comment or line break. For lists and profiles, the message includes
@@ -389,7 +402,7 @@ contains exactly one value. `teb_utc_hour` and the two `proxy_phu_*` keys
 remain scalar. The latter are available only in `src_dev`.
 
 All supplied profile values must be finite and strictly positive, even when
-an override replaces them. In `&tebopts` and `&tebparams`, repetition syntax
+an override replaces them. In the parameter file, repetition syntax
 (`3*10.`), missing elements (`,,`), partial or flattened profiles, duplicate
 keys or groups and other indices are rejected. Separate list elements with
 commas or whitespace. Comments, line breaks and a trailing comma are allowed.
@@ -469,16 +482,25 @@ For a diagnostic block checkpoint created when omitted `teb_lshade` meant
 The checksum covers the file text. Leaving the key absent applies the new
 default on restart, while adding the key changes the checksum.
 
-In the diagnostic `&block_test` input, the effective model timestep and
-main CSV switch come from `dt` and `teb_lwrite_output` in `&tebopts`.
+**Moving driver settings.** Move `nvec`, `dt`, `teb_lwrite_emu`,
+`teb_lwrite_runoff` and `teb_lwrite_test_dump` from `&tebopts` to
+[`&teboffline`](#14-teboffline) without renaming them. Both drivers reject
+the old placement. Keep `teb_lwrite_output` in `&tebopts`. To retain the
+former output for all urban cells in every block, add `teb_log_block=-1`
+and `teb_log_cell=-1` there. The new default writes only block 1, cell 1.
+The single-cell CAPITOUL case needs no selectors.
+
+In a diagnostic run, `&teboffline` sets the effective `dt` and the dump
+switch, and `&tebopts` sets the main CSV switch. A positive `&block_test`
+block length must match `&teboffline`.
 The separate `&block_test` value of `nsteps` counts model steps. With file
 forcing, zero selects the entire interval covered by `&tebforcing`.
 
 #### Migrating `&tebparam` files
 
 Both offline drivers stop with a migration hint if the parameter file contains
-`&tebparam`. Move common settings such as `dt` and scheme switches to
-`&tebopts`, and place geometry, material properties, initial states and
+`&tebparam`. Move `dt` and `nvec` to `&teboffline` and scheme switches to
+`&tebopts`. Place geometry, material properties, initial states and
 `teb_fai` in `&tebparams`. Use `nvec=1` for a single cell. The
 [shared CAPITOUL file](../tests/CAPITOUL/namelist/namelist.nml) shows the
 layout for both trees.
@@ -497,11 +519,12 @@ layout for both trees.
 See [urban aerodynamics](#23-urban-aerodynamics) for renamed roughness,
 displacement and exchange keys. In `src_dev` runs with `&block_test`, set
 `teb_lwrite_output` to the desired former `model_log` setting and enable
-`teb_lwrite_test_dump` to retain the former diagnostic dump.
+`teb_lwrite_test_dump` in `&teboffline` to retain the former diagnostic dump.
 
-Block checkpoint validation checks the parameter file checksum. Resume a
-checkpoint created with `&tebparam` or superseded keys using the original
-executable and parameter file.
+The checkpoint checksum covers the entire parameter file. Moving keys
+between groups or changing the CSV selection changes that checksum.
+Finish a run using the original executable and parameter file if its
+input requires migration.
 
 ### 2.2 Initial conditions and BEM
 
@@ -699,8 +722,10 @@ In `src_dev`, the Macdonald town roughness schemes use the mean over the
 eight directions for the current cell.
 
 ```fortran
-&tebopts
+&teboffline
   nvec = 3,
+/
+&tebopts
   teb_ctype_wind = 'WANG',
 /
 &tebparams
@@ -768,8 +793,10 @@ In this `src_dev` example, the garden ratio varies by cell and the greenroof
 ratio is shared.
 
 ```fortran
-&tebopts
+&teboffline
   nvec = 3,
+/
+&tebopts
   teb_lgarden = .TRUE.,
   teb_ctype_garden = 'EXT',
   teb_ctype_z0_o_z0h_gdn = 'EXTERNAL',
@@ -850,8 +877,9 @@ shortwave albedo of each built surface may include both endpoints of
 
 In `src_dev`, `teb_nroof_layer`, `teb_nwall_layer` and `teb_nroad_layer` in
 `&tebopts` select a positive layer count per surface, common to all cells.
-All three default to five. In `src_ctrl` each surface has five layers.
-The floor and internal mass retain their fixed five layers in both trees.
+All three default to five. `teb_nfloor_layer` sets the common floor and
+internal mass dimension in `src_dev`. Its only supported value is `5`.
+In `src_ctrl` all four counts are fixed at five and the keys are unavailable.
 In `src_dev`, both `materials.csv` and the calculation use the floor profiles
 in [`BPARAMS`](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-39-param).
 
@@ -894,8 +922,10 @@ capacity, uniform across three layers. Cell 2 overrides the shared roof
 thickness and conductivity profiles. Keep the same material configuration on restart.
 
 ```fortran
-&tebopts
+&teboffline
   nvec = 4,
+/
+&tebopts
   teb_nroof_layer = 3,
   teb_nwall_layer = 4,
   teb_nroad_layer = 6,
@@ -935,6 +965,51 @@ In `src_dev`, `B` is the block number and `C` the cell ID in input order.
 IDs remain stable through a diagnostic permutation. Inactive cells produce
 no computed output. For one block with one cell the auxiliary files are
 `TEB_emu.csv` and `TEB_runoff.csv`. The main file retains the block/cell suffix.
+
+**CSV selection.** Use the same `&tebopts` selectors in offline and
+coupled configurations. Each omitted axis defaults to `1`. A scalar
+applies to the whole opposite list. Two lists must have equal lengths
+and are paired by position. Use `-1` alone for all members of one axis.
+Do not mix it with other values. Zero, values below `-1`, indexed forms,
+strings and duplicate pairs are errors.
+
+| `teb_log_block` | `teb_log_cell` | Selection |
+| --- | --- | --- |
+| omitted | omitted | Block 1, cell 1 |
+| `2` | `1, 3` | Cells 1 and 3 of block 2 |
+| `1, 3` | `2` | Cell 2 of blocks 1 and 3 |
+| `1, 3` | `2, 4` | Block 1 cell 2 and block 3 cell 4 |
+| omitted | `-1` | All active cells of block 1 |
+| `-1` | omitted | Cell 1 of each block where active |
+| `1, 3` | `-1` | All active cells of blocks 1 and 3 |
+| `-1` | `2, 4` | Cells 2 and 4 wherever active across all blocks |
+| `-1` | `-1` | All active cells of every block |
+
+The ordinary offline driver has one block. The diagnostic driver can
+supply multiple blocks. A cell must be inside the calculation window
+and have `sa_uc>0`. Wildcards skip inactive cells. An unknown block or
+cell ID or an explicitly selected inactive pair stops the run. An inactive
+implicit default produces a warning and no per-cell files.
+
+In `src_dev` the selection applies to all three CSV streams. Each stream
+has its own switch. For example, to write only runoff for two cells
+in the first block, use the following settings in the parameter file.
+
+```fortran
+&teboffline
+  nvec = 4,
+  teb_lwrite_emu = .FALSE.,
+/
+&tebopts
+  teb_lwrite_output = .FALSE.,
+  teb_log_cell = 2, 4,
+/
+&tebparams
+/
+```
+
+The full metadata, binary test records, checkpoint state and runoff
+accumulation cover the same cells regardless of the selection.
 
 Both main files list shared fields in the same relative order. The final
 17 columns are the three [solar angles](#36-solar-position) followed by
@@ -1137,7 +1212,7 @@ API, those rates are excluded from `Forc_RAIN` and `Forc_SNOW`.
 ### 3.8 External Surface Emulators
 
 In `src_dev`, `teb_lwrite_emu=.TRUE.` creates the emulator CSV for each
-active cell. The first sample writes the header and data for enabled
+selected active cell. The first sample writes the header and data for enabled
 external surfaces. With no external emulator fields the file stays empty.
 The updated emulator state supplies the next TEB substep.
 
@@ -1157,7 +1232,7 @@ The updated emulator state supplies the next TEB substep.
 ### 3.9 Runoff
 
 In `src_dev`, `teb_lwrite_runoff=.TRUE.` writes these rates to the runoff
-CSV for each active cell. Each average includes all substeps of the interval.
+CSV for each selected active cell. Each average includes all substeps of the interval.
 
 | Column | Units | Meaning |
 | --- | --- | --- |

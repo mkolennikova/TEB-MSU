@@ -16,6 +16,7 @@
 !!        Report heat roughness selectors alongside vegetation ratios.
 !!        Share CSV formatting while keeping emulator and runoff files local.
 !!        Report material profiles directly from both input blocks.
+!!        Use the main CSV cell selection for the two auxiliary streams.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_OUTPUT
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
@@ -43,44 +44,46 @@ IF(.NOT.single) path=path//'_b'//TRIM(cb)//'_c'//TRIM(ci)
 path=path//'.csv'
 END FUNCTION
 
-SUBROUTINE OPEN_OFFLINE_OUTPUT(prefix,cfg,blocks,ids,files)
-CHARACTER(LEN=*),INTENT(IN)::prefix
-TYPE(BLOCK_CONFIG),INTENT(IN)::cfg
-TYPE(TEB_BLOCK),INTENT(IN)::blocks(:)
-INTEGER,INTENT(IN)::ids(:,:)
-TYPE(OUTPUT_FILES),INTENT(OUT)::files
-INTEGER::b,j,id,n,rc
+SUBROUTINE OPEN_OFFLINE_OUTPUT(prefix,cfg,n,log_blocks,log_cells,files)
+! Retain the block's original dimensions for filenames and stable ID lookup.
+CHARACTER(LEN=*), INTENT(IN)   :: prefix        ! Output directory with trailing separator
+TYPE(BLOCK_CONFIG), INTENT(IN) :: cfg           ! Independent emulator and runoff switches
+INTEGER, INTENT(IN)            :: n             ! Largest stable cell ID
+INTEGER, INTENT(IN)            :: log_blocks(:) ! Selected blocks
+INTEGER, INTENT(IN)            :: log_cells(:)  ! Corresponding stable cell IDs
+TYPE(OUTPUT_FILES), INTENT(OUT):: files         ! File units and header flags indexed by ID,block
+INTEGER                        :: b             ! Current block
+INTEGER                        :: j             ! Pair index
+INTEGER                        :: id            ! Stable cell ID
+INTEGER                        :: rc            ! File open status
 CHARACTER(LEN=:),ALLOCATABLE::path
 LOGICAL::single
-n=MAXVAL(ids)
-ALLOCATE(files%emu(n,SIZE(blocks)),files%runoff(n,SIZE(blocks)))
-ALLOCATE(files%emu_header(n,SIZE(blocks)),files%runoff_header(n,SIZE(blocks)))
+ALLOCATE(files%emu(n,cfg%nblocks),files%runoff(n,cfg%nblocks))
+ALLOCATE(files%emu_header(n,cfg%nblocks),files%runoff_header(n,cfg%nblocks))
 files%emu=0
 files%runoff=0
 files%emu_header=.FALSE.
 files%runoff_header=.FALSE.
 single=cfg%nvec==1 .AND. cfg%nblocks==1
-DO b=1,SIZE(blocks)
-  DO j=1,blocks(b)%nvec
-    IF(.NOT.(blocks(b)%sa_uc(j)>0.)) CYCLE
-    id=ids(j,b)
-    IF(cfg%write_emu) THEN
-      path=point_path(prefix,'emu',b,id,single)
-      OPEN(NEWUNIT=files%emu(id,b),FILE=path,STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
-      IF(rc/=0) THEN
-        WRITE(*,*) 'Cannot create ',path
-        ERROR STOP 'Offline emulator output failed'
-      END IF
+DO j=1,SIZE(log_cells)
+  b=log_blocks(j)
+  id=log_cells(j)
+  IF(cfg%write_emu) THEN
+    path=point_path(prefix,'emu',b,id,single)
+    OPEN(NEWUNIT=files%emu(id,b),FILE=path,STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
+    IF(rc/=0) THEN
+      WRITE(*,*) 'Cannot create ',path
+      ERROR STOP 'Offline emulator output failed'
     END IF
-    IF(cfg%write_runoff) THEN
-      path=point_path(prefix,'runoff',b,id,single)
-      OPEN(NEWUNIT=files%runoff(id,b),FILE=path,STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
-      IF(rc/=0) THEN
-        WRITE(*,*) 'Cannot create ',path
-        ERROR STOP 'Offline runoff output failed'
-      END IF
+  END IF
+  IF(cfg%write_runoff) THEN
+    path=point_path(prefix,'runoff',b,id,single)
+    OPEN(NEWUNIT=files%runoff(id,b),FILE=path,STATUS='REPLACE',ACTION='WRITE',IOSTAT=rc)
+    IF(rc/=0) THEN
+      WRITE(*,*) 'Cannot create ',path
+      ERROR STOP 'Offline runoff output failed'
     END IF
-  END DO
+  END IF
 END DO
 END SUBROUTINE
 
@@ -105,6 +108,7 @@ b=c%iblock
 DO j=1,c%nvec
   IF(.NOT.active(c,j)) CYCLE
   id=ids(j)
+  IF (files%emu(id,b)==0 .AND. files%runoff(id,b)==0) CYCLE
   emu_ncol=0
   emu_hdr='time'
   emu_line=time_buf
@@ -215,16 +219,16 @@ WRITE(unit,'(A)') 'block;cell;parameter;value'
 DO b=1,SIZE(blocks)
   DO j=1,blocks(b)%nvec
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';dt;',blocks(b)%dt
-    WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_nroof_layer;',blocks(b)%teb_nroof_layer
-    WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_nroad_layer;',blocks(b)%teb_nroad_layer
-    WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_nwall_layer;',blocks(b)%teb_nwall_layer
-    DO k=1,blocks(b)%teb_nroof_layer
+    WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_nroof_layer;',topts%NROOF_LAYER
+    WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_nroad_layer;',topts%NROAD_LAYER
+    WRITE(unit,'(I0,A,I0,A,I0)') b,';',ids(j,b),';teb_nwall_layer;',topts%NWALL_LAYER
+    DO k=1,topts%NROOF_LAYER
       WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_rf[',k,'];',blocks(b)%TPARAMS%XD_ROOF(j,k)
     END DO
-    DO k=1,blocks(b)%teb_nroad_layer
+    DO k=1,topts%NROAD_LAYER
       WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_rd[',k,'];',blocks(b)%TPARAMS%XD_ROAD(j,k)
     END DO
-    DO k=1,blocks(b)%teb_nwall_layer
+    DO k=1,topts%NWALL_LAYER
       WRITE(unit,'(I0,A,I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_d_wl[',k,'];',blocks(b)%TPARAMS%XD_WALL(j,k)
     END DO
     WRITE(unit,'(I0,A,I0,A,ES26.17E3)') b,';',ids(j,b),';urb_h_bld;',blocks(b)%TPARAMS%XBLD_HEIGHT(j)

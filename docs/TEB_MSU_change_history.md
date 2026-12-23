@@ -1,6 +1,6 @@
 # TEB-MSU change history
 
-Selected repository history through 2026-12-22.
+Selected repository history through 2026-12-23.
 
 | Commit | Date | Author | Files changed | Brief description |
 | --- | --- | --- | ---: | --- |
@@ -170,4 +170,5 @@ Selected repository history through 2026-12-22.
 | [`b67e6d4`](https://github.com/mkolennikova/TEB-MSU/commit/b67e6d4ac6362f64e5b218bb0ac4ef6cbce535f3) | 2026-12-21 | mvarentsov | 14 | Integrate road watering over each solar time step in src_dev and retain the inherited schedule under TEB_UPSTREAM_CONS_BUGS. Extend block water balance tests and document the schedule and defect D11. |
 | [`06be3cf`](https://github.com/mkolennikova/TEB-MSU/commit/06be3cf9495e5b20fc5bc2522645a5213342ab96) | 2026-12-21 | mvarentsov | 5 | Separate TEB and BEM column inputs from internal parameters in src_dev using Fortran type extension. Split storage management, check inherited fields in the inventory and document ownership and access. |
 | [`54424cf`](https://github.com/mkolennikova/TEB-MSU/commit/54424cf072fc7e0c77b21164a89a460f4fb3bca3) | 2026-12-21 | mvarentsov | 51 | Set TEB and BEM column defaults in the input types and derive geometry and window properties directly in the src_dev workspace. Reuse the floor count at cold start, distinguish neutral and effective town lengths, and update parameter ownership checks and documentation. |
-| Uncommitted | 2026-12-22 | mvarentsov | N/A | Pass read-only TEB and BEM parameter blocks to teb_interface in src_dev and copy active cells into the physics workspace. Preserve offline namelists and checkpoint layouts, check the interface and field copies, and document migration for coupled callers. |
+| [`67f5d3c`](https://github.com/mkolennikova/TEB-MSU/commit/67f5d3c30654bb1c037855e5e893abcba994d9f2) | 2026-12-22 | mvarentsov | 17 | Pass read-only TEB and BEM parameter blocks to teb_interface in src_dev and copy active cells into the physics workspace. Preserve offline namelists and checkpoint layouts, check the interface and field copies, and document migration for coupled callers. |
+| Uncommitted | 2026-12-23 | mvarentsov | N/A | Separate &teboffline settings from &tebopts in both trees and select CSV cells by block and cell ID. Move layer counts into TOPTS and initialize logging outside teb_interface in src_dev, preserve checkpoint layouts, and update CAPITOUL, tests and documentation. |

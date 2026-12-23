@@ -3,8 +3,9 @@
 The bench builds `src_dev` with `-DTEB_UPSTREAM_CONS_BUGS` and ordinary `src_ctrl`
 (without `TEB_UPSTREAM_CONS`). Each configuration starts from the shared
 `tests/CAPITOUL/namelist/namelist.nml` template. The bench updates
-`&tebopts` and `&tebparams` directly and passes the same resulting file to both
-trees. `&tebopts` explicitly sets `nvec=1`, `teb_lcbs_scheme=.FALSE.`,
+`&teboffline`, `&tebopts` and `&tebparams` and passes the same resulting file
+to both trees. `&teboffline` sets `nvec=1` and `dt=300.`.
+`&tebopts` explicitly sets `teb_lcbs_scheme=.FALSE.`,
 exchange algorithms and road, roof and town thermal roughness rules.
 `&tebparams` contains the momentum roughness lengths. The shared fixture
 omits the vegetation ratios, retaining the garden default of 4 in both trees.
@@ -96,8 +97,10 @@ CAPITOUL scalar values uniformly through the exterior layers.
 
 Ordinary `src_ctrl` reads one cell and writes the main series to `TEB_output.csv`.
 `nvec>1`, CBS and block dumps are explicitly rejected. Use the compatible
-output settings in `&tebopts` with the three CSV switches set to `.TRUE.` and
-`teb_lwrite_test_dump=.FALSE.`.
+output defaults. `&tebopts` enables the main file and selects block 1, cell 1.
+`&teboffline` keeps both auxiliary switches true and `teb_lwrite_test_dump`
+false. The input checks cover omitted and reordered groups, migration errors,
+selector syntax and bounds, and the development-only floor count.
 
 For Moscow January 2024 forcing from `TEB_Work`:
 

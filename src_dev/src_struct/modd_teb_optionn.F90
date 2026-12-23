@@ -45,8 +45,9 @@
 !!        Decode town-length expressions before geometry is applied.
 !!        Separate the five heat roughness rules from exchange methods.
 !!        Move the traffic UTC offset to the column parameters.
-!!        Keep time and layer dimensions outside the options and select
-!!        DOE-2 exterior convection with a logical flag.
+!!        Keep the time step in the host and select DOE-2 exterior
+!!        convection with a logical flag.
+!!        Set the four material layer counts before allocating the state.
 !!        Store the town length rules, road watering and trace snow settings.
 !!        Initialize the model defaults and resolve neutral town length
 !!        expressions and Macdonald aliases before entering physics.
@@ -90,6 +91,10 @@ TYPE TEB_OPTIONS_t
 !*              (CBLD_ATYPE, CTREE, LHYDRO)
 ! TEB scheme option
 !
+  INTEGER                        :: NROOF_LAYER  ! Roof material layers
+  INTEGER                        :: NROAD_LAYER  ! Road material layers
+  INTEGER                        :: NWALL_LAYER  ! Material layers in each wall
+  INTEGER                        :: NFLOOR_LAYER ! Floor and internal mass layers (five)
   LOGICAL                        :: LCANOPY     ! T: SBL scheme within the canopy
                                                 ! F: no atmospheric layers below forcing level      
   LOGICAL                        :: LGARDEN     ! T: Urban green areas (call ISBA from TEB)
@@ -311,6 +316,10 @@ TYPE(TEB_OPTIONS_t), INTENT(OUT) :: YTEB_OPTIONS
 REAL(KIND=JPRB) :: ZHOOK_HANDLE
 LOGICAL :: valid
 IF (LHOOK) CALL DR_HOOK("MODD_TEB_N:TEB_OPTIONS_INIT",0,ZHOOK_HANDLE)
+YTEB_OPTIONS%NROOF_LAYER=5
+YTEB_OPTIONS%NROAD_LAYER=5
+YTEB_OPTIONS%NWALL_LAYER=5
+YTEB_OPTIONS%NFLOOR_LAYER=5
 YTEB_OPTIONS%LCANOPY=.FALSE.
 YTEB_OPTIONS%LGARDEN=.TRUE.
 YTEB_OPTIONS%CROAD_DIR='UNIF'

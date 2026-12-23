@@ -29,7 +29,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from teb_namelist import DEV_AERODYNAMIC_DEFAULTS, OPTION_NAMES  # noqa: E402
+from teb_namelist import DEV_AERODYNAMIC_DEFAULTS, model_group  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = ('DEF', 'BEM', 'WANG', 'CBS', 'BEM_WANG', 'GARDEN_EXT',
@@ -290,13 +290,20 @@ def write_physics(path, cfg, overrides=None):
             if any(k.removesuffix('(:)') == 'urb_emis_' + surface for k in overrides):
                 values.pop('urb_alb_' + surface + '_th', None)
     enabled = nml_value(cfg.get('model_log', False))
-    opts = dict(nvec=str(cfg['nvec']), teb_lwrite_output=enabled,
-                teb_lwrite_emu=enabled, teb_lwrite_runoff=enabled,
-                teb_lwrite_test_dump='.TRUE.')
-    opts.update((name, value) for name, value in values.items() if name in OPTION_NAMES)
-    params = {name: value for name, value in values.items() if name not in OPTION_NAMES}
-    text = '&tebopts\n' + ''.join(f' {k}={v},\n' for k, v in opts.items()) + '/\n'
-    text += '&tebparams\n' + ''.join(f' {k}={v},\n' for k, v in params.items()) + '/\n'
+    groups = {
+        'teboffline': dict(nvec=str(cfg['nvec']), teb_lwrite_emu=enabled,
+                           teb_lwrite_runoff=enabled, teb_lwrite_test_dump='.TRUE.'),
+        'tebopts': dict(teb_lwrite_output=enabled),
+        'tebparams': {},
+    }
+    # The regression matrix compares every active ID, including scalar samples
+    # of a larger block. A selector override (even None) requests literal input.
+    if not {'teb_log_cell', 'teb_log_block'}.intersection(overrides or {}):
+        groups['tebopts'].update(teb_log_block='-1', teb_log_cell='-1')
+    for name, value in values.items():
+        groups[model_group(name)][name] = value
+    text = ''.join(f'&{group}\n' + ''.join(f' {k}={v},\n' for k, v in items.items()) + '/\n'
+                   for group, items in groups.items())
     path.write_text(text, encoding='utf-8')
 
 
@@ -752,7 +759,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                                   parameters={'teb_ctype_wind': nml_value(wind)})
                 for record in result.before:
                     if record.data[result.field('dt')] != dt:
-                        raise AssertionError('tebopts dt did not reach the API')
+                        raise AssertionError('teboffline dt did not reach the API')
                 with (result.directory / 'parameters.csv').open(newline='') as metadata:
                     names = [row['value'] for row in csv.DictReader(metadata, delimiter=';')
                              if row['parameter'] == 'teb_ctype_wind']
@@ -1171,32 +1178,91 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             raise AssertionError('Different Macdonald layouts did not change results')
         self.record('town_length_rules', nvec=3, nblocks=2, aliases=sum(map(len, rules.values())))
 
+    def csv_selection(self):
+        # A changing storage order must not rename or silently reroute CSVs.
+        cfg = dict(nvec=4, nblocks=3, nsteps=7, profile='COMBINED_EXT', model_log=True,
+                   mask_stride=3, permute_step=3, scenario='RAMP', parameter='t', delta=1.)
+        streams = ('output', 'emu', 'runoff')
+        active = {(b, j) for b in (1, 2, 3) for j in (1, 2, 4)}
+        full = self.run(**cfg)
+        reference = full.directory
+
+        def verify(result, pairs, kinds=streams):
+            expected = {f'TEB_{kind}_b{b}_c{j}.csv' for b, j in pairs for kind in kinds}
+            folder = result.directory
+            actual = {p.name for p in folder.glob('TEB_*.csv')}
+            if expected != actual:
+                raise AssertionError(f'Incorrect CSV set in {folder}: {expected ^ actual}')
+            for name in expected | {'cells.csv', 'parameters.csv', 'materials.csv', 'records.bin', 'fields.csv'}:
+                if (folder/name).read_bytes() != (reference/name).read_bytes():
+                    raise AssertionError(f'CSV selection affected {name} in {folder}')
+
+        verify(full, active)
+        for blocks, cells, pairs in (
+                (None, None, {(1, 1)}), ('2', None, {(2, 1)}), (None, '2,4', {(1, 2), (1, 4)}),
+                ('2', '1,4', {(2, 1), (2, 4)}), ('1,3', '2', {(1, 2), (3, 2)}),
+                ('1,2,1', '2,2,4', {(1, 2), (2, 2), (1, 4)}),
+                ('-1', None, {(b, 1) for b in (1, 2, 3)}),
+                (None, '-1', {(1, j) for j in (1, 2, 4)}),
+                ('1,3', '-1', {(b, j) for b in (1, 3) for j in (1, 2, 4)}),
+                ('-1', '1,4', {(b, j) for b in (1, 2, 3) for j in (1, 4)})):
+            verify(self.run(**cfg, parameters={'teb_log_block': blocks, 'teb_log_cell': cells}), pairs)
+        for switch, kind in zip(('teb_lwrite_output', 'teb_lwrite_emu', 'teb_lwrite_runoff'), streams):
+            result = self.run(**cfg, parameters={'teb_log_cell': '2', switch: 'F'})
+            verify(result, {(1, 2)}, set(streams) - {kind})
+        masked = self.run(**dict(cfg, mask_stride=1), parameters={'teb_log_block': None})
+        if list(masked.directory.glob('TEB_*.csv')) or 'default CSV target' not in (masked.directory/'run.log').read_text():
+            raise AssertionError('Expected a warning and no CSV files for an inactive default target')
+        directory = self.work/'runs'/'explicit_masked'
+        directory.mkdir()
+        write_physics(directory/'parameters.nml', cfg, {'teb_log_cell': '3'})
+        write_nml(directory/'block_test.nml', 'block_test', dict(cfg, param_nml='parameters.nml'))
+        with (directory/'run.log').open('w') as log:
+            result = subprocess.run([self.exe, '-config', 'block_test.nml', '-output', '.'],
+                                    cwd=directory, env=self.env, stdout=log, stderr=subprocess.STDOUT)
+        if not result.returncode or 'inactive cell 3' not in (directory/'run.log').read_text():
+            raise AssertionError('Explicit inactive CSV target accepted')
+        self.runs += 1
+        self.record('csv_selection', nvec=4, nblocks=3, streams=streams)
+
     def strict_namelists(self):
         root = self.work / 'runs' / 'invalid_namelists'
         forcing = self.work / 'runs' / 'file_inputs' / 'forcing.nml'
         cases = {
+            'floor_limit': ("&tebopts teb_nfloor_layer=4 / &tebparams /", 'floor requires five layers'),
+            'csv_zero': ("&tebopts teb_log_cell=0 / &tebparams /", 'positive indices'),
+            'csv_negative': ("&tebopts teb_log_block=-2 / &tebparams /", 'positive indices'),
+            'csv_mixed': ("&tebopts teb_log_block=-1,1 / &tebparams /", '-1 alone'),
+            'csv_mixed_cells': ("&tebopts teb_log_cell=2,-1 / &tebparams /", '-1 alone'),
+            'csv_string': ("&tebopts teb_log_cell='ALL' / &tebparams /", 'expected an integer'),
+            'csv_index': ("&tebopts teb_log_block(:)=1 / &tebparams /", 'indexed assignments'),
+            'csv_length': ("&tebopts teb_log_block=1,2 teb_log_cell=2,3,4 / &tebparams /", 'equal lengths'),
+            'csv_repeat': ("&tebopts teb_log_block=1,2,1 teb_log_cell=2,3,2 / &tebparams /", 'duplicate block/cell'),
+            'csv_duplicate': ("&tebopts teb_log_block=1,1 teb_log_cell=-1 / &tebparams /", 'duplicate block/cell'),
+            'csv_old_name': ("&tebopts teb_log_point=1 / &tebparams /", 'unknown parameter'),
+            'csv_offline': ("&teboffline teb_lwrite_output=F / &tebparams /", 'belongs in &tebopts'),
             'negative_layers': ("&tebopts teb_nroof_layer=-1 / &tebparams /", 'teb_nroof_layer'),
             'zero_layers': ("&tebopts teb_nroad_layer=0 / &tebparams /", 'teb_nroad_layer'),
             'fractional_layers': ("&tebopts teb_nwall_layer=2.5 / &tebparams /", 'teb_nwall_layer'),
-            'layer_count_list': ("&tebopts nvec=3,teb_nroof_layer=3,3,3 / &tebparams /", 'teb_nroof_layer'),
+            'layer_count_list': ("&teboffline nvec=3 / &tebopts teb_nroof_layer=3,3,3 / &tebparams /", 'teb_nroof_layer'),
             'missing_depths': ("&tebopts teb_nroof_layer=3 / &tebparams /", 'urb_d_rf'),
             'depth_short': ("&tebopts / &tebparams urb_d_rf=.2,.3 /", 'expected 1 or 5'),
             'depth_invalid_default': ("&tebparams urb_d_rf=1.e20 /", 'reserved XUNDEF'),
-            'depth_missing_cell': ("&tebopts nvec=3,teb_nroad_layer=2 / "
+            'depth_missing_cell': ("&teboffline nvec=3 / &tebopts teb_nroad_layer=2 / "
                                    "&tebparams urb_d_rd(3,:)=.1,.2 urb_d_rd(1,:)=.1 /", 'cell=2'),
-            'depth_bad_cell': ("&tebopts nvec=2 / &tebparams urb_d_rf(:)=.1,0. urb_d_rf(2,:)=.1 /", 'cell=2'),
+            'depth_bad_cell': ("&teboffline nvec=2 / &tebparams urb_d_rf(:)=.1,0. urb_d_rf(2,:)=.1 /", 'cell=2'),
             'depth_bad_layer': ("&tebparams urb_d_rd(1,:)=.1,.2,.3,0.,.5 /", 'layer=4, cell=1'),
-            'depth_short_list': ("&tebopts nvec=3 / &tebparams urb_d_wl(:)=.2 /", 'expected exactly 3'),
+            'depth_short_list': ("&teboffline nvec=3 / &tebparams urb_d_wl(:)=.2 /", 'expected exactly 3'),
             'old_override': ("&tebparams urb_hcon_rf(:,1)=.1 /", 'Use urb_hcon_rf(i,:)'),
-            'old_list': ("&tebopts nvec=2 / &tebparams urb_h_bld=10.,20. /", 'require urb_h_bld(:)'),
+            'old_list': ("&teboffline nvec=2 / &tebparams urb_h_bld=10.,20. /", 'require urb_h_bld(:)'),
             'ordinary_profile': ("&tebparams urb_h_bld(1,:)=10. /", 'expected (:)'),
             'scalar_utc': ("&tebparams teb_utc_hour(:)=0 /", 'scalar only'),
             'scalar_garden': ("&tebparams proxy_phu_gdn(:)=.5 /", 'scalar only'),
             'scalar_greenroof': ("&tebparams proxy_phu_grf(:)=.5 /", 'scalar only'),
-            'humidity_list': ("&tebopts nvec=2 / &tebparams proxy_phu_gdn=.4,.5 /", 'expected one scalar'),
-            'short_height_list': ("&tebopts nvec=2 / &tebparams urb_h_bld(:)=15. /", 'expected exactly 2'),
-            'long_height_list': ("&tebopts nvec=2 / &tebparams urb_h_bld(:)=15.,16.,17. /", 'expected exactly 2'),
-            'depth_per_cell': ("&tebopts nvec=3 / &tebparams urb_d_rf="+','.join(['.1']*15)+" /", 'urb_d_rf'),
+            'humidity_list': ("&teboffline nvec=2 / &tebparams proxy_phu_gdn=.4,.5 /", 'expected one scalar'),
+            'short_height_list': ("&teboffline nvec=2 / &tebparams urb_h_bld(:)=15. /", 'expected exactly 2'),
+            'long_height_list': ("&teboffline nvec=2 / &tebparams urb_h_bld(:)=15.,16.,17. /", 'expected exactly 2'),
+            'depth_per_cell': ("&teboffline nvec=3 / &tebparams urb_d_rf="+','.join(['.1']*15)+" /", 'urb_d_rf'),
             'depth_negative': ("&tebopts / &tebparams urb_d_wl=.001,.1,-.1,.1,.001 /", 'urb_d_wl'),
             'depth_zero': ("&tebopts / &tebparams urb_d_rd=.001,.1,0.,.1,.001 /", 'urb_d_rd'),
             'depth_nan': ("&tebopts / &tebparams urb_d_rf=.001,.1,NaN,.1,.001 /", 'urb_d_rf'),
@@ -1205,10 +1271,10 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'depth_null': ("&tebopts / &tebparams urb_d_rf=.1,.1,,.1,.1 /", 'urb_d_rf'),
             'depth_wrong_group': ("&tebopts urb_d_rf=.001,.1,.1,.1,.001 / &tebparams /", 'urb_d_rf'),
             'material_short': ("&tebparams urb_hcon_rf=.1,.2 /", 'expected 1 or 5'),
-            'material_out_of_range': ("&tebopts nvec=2 / &tebparams urb_hcap_wl(3,:)=1000000. /",
+            'material_out_of_range': ("&teboffline nvec=2 / &tebparams urb_hcap_wl(3,:)=1000000. /",
                                       'material cell index out of range'),
             'material_zero_index': ("&tebparams urb_hcon_rf(0,:)=.1 /", 'positive cell index'),
-            'material_duplicate_override': ("&tebopts nvec=2 / &tebparams urb_hcon_rf(2,:)=.1 urb_hcon_rf(02,:)=.2 /",
+            'material_duplicate_override': ("&teboffline nvec=2 / &tebparams urb_hcon_rf(2,:)=.1 urb_hcon_rf(02,:)=.2 /",
                                             'duplicate parameter'),
             'material_duplicate_common': ("&tebparams urb_hcap_rf(:)=1000000. urb_hcap_rf(:)=2000000. /",
                                           'duplicate parameter'),
@@ -1219,52 +1285,52 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'material_inf': ("&tebparams urb_hcon_rf(:)=Inf /", 'finite positive material'),
             'material_wrong_group': ("&tebopts urb_hcon_rf(:)=.1 / &tebparams /", 'indexed assignments'),
             'count_wrong_group': ("&tebopts / &tebparams teb_nroof_layer=5 /", 'teb_nroof_layer'),
-            'short_list': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,20. /", 'urb_h_bld'),
-            'long_list': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,20.,30.,40. /", 'urb_h_bld'),
-            'repeat': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=3*10. /", 'urb_h_bld'),
-            'null': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,,30. /", 'urb_h_bld'),
-            'leading_null': ("&tebopts nvec=3 / &tebparams urb_h_bld=,10. /", 'urb_h_bld'),
-            'indexed': ("&tebopts nvec=3 / &tebparams urb_h_bld(1)=10. /", 'urb_h_bld'),
-            'duplicate': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.,urb_h_bld=20. /", 'urb_h_bld'),
-            'logical_array': ("&tebopts nvec=3,teb_lgarden=T,F,T / &tebparams /", 'teb_lgarden'),
-            'selector_array': ("&tebopts nvec=3,teb_ctype_bem='DEF','BEM','DEF' / &tebparams /", 'teb_ctype_bem'),
-            'scalar_array': ("&tebopts nvec=3,dt=300.,300.,300. / &tebparams /", 'dt'),
-            'fai_short': ("&tebopts nvec=3 / &tebparams teb_fai=.1,.2 /", 'expected 1 or 8'),
-            'fai_legacy': ("&tebopts nvec=3 / &tebparams teb_fai(:)=.1,.2,.3,.4,.5,.6,.7,.8 /",
+            'short_list': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=10.,20. /", 'urb_h_bld'),
+            'long_list': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=10.,20.,30.,40. /", 'urb_h_bld'),
+            'repeat': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=3*10. /", 'urb_h_bld'),
+            'null': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=10.,,30. /", 'urb_h_bld'),
+            'leading_null': ("&teboffline nvec=3 / &tebparams urb_h_bld=,10. /", 'urb_h_bld'),
+            'indexed': ("&teboffline nvec=3 / &tebparams urb_h_bld(1)=10. /", 'urb_h_bld'),
+            'duplicate': ("&teboffline nvec=3 / &tebparams urb_h_bld=10.,urb_h_bld=20. /", 'urb_h_bld'),
+            'logical_array': ("&teboffline nvec=3 / &tebopts teb_lgarden=T,F,T / &tebparams /", 'teb_lgarden'),
+            'selector_array': ("&teboffline nvec=3 / &tebopts teb_ctype_bem='DEF','BEM','DEF' / &tebparams /", 'teb_ctype_bem'),
+            'scalar_array': ("&teboffline nvec=3,dt=300.,300.,300. / &tebparams /", 'dt'),
+            'fai_short': ("&teboffline nvec=3 / &tebparams teb_fai=.1,.2 /", 'expected 1 or 8'),
+            'fai_legacy': ("&teboffline nvec=3 / &tebparams teb_fai(:)=.1,.2,.3,.4,.5,.6,.7,.8 /",
                            'Use teb_fai ='),
-            'fai_zero_in_list': ("&tebopts nvec=3 / &tebparams teb_fai(:)=.1,0.,.3 teb_fai(2,:)=.2 /", 'cell=2'),
+            'fai_zero_in_list': ("&teboffline nvec=3 / &tebparams teb_fai(:)=.1,0.,.3 teb_fai(2,:)=.2 /", 'cell=2'),
             'fai_duplicate_base': ("&tebparams teb_fai=.2 teb_fai(:)=.3 /", 'cannot combine'),
             'fai_duplicate_common': ("&tebparams teb_fai(:)=.2 teb_fai(:)=.3 /", 'duplicate parameter'),
             'fai_duplicate_cell': ("&tebparams teb_fai(1,:)=.1 teb_fai(01,:)=.2 /", 'duplicate parameter'),
             'fai_invalid_index': ("&tebparams teb_fai(0,:)=.5 /", 'positive cell index'),
-            'fai_out_of_range': ("&tebopts nvec=2 / &tebparams teb_fai(3,:)=.1 /", 'FAI cell index out of range'),
+            'fai_out_of_range': ("&teboffline nvec=2 / &tebparams teb_fai(3,:)=.1 /", 'FAI cell index out of range'),
             'fai_partial': ("&tebparams teb_fai(1)=.1 /", 'expected (:)'),
             'fai_bad_count': ("&tebparams teb_fai(1,:)=.1,.2 /", 'expected 1 or 8'),
-            'fai_bad_cell': ("&tebopts nvec=2 / &tebparams teb_fai(2,:)=.1,.2,Inf,.4,.5,.6,.7,.8 /",
+            'fai_bad_cell': ("&teboffline nvec=2 / &tebparams teb_fai(2,:)=.1,.2,Inf,.4,.5,.6,.7,.8 /",
                              'direction=3, cell=2'),
             'fai_bad_base': ("&tebparams teb_fai(1,:)=.4 teb_fai(:)=-.2 /", 'finite positive FAI'),
             'fai_zero_common': ("&tebparams teb_fai=.1,.2,.3,.4,.5,.6,.7,0. /", 'direction=8'),
-            'fai_zero_cell': ("&tebopts nvec=2 / &tebparams teb_fai=.3 teb_fai(2,:)=0. /",
+            'fai_zero_cell': ("&teboffline nvec=2 / &tebparams teb_fai=.3 teb_fai(2,:)=0. /",
                               'direction=1, cell=2'),
-            'fai_flattened': ("&tebopts nvec=3 / &tebparams teb_fai="+','.join(['.5']*24)+" /", 'teb_fai'),
-            'wrong_group': ("&tebopts nvec=3 / &tebparams teb_lgarden=T /", 'teb_lgarden'),
+            'fai_flattened': ("&teboffline nvec=3 / &tebparams teb_fai="+','.join(['.5']*24)+" /", 'teb_fai'),
+            'wrong_group': ("&teboffline nvec=3 / &tebparams teb_lgarden=T /", 'teb_lgarden'),
             'removed_tebparam': ("&tebparam dt=300. /",
                                  '&tebparam is no longer supported. Use &tebopts and &tebparams.'),
-            'mixed_formats': ("&tebopts nvec=3 / &tebparams / &TEBPARAM dt=300. /",
+            'mixed_formats': ("&teboffline nvec=3 / &tebparams / &TEBPARAM dt=300. /",
                               '&tebparam is no longer supported. Use &tebopts and &tebparams.'),
-            'invalid_nvec': ("&tebopts nvec=0 / &tebparams /", 'nvec'),
-            'real_nvec': ("&tebopts nvec=3.0 / &tebparams /", 'integer'),
-            'missing_slash': ("&tebopts nvec=3 / &tebparams urb_h_bld=10.", 'terminating slash'),
-            'bad_geometry': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,-1.,20. /", 'geometry'),
-            'nonfinite': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,NaN,20. /", 'non-finite'),
-            'long_selector': ("&tebopts nvec=3,teb_ctype_bem='BEM_extra' / &tebparams /", 'length'),
+            'invalid_nvec': ("&teboffline nvec=0 / &tebparams /", 'nvec'),
+            'real_nvec': ("&teboffline nvec=3.0 / &tebparams /", 'integer'),
+            'missing_slash': ("&teboffline nvec=3 / &tebparams urb_h_bld=10.", 'terminating slash'),
+            'bad_geometry': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=10.,-1.,20. /", 'geometry'),
+            'nonfinite': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=10.,NaN,20. /", 'non-finite'),
+            'long_selector': ("&teboffline nvec=3 / &tebopts teb_ctype_bem='BEM_extra' / &tebparams /", 'length'),
             'invalid_thermal_ratio': (
                 "&tebopts teb_ctype_z0_o_z0h_gdn=1.e30 / &tebparams /", 'below XUNDEF'),
             'short_thermal_ratio_list': (
-                "&tebopts nvec=3,teb_lgreenroof=T,teb_ctype_greenroof='EXT',teb_ctype_z0_o_z0h_grf='EXTERNAL' / "
+                "&teboffline nvec=3 / &tebopts teb_lgreenroof=T,teb_ctype_greenroof='EXT',teb_ctype_z0_o_z0h_grf='EXTERNAL' / "
                 "&tebparams urb_z0_o_z0h_grf(:)=3.,4. /", 'expected exactly 3'),
             'invalid_thermal_ratio_list_value': (
-                "&tebopts nvec=3,teb_lgarden=T,teb_ctype_garden='EXT_NEU',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
+                "&teboffline nvec=3 / &tebopts teb_lgarden=T,teb_ctype_garden='EXT_NEU',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
                 "&tebparams urb_z0_o_z0h_gdn(:)=1.,0.5,4. /", 'finite ratio >= 1'),
             'external_missing': (
                 "&tebopts teb_lgarden=T,teb_ctype_garden='EXT',teb_ctype_z0_o_z0h_gdn='EXTERNAL' / "
@@ -1282,7 +1348,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                                    'use &tebopts teb_ctype_z0_o_z0h_grf'),
             'vegetation_named_rule': ("&tebopts teb_ctype_z0_o_z0h_gdn='KANDA07' / &tebparams /",
                                       'teb_ctype_z0_o_z0h_gdn'),
-            'vegetation_rule_list': ("&tebopts nvec=2,teb_ctype_z0_o_z0h_grf=4.,5. / &tebparams /",
+            'vegetation_rule_list': ("&teboffline nvec=2 / &tebopts teb_ctype_z0_o_z0h_grf=4.,5. / &tebparams /",
                                      'teb_ctype_z0_o_z0h_grf'),
             'nonfinite_rule': ("&tebopts teb_ctype_z0_o_z0h_town='NaN' / &tebparams /", 'finite ratio'),
             'bad_ratio_scalar': ("&tebopts teb_ctype_z0_o_z0h_rf=0.5 / &tebparams /", 'finite ratio'),
@@ -1290,7 +1356,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'overlong_ratio': ("&tebopts teb_ctype_z0_o_z0h_grf=4.0000000000000001 / &tebparams /", 'length'),
             'invalid_road_z0h_rule': ("&tebopts teb_ctype_z0_o_z0h_rd='200 300' / &tebparams /",
                                      'expected a finite ratio >= 1, KANDA07 or BRUT82'),
-            'roof_z0h_rule_list': ("&tebopts nvec=2,teb_ctype_z0_o_z0h_rf='200','BRUT82' / &tebparams /",
+            'roof_z0h_rule_list': ("&teboffline nvec=2 / &tebopts teb_ctype_z0_o_z0h_rf='200','BRUT82' / &tebparams /",
                                    'teb_ctype_z0_o_z0h_rf'),
             'deprecated_road_exchange': (
                 "&tebopts teb_ctype_exch_road='MASC95' / &tebparams /",
@@ -1307,15 +1373,15 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                                      'teb_tau_hw_width is deprecated. Use teb_cbs_hw_width in &tebopts.'),
             'cbs_wrong_group': ("&tebopts / &tebparams teb_cbs_hw_thresh=0.5 /",
                                 'teb_cbs_hw_thresh belongs in &tebopts.'),
-            'cbs_width_list': ("&tebopts nvec=2 teb_cbs_hw_width=0.25,0.30 / &tebparams /",
+            'cbs_width_list': ("&teboffline nvec=2 / &tebopts teb_cbs_hw_width=0.25,0.30 / &tebparams /",
                                'teb_cbs_hw_width'),
             'dt_in_parameters': ("&tebopts / &tebparams dt=300. /", 'dt'),
             'numeric_wind_zero': ("&tebopts teb_ctype_wind=0 / &tebparams /", 'DEF or WANG'),
             'numeric_wind_one': ("&tebopts teb_ctype_wind=1 / &tebparams /", 'DEF or WANG'),
             'unknown_wind': ("&tebopts teb_ctype_wind='OTHER' / &tebparams /", 'length'),
             'unknown_wind_short': ("&tebopts teb_ctype_wind='BAD' / &tebparams /", 'DEF or WANG'),
-            'wind_list': ("&tebopts nvec=2,teb_ctype_wind='DEF','WANG' / &tebparams /", 'teb_ctype_wind'),
-            'zero_dt': ("&tebopts dt=0. / &tebparams /", 'dt'),
+            'wind_list': ("&teboffline nvec=2 / &tebopts teb_ctype_wind='DEF','WANG' / &tebparams /", 'teb_ctype_wind'),
+            'zero_dt': ("&teboffline dt=0. / &tebparams /", 'dt'),
             'town_bad_layout': ("&tebopts teb_ctype_z0_town='MAC1998X' / &tebparams /", 'MAC1998 or MAC1998SQ'),
             'town_zero_divisor': ("&tebopts teb_ctype_zd_town='H/0' / &tebparams /", 'teb_ctype_zd_town'),
             'bad_option_prefix': ("&tebopts teb_snow_check=typo / &tebparams /", 'expected a logical value'),
@@ -1323,12 +1389,12 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'bad_cbs_literal': ("&tebopts teb_cbs_hw_width=2+3 / &tebparams /", 'expected a real number'),
             'bad_cbs_underflow': ("&tebopts teb_cbs_hw_width=1e-9999 / &tebparams /", 'underflows to zero'),
             'bad_ratio_literal': ("&tebopts teb_ctype_z0_o_z0h_grf='2+3' / &tebparams /", 'finite ratio'),
-            'bad_cell_literal': ("&tebopts nvec=3 / &tebparams urb_h_bld(:)=10.,2+1,30. /", 'input=2+1, cell=2'),
-            'bad_fai_literal': ("&tebopts nvec=2 / &tebparams teb_fai(2,:)=.1,.2,3-1,.4,.5,.6,.7,.8 /",
+            'bad_cell_literal': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=10.,2+1,30. /", 'input=2+1, cell=2'),
+            'bad_fai_literal': ("&teboffline nvec=2 / &tebparams teb_fai(2,:)=.1,.2,3-1,.4,.5,.6,.7,.8 /",
                                 'input=3-1, direction=3, cell=2'),
-            'bad_cell_layer': ("&tebopts nvec=2 / &tebparams urb_hcap_rd(2,:)=10 10 2+3 10 10 /",
+            'bad_cell_layer': ("&teboffline nvec=2 / &tebparams urb_hcap_rd(2,:)=10 10 2+3 10 10 /",
                                'input=2+3, layer=3, cell=2'),
-            'bad_continuation': ("&tebopts nvec=3 /\n&tebparams urb_z0_rf(:)=.1, ! more\n ! next cell\n 2-1,.3 /",
+            'bad_continuation': ("&teboffline nvec=3 /\n&tebparams urb_z0_rf(:)=.1, ! more\n ! next cell\n 2-1,.3 /",
                                  'params.nml:4: &tebparams urb_z0_rf:'),
             'bad_base_overridden': ("&tebparams urb_hcon_rd=2+3 urb_hcon_rd(1,:)=1.0 /", 'expected a real number'),
             'bad_option_real': ("&tebopts teb_cbs_hw_width='wide' / &tebparams /", 'expected a real number'),
@@ -1339,15 +1405,15 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                                    'urb_zd_town is deprecated. Use teb_ctype_zd_town in &tebopts.'),
             'zd_town_wrong_group': ("&tebparams teb_ctype_zd_town='H/3' /",
                                     'teb_ctype_zd_town belongs in &tebopts.'),
-            'zd_town_list': ("&tebopts nvec=2 teb_ctype_zd_town='H/3','0.4H' / &tebparams /",
+            'zd_town_list': ("&teboffline nvec=2 / &tebopts teb_ctype_zd_town='H/3','0.4H' / &tebparams /",
                              'expected exactly 1'),
         })
         for key in ('urb_z0_rd', 'urb_z0_rf', 'urb_z0_snow'):
-            cases[key + '_short'] = (f'&tebopts nvec=3 / &tebparams {key}(:)=.05,.06 /', 'expected exactly 3')
-            cases[key + '_long'] = (f'&tebopts nvec=2 / &tebparams {key}(:)=.05,.06,.07 /', 'expected exactly 2')
+            cases[key + '_short'] = (f'&teboffline nvec=3 / &tebparams {key}(:)=.05,.06 /', 'expected exactly 3')
+            cases[key + '_long'] = (f'&teboffline nvec=2 / &tebparams {key}(:)=.05,.06,.07 /', 'expected exactly 2')
             cases[key + '_zero'] = (f'&tebparams {key}=0. /', 'finite positive roughness')
             for suffix, bad in (('zero', '0.'), ('negative', '-.1'), ('nan', 'NaN'), ('inf', 'Inf')):
-                cases[key + '_cell_' + suffix] = (f'&tebopts nvec=3 / &tebparams {key}(:)=.05,{bad},.07 /',
+                cases[key + '_cell_' + suffix] = (f'&teboffline nvec=3 / &tebparams {key}(:)=.05,{bad},.07 /',
                                                  'cell=2')
         for key in ('teb_itype_bem', 'teb_itype_natvent', 'teb_itype_bem_cool',
                     'teb_itype_bem_heat', 'teb_itype_wind', 'teb_type_garden', 'teb_type_greenroof'):
@@ -1636,6 +1702,7 @@ def main():
     (work / 'checks' / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
     suite = Suite(work, exe, ordinary, env, options.quick)
     try:
+        suite.csv_selection()
         suite.layers()
         suite.material_profiles()
         suite.fai_profiles()

@@ -30,6 +30,7 @@
 !!        Use shared CSV formatting for the main file and material header.
 !!        Pair each main diagnostic with its label at the first sample.
 !!        Align common columns and include forcing wind speed in the CSV.
+!!        Obtain the integration step from the shared offline reader.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
@@ -41,7 +42,7 @@ USE TEB_CSV, ONLY: CSV_ADD_SOLAR, CSV_ADD_FORCING
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, &
                           days_in_month, line_of, supplied, fail, check_values, check_geometry, &
-                          check_roughness, check_timestep, get_option, get_parameter, &
+                          check_roughness, get_option, get_parameter, &
                           check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
                           check_town_lengths, check_humidity
 USE MODI_OL_READ_ATM
@@ -405,8 +406,6 @@ REAL :: urb_z0_snow
 CHARACTER(LEN=4) :: teb_ctype_wind
 CHARACTER(LEN=6) :: teb_ctype_exch_rd, teb_ctype_exch_rf, teb_ctype_exch_canyon
 LOGICAL :: teb_lcbs_scheme=.FALSE.
-LOGICAL :: teb_lwrite_output=.TRUE.,teb_lwrite_emu=.TRUE.,teb_lwrite_runoff=.TRUE.
-LOGICAL :: teb_lwrite_test_dump=.FALSE.
 
 
 !============================================================
@@ -420,7 +419,6 @@ LOGICAL :: teb_lwrite_test_dump=.FALSE.
 !============================================================
 !============================================================
 teb_sec     = 0                      ! Current seconds (UTC)
-dt          = 300.                   ! Model timestep
 !============================================================
 ! Settings for Coupled Model (do not change in offline mode) 
 !============================================================
@@ -687,13 +685,9 @@ teb_ctype_exch_rf=CTEB_EXCH_DEFAULT
 teb_ctype_exch_canyon=CTEB_EXCH_DEFAULT
 teb_ctype_wind='DEF'
 urb_z0_snow=XZ0SN
-CALL CTRL_PREPARE_NAMELISTS(TRIM(namelist_path_local),nml_options,nml_parameters,material_profiles,teb_fai(1,:),XUNDEF)
+CALL CTRL_PREPARE_NAMELISTS(TRIM(namelist_path_local),nml_options,nml_parameters,material_profiles, &
+                            teb_fai(1,:),XUNDEF,dt(1))
 ASSOCIATE(path=>namelist_path_local,o=>nml_options)
-  CALL get_option(o,path,'dt',                  dt(1))
-  CALL get_option(o,path,'teb_lwrite_output',   teb_lwrite_output)
-  CALL get_option(o,path,'teb_lwrite_emu',      teb_lwrite_emu)
-  CALL get_option(o,path,'teb_lwrite_runoff',   teb_lwrite_runoff)
-  CALL get_option(o,path,'teb_lwrite_test_dump',teb_lwrite_test_dump)
 
   CALL get_option(o,path,'teb_ctype_bem',        teb_itype_bem)
   CALL get_option(o,path,'teb_lgarden',          teb_lgarden)
@@ -719,7 +713,6 @@ ASSOCIATE(path=>namelist_path_local,o=>nml_options)
 
   CALL get_option(o,path,'teb_ctype_z0_town',urb_z0_town)
   CALL get_option(o,path,'teb_ctype_zd_town',urb_zd_town)
-  CALL check_timestep(path,o,dt(1))
 END ASSOCIATE
 INB_ATM=forcing_cadence(TRIM(namelist_forcing_path_local),forcing_input,dt(1))
 CALL NML_PRINT_END_DATE()
@@ -730,14 +723,6 @@ CALL READ_Z0H_RULE('teb_ctype_z0_o_z0h_town',TZ0H_OFFLINE%TOWN)
 teb_itype_wind=MERGE(1,0,teb_ctype_wind=='WANG')
 IF(teb_lcbs_scheme) CALL fail(namelist_path_local,'teb_lcbs_scheme',line_of(nml_options,'teb_lcbs_scheme'), &
   'src_ctrl does not implement CBS; set teb_lcbs_scheme=.FALSE.')
-IF(.NOT.teb_lwrite_output) CALL fail(namelist_path_local,'teb_lwrite_output',line_of(nml_options,'teb_lwrite_output'), &
-  'src_ctrl requires teb_lwrite_output=.TRUE. for TEB_output.csv')
-IF(.NOT.teb_lwrite_emu) CALL fail(namelist_path_local,'teb_lwrite_emu',line_of(nml_options,'teb_lwrite_emu'), &
-  'src_ctrl requires teb_lwrite_emu=.TRUE. for compatibility and does not write emulator diagnostics')
-IF(.NOT.teb_lwrite_runoff) CALL fail(namelist_path_local,'teb_lwrite_runoff',line_of(nml_options,'teb_lwrite_runoff'), &
-  'src_ctrl requires teb_lwrite_runoff=.TRUE. for compatibility and does not write runoff diagnostics')
-IF(teb_lwrite_test_dump) CALL fail(namelist_path_local,'teb_lwrite_test_dump', &
-  line_of(nml_options,'teb_lwrite_test_dump'),'src_ctrl does not support block dumps')
 ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
   CALL get_parameter(a,path,'urb_h_bld',            urb_h_bld)
   CALL get_parameter(a,path,'urb_fr_bld',           urb_fr_bld)

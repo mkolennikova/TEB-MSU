@@ -529,7 +529,7 @@ Deployed by `python_tests/upstream_cons_test/deploy.py` from
 The bench compares the control tree of this repository, built with
 `-DTEB_UPSTREAM_CONS`, against the official TEB {teb_tag} driver
 (`{teb_url}`, revision `{teb_revision}`), on the CAPITOUL forcing of the
-repository. Control cases use `&tebopts` and `&tebparams`. The upstream
+repository. Control cases use `&teboffline`, `&tebopts` and `&tebparams`. The upstream
 driver reads its own `&parameters` input.
 
 ## Layout

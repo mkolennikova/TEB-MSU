@@ -27,6 +27,8 @@
 !!        parameter order and scalar UTC offset across restarts.
 !!        Use run-owned option containers throughout the offline host.
 !!        Preserve the two 16-character town rule slots in checkpoints.
+!!        Allocate block state from TOPTS and retain the historical layer
+!!        and main-output slots only in the serialized formats.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t, &
@@ -90,7 +92,6 @@ TYPE BLOCK_CONFIG
   CHARACTER(LEN=24) :: test_fault='NONE'
   LOGICAL :: reverse=.FALSE.
   LOGICAL :: fresh_work=.FALSE.
-  LOGICAL :: model_log=.FALSE.
   LOGICAL :: test_mode=.FALSE.
   LOGICAL :: write_emu=.TRUE.
   LOGICAL :: write_runoff=.TRUE.
@@ -131,10 +132,6 @@ TYPE TEB_BLOCK
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: lwd_s
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: swdir_s
   REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: swdifd_s
-  INTEGER :: teb_nroof_layer
-  INTEGER :: teb_nroad_layer
-  INTEGER :: teb_nwall_layer
-  INTEGER :: teb_nfloor_layer
   TYPE(TEB_PARAMS_INP_t) :: TPARAMS  ! Outdoor inputs by cell, direction and layer
   TYPE(BEM_PARAMS_INP_t) :: BPARAMS  ! Indoor inputs by cell and layer
   ! Preserve the resolved thermal albedos for metadata and binary packets.
@@ -209,8 +206,6 @@ TYPE TEB_BLOCK
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_thbs
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_runoff_road
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_runoff_roof
-  INTEGER, ALLOCATABLE, DIMENSION(:) :: kteb_log_block
-  INTEGER, ALLOCATABLE, DIMENSION(:) :: kteb_log_point
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_ustar_town
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_inv_l_town_prev
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: teb_cd_greenroof_atm
@@ -429,7 +424,7 @@ restart_file=c%restart_file
 test_fault=c%test_fault
 reverse=c%reverse
 fresh_work=c%fresh_work
-model_log=c%model_log
+model_log=.FALSE. ! Accepted by &block_test. The model file controls CSV output.
 OPEN(NEWUNIT=unit,FILE=TRIM(path),STATUS='OLD',ACTION='READ',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot open block configuration'
 READ(unit,NML=block_test,IOSTAT=rc,IOMSG=message)
@@ -473,22 +468,16 @@ c%restart_file=restart_file
 c%test_fault=test_fault
 c%reverse=reverse
 c%fresh_work=fresh_work
-c%model_log=model_log
 END SUBROUTINE
-SUBROUTINE allocate_block(c,knvec,kroof,kroad,kwall)
-TYPE(TEB_BLOCK),INTENT(OUT)::c
-INTEGER,INTENT(IN)::knvec
-INTEGER,OPTIONAL,INTENT(IN)::kroof,kroad,kwall
-INTEGER::nr,nd,nw
-nr=5
-nd=5
-nw=5
-IF(PRESENT(kroof)) nr=kroof
-IF(PRESENT(kroad)) nd=kroad
-IF(PRESENT(kwall)) nw=kwall
-IF(MIN(knvec,nr,nd,nw)<1) ERROR STOP 'Invalid offline block or layer dimensions'
-CALL ALLOC_TEB_PARAMS_INP(c%TPARAMS,knvec,nr,nd,nw)
-CALL ALLOC_BEM_PARAMS_INP(c%BPARAMS,knvec)
+SUBROUTINE allocate_block(c,knvec,topts)
+TYPE(TEB_BLOCK), INTENT(OUT)    :: c      ! Host-owned inputs and state for one block
+INTEGER, INTENT(IN)             :: knvec  ! Number of columns
+TYPE(TEB_OPTIONS_t), INTENT(IN) :: topts  ! Common dimensions of material profiles
+
+IF(MIN(knvec,topts%NROOF_LAYER,topts%NROAD_LAYER,topts%NWALL_LAYER)<1) &
+  ERROR STOP 'Invalid offline block or layer dimensions'
+CALL ALLOC_TEB_PARAMS_INP(c%TPARAMS,knvec,topts%NROOF_LAYER,topts%NROAD_LAYER,topts%NWALL_LAYER)
+CALL ALLOC_BEM_PARAMS_INP(c%BPARAMS,knvec,topts%NFLOOR_LAYER)
 ALLOCATE(c%sa_uc(knvec))
 ALLOCATE(c%lon_teb(knvec))
 ALLOCATE(c%lat_teb(knvec))
@@ -512,12 +501,12 @@ ALLOCATE(c%urb_alb_rd_th(knvec))
 ALLOCATE(c%urb_alb_rf_th(knvec))
 ALLOCATE(c%urb_alb_wl_th(knvec))
 ALLOCATE(c%teb_ti_bld(knvec))
-ALLOCATE(c%teb_troof(knvec,nr))
-ALLOCATE(c%teb_troad(knvec,nd))
-ALLOCATE(c%teb_twalla(knvec,nw))
-ALLOCATE(c%teb_twallb(knvec,nw))
-ALLOCATE(c%teb_tfloor(knvec,1:5))
-ALLOCATE(c%teb_tmass(knvec,1:5))
+ALLOCATE(c%teb_troof(knvec,topts%NROOF_LAYER))
+ALLOCATE(c%teb_troad(knvec,topts%NROAD_LAYER))
+ALLOCATE(c%teb_twalla(knvec,topts%NWALL_LAYER))
+ALLOCATE(c%teb_twallb(knvec,topts%NWALL_LAYER))
+ALLOCATE(c%teb_tfloor(knvec,topts%NFLOOR_LAYER))
+ALLOCATE(c%teb_tmass(knvec,topts%NFLOOR_LAYER))
 ALLOCATE(c%teb_qi_bld(knvec))
 ALLOCATE(c%teb_tcanyon(knvec))
 ALLOCATE(c%teb_qcanyon(knvec))
@@ -575,12 +564,10 @@ ALLOCATE(c%teb_sobs(knvec))
 ALLOCATE(c%teb_thbs(knvec))
 ALLOCATE(c%teb_runoff_road(knvec))
 ALLOCATE(c%teb_runoff_roof(knvec))
-ALLOCATE(c%kteb_log_block(0))
-ALLOCATE(c%kteb_log_point(0))
 ALLOCATE(c%teb_ustar_town(knvec))
 ALLOCATE(c%teb_inv_l_town_prev(knvec))
 ALLOCATE(c%teb_cd_greenroof_atm(knvec))
-ALLOCATE(c%teb_troad_before(knvec,nd))
+ALLOCATE(c%teb_troad_before(knvec,topts%NROAD_LAYER))
 ALLOCATE(c%teb_ucanyon(knvec))
 ALLOCATE(c%teb_vcanyon(knvec))
 ALLOCATE(c%teb_tsroof(knvec))
@@ -655,10 +642,6 @@ c%prg_gsp=0.
 c%lwd_s=0.
 c%swdir_s=0.
 c%swdifd_s=0.
-c%teb_nroof_layer=nr
-c%teb_nroad_layer=nd
-c%teb_nwall_layer=nw
-c%teb_nfloor_layer=5
 c%urb_alb_rd_th=0.
 c%urb_alb_rf_th=0.
 c%urb_alb_wl_th=0.
@@ -728,8 +711,6 @@ c%teb_sobs=XUNDEF
 c%teb_thbs=XUNDEF
 c%teb_runoff_road=XUNDEF
 c%teb_runoff_roof=XUNDEF
-c%kteb_log_block=0
-c%kteb_log_point=0
 c%teb_ustar_town=0.
 c%teb_inv_l_town_prev=0.
 c%teb_cd_greenroof_atm=0.
@@ -936,10 +917,6 @@ d%prg_gsp(k:k)=s%prg_gsp(j:j)
 d%lwd_s(k:k)=s%lwd_s(j:j)
 d%swdir_s(k:k)=s%swdir_s(j:j)
 d%swdifd_s(k:k)=s%swdifd_s(j:j)
-d%teb_nroof_layer=s%teb_nroof_layer
-d%teb_nroad_layer=s%teb_nroad_layer
-d%teb_nwall_layer=s%teb_nwall_layer
-d%teb_nfloor_layer=s%teb_nfloor_layer
 d%urb_alb_rd_th(k:k)=s%urb_alb_rd_th(j:j)
 d%urb_alb_rf_th(k:k)=s%urb_alb_rf_th(j:j)
 d%urb_alb_wl_th(k:k)=s%urb_alb_wl_th(j:j)
@@ -1216,8 +1193,7 @@ CALL teb_interface(topts=topts, bopts=bopts, tparams=c%TPARAMS, bparams=c%BPARAM
                    hlev_teb=c%hlev_teb, ivstart=c%ivstart, ivend=c%ivend, u=c%u, v=c%v, t=c%t, qv=c%qv, &
                    ps=c%ps, rho=c%rho, prr_con=c%prr_con, prs_con=c%prs_con, prr_gsp=c%prr_gsp, &
                    prs_gsp=c%prs_gsp, prg_gsp=c%prg_gsp, lwd_s=c%lwd_s, swdir_s=c%swdir_s, &
-                   swdifd_s=c%swdifd_s, teb_nroof_layer=c%teb_nroof_layer, teb_nroad_layer=c%teb_nroad_layer, &
-                   teb_nwall_layer=c%teb_nwall_layer, teb_nfloor_layer=c%teb_nfloor_layer, &
+                   swdifd_s=c%swdifd_s, &
                    teb_ti_bld=c%teb_ti_bld, teb_troof=c%teb_troof, teb_troad=c%teb_troad, &
                    teb_twalla=c%teb_twalla, teb_twallb=c%teb_twallb, teb_tfloor=c%teb_tfloor, &
                    teb_tmass=c%teb_tmass, teb_qi_bld=c%teb_qi_bld, teb_tcanyon=c%teb_tcanyon, &
@@ -1244,7 +1220,6 @@ CALL teb_interface(topts=topts, bopts=bopts, tparams=c%TPARAMS, bparams=c%BPARAM
                    teb_wind_canyon=c%teb_wind_canyon, teb_u_can_ped=c%teb_u_can_ped, &
                    teb_u_can_10m=c%teb_u_can_10m, teb_sobs=c%teb_sobs, teb_thbs=c%teb_thbs, &
                    teb_runoff_road=c%teb_runoff_road, teb_runoff_roof=c%teb_runoff_roof, &
-                   kteb_log_block=c%kteb_log_block, kteb_log_point=c%kteb_log_point, &
                    teb_ustar_town=c%teb_ustar_town, teb_cd_greenroof_atm=c%teb_cd_greenroof_atm, &
                    teb_troad_before=c%teb_troad_before, teb_ucanyon=c%teb_ucanyon, teb_vcanyon=c%teb_vcanyon, &
                    teb_tsroof=c%teb_tsroof, teb_tswalla=c%teb_tswalla, teb_tswallb=c%teb_tswallb, &
@@ -1266,7 +1241,7 @@ END SUBROUTINE
 PURE INTEGER FUNCTION field_count(c) RESULT(n)
 TYPE(TEB_BLOCK),INTENT(IN)::c
 ! Scalar/fixed-size fields plus temperatures, saved road state and depths.
-n=203+2*c%teb_nroof_layer+3*c%teb_nroad_layer+3*c%teb_nwall_layer
+n=203+2*SIZE(c%teb_troof,2)+3*SIZE(c%teb_troad,2)+3*SIZE(c%teb_twalla,2)
 END FUNCTION field_count
 
 SUBROUTINE pack(c,j,values,topts,bopts)
@@ -1309,10 +1284,10 @@ CALL add_value(c%prg_gsp(j))
 CALL add_value(c%lwd_s(j))
 CALL add_value(c%swdir_s(j))
 CALL add_value(c%swdifd_s(j))
-CALL add_value(REAL(c%teb_nroof_layer,teb_real_kind))
-CALL add_value(REAL(c%teb_nroad_layer,teb_real_kind))
-CALL add_value(REAL(c%teb_nwall_layer,teb_real_kind))
-CALL add_value(REAL(c%teb_nfloor_layer,teb_real_kind))
+CALL add_value(REAL(SIZE(c%teb_troof,2),teb_real_kind))
+CALL add_value(REAL(SIZE(c%teb_troad,2),teb_real_kind))
+CALL add_value(REAL(SIZE(c%teb_twalla,2),teb_real_kind))
+CALL add_value(REAL(SIZE(c%teb_tfloor,2),teb_real_kind))
 CALL add_value(c%TPARAMS%XBLD(j))
 CALL add_value(c%TPARAMS%XGARDEN(j))
 CALL add_value(c%TPARAMS%XCAN_HW_RATIO(j))
@@ -1335,16 +1310,16 @@ CALL add_value(c%TPARAMS%XZ0_SNOW(j))
 CALL add_value(c%TPARAMS%XH_TRAFFIC_MEAN(j))
 CALL add_value(c%TPARAMS%XH_INDUSTRY(j))
 CALL add_value(c%teb_ti_bld(j))
-DO l=1,c%teb_nroof_layer
+DO l=1,SIZE(c%teb_troof,2)
   CALL add_value(c%teb_troof(j,l))
 END DO
-DO l=1,c%teb_nroad_layer
+DO l=1,SIZE(c%teb_troad,2)
   CALL add_value(c%teb_troad(j,l))
 END DO
-DO l=1,c%teb_nwall_layer
+DO l=1,SIZE(c%teb_twalla,2)
   CALL add_value(c%teb_twalla(j,l))
 END DO
-DO l=1,c%teb_nwall_layer
+DO l=1,SIZE(c%teb_twalla,2)
   CALL add_value(c%teb_twallb(j,l))
 END DO
 CALL add_value(c%teb_tfloor(j,1))
@@ -1449,7 +1424,7 @@ CALL add_value(c%teb_runoff_road(j))
 CALL add_value(c%teb_runoff_roof(j))
 CALL add_value(c%teb_ustar_town(j))
 CALL add_value(c%teb_cd_greenroof_atm(j))
-DO l=1,c%teb_nroad_layer
+DO l=1,SIZE(c%teb_troad,2)
   CALL add_value(c%teb_troad_before(j,l))
 END DO
 CALL add_value(c%teb_ucanyon(j))
@@ -1495,13 +1470,13 @@ CALL add_value(c%teb_wind_top(j))
 CALL add_value(c%teb_cd_garden_atm(j))
 CALL add_value(c%teb_ch_garden_atm(j))
 CALL add_value(c%ahf_traffic_now(j))
-DO l=1,c%teb_nroof_layer
+DO l=1,SIZE(c%teb_troof,2)
   CALL add_value(c%TPARAMS%XD_ROOF(j,l))
 END DO
-DO l=1,c%teb_nroad_layer
+DO l=1,SIZE(c%teb_troad,2)
   CALL add_value(c%TPARAMS%XD_ROAD(j,l))
 END DO
-DO l=1,c%teb_nwall_layer
+DO l=1,SIZE(c%teb_twalla,2)
   CALL add_value(c%TPARAMS%XD_WALL(j,l))
 END DO
 CALL add_value(c%teb_inv_l_town_prev(j))
@@ -1578,16 +1553,16 @@ WRITE(unit,'(A)') 'urb_z0_snow;IN;REAL'
 WRITE(unit,'(A)') 'ahf_traffic;IN;REAL'
 WRITE(unit,'(A)') 'ahf_industry;IN;REAL'
 WRITE(unit,'(A)') 'teb_ti_bld;INOUT;REAL'
-DO l=1,c%teb_nroof_layer
+DO l=1,SIZE(c%teb_troof,2)
   WRITE(unit,'(A,I0,A)') 'teb_troof[',l,'];INOUT;REAL'
 END DO
-DO l=1,c%teb_nroad_layer
+DO l=1,SIZE(c%teb_troad,2)
   WRITE(unit,'(A,I0,A)') 'teb_troad[',l,'];INOUT;REAL'
 END DO
-DO l=1,c%teb_nwall_layer
+DO l=1,SIZE(c%teb_twalla,2)
   WRITE(unit,'(A,I0,A)') 'teb_twalla[',l,'];INOUT;REAL'
 END DO
-DO l=1,c%teb_nwall_layer
+DO l=1,SIZE(c%teb_twalla,2)
   WRITE(unit,'(A,I0,A)') 'teb_twallb[',l,'];INOUT;REAL'
 END DO
 WRITE(unit,'(A)') 'teb_tfloor[1];INOUT;REAL'
@@ -1692,7 +1667,7 @@ WRITE(unit,'(A)') 'teb_runoff_road;OUT;REAL'
 WRITE(unit,'(A)') 'teb_runoff_roof;OUT;REAL'
 WRITE(unit,'(A)') 'teb_ustar_town;INOUT;REAL'
 WRITE(unit,'(A)') 'teb_cd_greenroof_atm;INOUT;REAL'
-DO l=1,c%teb_nroad_layer
+DO l=1,SIZE(c%teb_troad,2)
   WRITE(unit,'(A,I0,A)') 'teb_troad_before[',l,'];OUT;REAL'
 END DO
 WRITE(unit,'(A)') 'teb_ucanyon;OUT;REAL'
@@ -1738,13 +1713,13 @@ WRITE(unit,'(A)') 'teb_wind_top;OUT;REAL'
 WRITE(unit,'(A)') 'teb_cd_garden_atm;OUT;REAL'
 WRITE(unit,'(A)') 'teb_ch_garden_atm;OUT;REAL'
 WRITE(unit,'(A)') 'ahf_traffic_now;OUT;REAL'
-DO l=1,c%teb_nroof_layer
+DO l=1,SIZE(c%teb_troof,2)
   WRITE(unit,'(A,I0,A)') 'urb_d_rf[',l,'];IN;REAL'
 END DO
-DO l=1,c%teb_nroad_layer
+DO l=1,SIZE(c%teb_troad,2)
   WRITE(unit,'(A,I0,A)') 'urb_d_rd[',l,'];IN;REAL'
 END DO
-DO l=1,c%teb_nwall_layer
+DO l=1,SIZE(c%teb_twalla,2)
   WRITE(unit,'(A,I0,A)') 'urb_d_wl[',l,'];IN;REAL'
 END DO
 WRITE(unit,'(A)') 'teb_inv_l_town_prev;INOUT;REAL'
@@ -1849,10 +1824,10 @@ WRITE(unit) c%prg_gsp
 WRITE(unit) c%lwd_s
 WRITE(unit) c%swdir_s
 WRITE(unit) c%swdifd_s
-WRITE(unit) c%teb_nroof_layer
-WRITE(unit) c%teb_nroad_layer
-WRITE(unit) c%teb_nwall_layer
-WRITE(unit) c%teb_nfloor_layer
+WRITE(unit) SIZE(c%teb_troof,2)
+WRITE(unit) SIZE(c%teb_troad,2)
+WRITE(unit) SIZE(c%teb_twalla,2)
+WRITE(unit) SIZE(c%teb_tfloor,2)
 WRITE(unit) c%TPARAMS%XD_ROOF
 WRITE(unit) c%TPARAMS%XD_ROAD
 WRITE(unit) c%TPARAMS%XD_WALL
@@ -2093,6 +2068,7 @@ TYPE(BEM_OPTIONS_t)::saved_bopts
 CHARACTER(LEN=16) :: saved_town_specs(2)
 INTEGER::rc
 LOGICAL::has_material_profiles
+INTEGER :: layers(4) ! Saved roof, road, wall and floor dimensions in checkpoint order
 has_material_profiles=version>=6
 READ(unit,IOSTAT=rc) c%ntstep
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2156,17 +2132,10 @@ READ(unit,IOSTAT=rc) c%swdir_s
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%swdifd_s
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_nroof_layer
+READ(unit,IOSTAT=rc) layers
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_nroad_layer
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_nwall_layer
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_nfloor_layer
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-IF(SIZE(c%teb_troof,2)/=c%teb_nroof_layer .OR. &
-   SIZE(c%teb_troad,2)/=c%teb_nroad_layer .OR. &
-   SIZE(c%teb_twalla,2)/=c%teb_nwall_layer) ERROR STOP 'Checkpoint layer mismatch'
+IF(ANY(layers/=[SIZE(c%teb_troof,2),SIZE(c%teb_troad,2),SIZE(c%teb_twalla,2),SIZE(c%teb_tfloor,2)])) &
+  ERROR STOP 'Checkpoint layer mismatch'
 CALL read_layer_depth(unit,c%TPARAMS%XD_ROOF,version)
 CALL read_layer_depth(unit,c%TPARAMS%XD_ROAD,version)
 CALL read_layer_depth(unit,c%TPARAMS%XD_WALL,version)
@@ -2683,10 +2652,10 @@ same_config=( (a%nvec==b%nvec) &
   .AND. (a%fresh_work .EQV. b%fresh_work) &
   .AND. a%parameter_signature==b%parameter_signature &
   .AND. (a%write_emu .EQV. b%write_emu) &
-  .AND. (a%write_runoff .EQV. b%write_runoff) &
-  .AND. (a%model_log .EQV. b%model_log) )
+  .AND. (a%write_runoff .EQV. b%write_runoff) )
 END FUNCTION
-SUBROUTINE config_echo(path,c)
+SUBROUTINE config_echo(path,c,write_output)
+LOGICAL, INTENT(IN) :: write_output ! Main CSV flag for the configuration echo
 CHARACTER(LEN=*),INTENT(IN)::path
 TYPE(BLOCK_CONFIG),INTENT(IN)::c
 INTEGER::unit,rc
@@ -2726,7 +2695,7 @@ WRITE(unit,'(A,A)') 'restart_file=',c%restart_file
 WRITE(unit,'(A,A)') 'test_fault=',c%test_fault
 WRITE(unit,'(A,L1)') 'reverse=',c%reverse
 WRITE(unit,'(A,L1)') 'fresh_work=',c%fresh_work
-WRITE(unit,'(A,L1)') 'model_log=',c%model_log
+WRITE(unit,'(A,L1)') 'model_log=',write_output
 WRITE(unit,'(A,A)') 'param_nml=',TRIM(c%param_nml)
 WRITE(unit,'(A,L1)') 'write_emu=',c%write_emu
 WRITE(unit,'(A,L1)') 'write_runoff=',c%write_runoff
@@ -2743,7 +2712,8 @@ INTEGER,INTENT(IN)::j
 active=j>=c%ivstart .AND. j<=c%ivend .AND. c%sa_uc(j)>0.
 END FUNCTION
 
-SUBROUTINE validate(cfg)
+SUBROUTINE validate(cfg,write_output)
+LOGICAL, INTENT(IN) :: write_output ! Main CSV requires a block call for multiple cells
 TYPE(BLOCK_CONFIG),INTENT(INOUT)::cfg
 IF(cfg%nvec<1 .OR. cfg%nblocks<1 .OR. cfg%nsteps<0 .OR. cfg%dt<=0.) ERROR STOP &
   'Invalid dimensions or time step'
@@ -2777,7 +2747,7 @@ CASE('NONE','BROADCAST_FIRST')
 CASE DEFAULT
   ERROR STOP 'Unknown checker fault injection'
 END SELECT
-IF(cfg%model_log .AND. cfg%layout=='SERIAL' .AND. cfg%nvec>1) ERROR STOP &
+IF(write_output .AND. cfg%layout=='SERIAL' .AND. cfg%nvec>1) ERROR STOP &
   'Use BLOCK layout for per-cell model CSV'
 END SUBROUTINE
 
@@ -2988,7 +2958,8 @@ END DO
 ids=ids(SIZE(ids):1:-1)
 END SUBROUTINE
 
-SUBROUTINE save_checkpoint(path,cfg,next_step,blocks,ids,topts,bopts,town_specs)
+SUBROUTINE save_checkpoint(path,cfg,next_step,blocks,ids,topts,bopts,town_specs,write_output)
+LOGICAL, INTENT(IN) :: write_output ! Value for the historical model_log slot
 ! Diagnostic checkpoint for the same platform and run configuration.
 ! Store full external-surface packets after emulator updates, not just TEB INOUT.
 CHARACTER(LEN=*),INTENT(IN)::path
@@ -3002,14 +2973,23 @@ INTEGER::unit,b,rc
 OPEN(NEWUNIT=unit,FILE=TRIM(path),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='REPLACE',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot create checkpoint'
 WRITE(unit) INT([1413825074,8,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%t)],INT32)
-WRITE(unit) cfg,next_step,ids
+! Keep the v4-v8 configuration order, including the former BLOCK_CONFIG%model_log.
+WRITE(unit) &
+  cfg%nvec,cfg%nblocks,cfg%nsteps,cfg%source_nvec,cfg%sample_column,cfg%ivstart,cfg%ivend,cfg%mask_stride, &
+  cfg%perturb_column,cfg%from_step,cfg%permute_step,cfg%stop_after,cfg%dt,cfg%factor,cfg%delta, &
+  cfg%year,cfg%month,cfg%day,cfg%hour,cfg%minute,cfg%lon,cfg%lat,cfg%height,cfg%profile,cfg%scenario,cfg%layout, &
+  cfg%parameter,cfg%forcing_source,cfg%forcing_nml,cfg%checkpoint_file,cfg%restart_file,cfg%test_fault, &
+  cfg%reverse,cfg%fresh_work,write_output,cfg%test_mode,cfg%write_emu,cfg%write_runoff,cfg%test_dump, &
+  cfg%verbose,cfg%param_nml,cfg%parameter_signature,next_step,ids
 DO b=1,SIZE(blocks)
   CALL write_packet(unit,blocks(b),topts,bopts,town_specs)
 END DO
 CLOSE(unit)
 END SUBROUTINE
 
-SUBROUTINE load_checkpoint(path,cfg,next_step,blocks,ids,base,topts)
+SUBROUTINE load_checkpoint(path,cfg,next_step,blocks,ids,base,topts,write_output)
+LOGICAL, INTENT(IN) :: write_output ! Current main CSV flag for restart validation
+LOGICAL             :: saved_output ! Main CSV flag read from the checkpoint
 CHARACTER(LEN=*),INTENT(IN)::path
 TYPE(BLOCK_CONFIG),INTENT(IN)::cfg
 TYPE(TEB_BLOCK),INTENT(IN)::base
@@ -3035,9 +3015,18 @@ IF (header(2)==4) THEN
 END IF
 IF (ANY(header([1,3,4])/=INT([1413825074,saved_field_count,STORAGE_SIZE(blocks(1)%t)],INT32))) &
   ERROR STOP 'Checkpoint format mismatch'
-READ(unit,IOSTAT=rc) saved_cfg,next_step
+! Match the stream fields written by save_checkpoint.
+READ(unit,IOSTAT=rc) &
+  saved_cfg%nvec,saved_cfg%nblocks,saved_cfg%nsteps,saved_cfg%source_nvec,saved_cfg%sample_column, &
+  saved_cfg%ivstart,saved_cfg%ivend,saved_cfg%mask_stride,saved_cfg%perturb_column,saved_cfg%from_step, &
+  saved_cfg%permute_step,saved_cfg%stop_after,saved_cfg%dt,saved_cfg%factor,saved_cfg%delta, &
+  saved_cfg%year,saved_cfg%month,saved_cfg%day,saved_cfg%hour,saved_cfg%minute,saved_cfg%lon,saved_cfg%lat, &
+  saved_cfg%height,saved_cfg%profile,saved_cfg%scenario,saved_cfg%layout,saved_cfg%parameter,saved_cfg%forcing_source, &
+  saved_cfg%forcing_nml,saved_cfg%checkpoint_file,saved_cfg%restart_file,saved_cfg%test_fault, &
+  saved_cfg%reverse,saved_cfg%fresh_work,saved_output,saved_cfg%test_mode,saved_cfg%write_emu, &
+  saved_cfg%write_runoff,saved_cfg%test_dump,saved_cfg%verbose,saved_cfg%param_nml,saved_cfg%parameter_signature,next_step
 IF(rc/=0) ERROR STOP 'Incomplete checkpoint configuration'
-IF(.NOT.same_config(cfg,saved_cfg)) ERROR STOP 'Checkpoint configuration mismatch'
+IF(.NOT.same_config(cfg,saved_cfg) .OR. (saved_output.NEQV.write_output)) ERROR STOP 'Checkpoint configuration mismatch'
 IF(next_step<1 .OR. next_step>=cfg%nsteps) ERROR STOP 'Invalid checkpoint time'
 READ(unit,IOSTAT=rc) ids
 IF(rc/=0) ERROR STOP 'Incomplete checkpoint indices'

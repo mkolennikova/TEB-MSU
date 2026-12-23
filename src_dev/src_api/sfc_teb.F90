@@ -33,6 +33,8 @@
 !!        Expose and validate parsed town length rules for coupled callers.
 !!        Derive geometry and window properties from completed column inputs.
 !!        Accept read-only parameter blocks and copy active cells by value.
+!!        Take material dimensions from TOPTS and initialize CSV selection
+!!        outside the model step.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -53,16 +55,17 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TE
                               TEB_PARAMS_SET_DEFAULTS, TEB_PARAMS_COPY_COLUMN
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BEM_PARAMS_INP, &
                               BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN
-USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options
+USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options, TEB_LOG_OPTIONS_t, TEB_LOG_SELECT
 USE TEB_HOST, ONLY : TCOL => TPARAMS, BCOL => BPARAMS, TSTATE, BSTATE, TPN, TIR, DMT, FORC, EXT, &
                      TEB_FILL_PANEL_IRRIG, TEB_COMPUTE_DERIVED, TEB_FILL_FORCING, TEB_FILL_EXT, &
                      TEB_BIND_STATE, TEB_UNBIND_STATE, TEB_INIT_STATE, TEB_HOST_ENSURE, TEB_HOST_FINAL
-USE TEB_LOG,  ONLY : TEB_LOG_SET_FILTER, TEB_LOG_AT_CADENCE, TEB_LOG_EMIT, TEB_LOG_FINAL
+USE TEB_LOG,  ONLY : TEB_LOG_INIT, TEB_LOG_SET_POINT_IDS, TEB_LOG_AT_CADENCE, TEB_LOG_EMIT, TEB_LOG_FINAL
 USE MODD_SURF_PAR, ONLY : teb_undef => XUNDEF
 IMPLICIT NONE
 PRIVATE
 INTEGER, PARAMETER :: teb_real_kind = KIND(0.0)
 
+PUBLIC :: TEB_LOG_OPTIONS_t, TEB_LOG_SELECT, TEB_LOG_INIT, TEB_LOG_SET_POINT_IDS
 PUBLIC :: teb_interface, teb_finalize, teb_real_kind, teb_undef
 PUBLIC :: TEB_OPTIONS_t, BEM_OPTIONS_t, TEB_TOWN_LENGTH_RULE_t, teb_read_options, teb_parse_options
 
@@ -86,8 +89,8 @@ END SUBROUTINE teb_finalize
 SUBROUTINE teb_interface (topts, bopts, tparams, bparams, ntstep, nvec, iblock, dt, teb_year, teb_month, &
                           teb_day, teb_hour, teb_min, teb_sec, teb_hour_seconds, sa_uc, lon_teb, lat_teb, &
                           hlev_teb, ivstart, ivend, u, v, t, qv, ps, rho, prr_con, prs_con, prr_gsp, prs_gsp, &
-                          prg_gsp, lwd_s, swdir_s, swdifd_s, teb_nroof_layer, teb_nroad_layer, &
-                          teb_nwall_layer, teb_nfloor_layer, teb_ti_bld, teb_troof, teb_troad, teb_twalla, &
+                          prg_gsp, lwd_s, swdir_s, swdifd_s, &
+                          teb_ti_bld, teb_troof, teb_troad, teb_twalla, &
                           teb_twallb, teb_tfloor, teb_tmass, teb_qi_bld, teb_tcanyon, teb_qcanyon, &
                           teb_ws_roof, teb_ws_road, teb_wsnow_roof, teb_wsnow_road, teb_tsnow_roof, &
                           teb_tsnow_road, teb_rsnow_roof, teb_rsnow_road, teb_tssnow_roof, teb_tssnow_road, &
@@ -99,7 +102,7 @@ SUBROUTINE teb_interface (topts, bopts, tparams, bparams, ntstep, nvec, iblock, 
                           teb_tch_gd, teb_tcm_gd, teb_runoff_gd, teb_fr_panel, teb_rd_irrig_start_m, &
                           teb_rd_irrig_end_m, teb_rd_irrig_start_h, teb_rd_irrig_end_h, teb_rd_irrig_sum, &
                           teb_wind_canyon, teb_u_can_ped, teb_u_can_10m, teb_sobs, teb_thbs, teb_runoff_road, &
-                          teb_runoff_roof, kteb_log_block, kteb_log_point, teb_ustar_town, &
+                          teb_runoff_roof, teb_ustar_town, &
                           teb_cd_greenroof_atm, teb_troad_before, teb_ucanyon, teb_vcanyon, teb_tsroof, &
                           teb_tswalla, teb_tswallb, teb_shfl, teb_lhfl, teb_qvfl, teb_tstown_s, teb_qstown_s, &
                           teb_wstown, teb_runoff_town, teb_tssnow_town, teb_wsnow_town, teb_rsnow_town, &
@@ -151,11 +154,6 @@ REAL ,DIMENSION(nvec), INTENT(IN) :: swdifd_s  !IN diffuse downward comp. of sho
 
 REAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_ti_bld  !INOUT indoor air temperature (K)
 
-INTEGER, INTENT(IN) :: teb_nwall_layer   ! Number of material layers
-INTEGER, INTENT(IN) :: teb_nroof_layer   ! Number of material layers
-INTEGER, INTENT(IN) :: teb_nroad_layer   ! Number of material layers
-INTEGER, INTENT(IN) :: teb_nfloor_layer  ! Number of floor layers
-
 ! One rule per surface for the whole block. External ratios may vary by step and column.
 REAL, OPTIONAL, INTENT(IN) :: teb_z0_o_z0h_gd(:), teb_z0_o_z0h_gr(:)
 
@@ -189,12 +187,12 @@ REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_start_h
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_end_h
 REAL ,DIMENSION(nvec), INTENT(IN) :: teb_rd_irrig_sum
 
-REAL ,DIMENSION(nvec, 1:teb_nroof_layer), INTENT(INOUT) :: teb_troof
-REAL ,DIMENSION(nvec, 1:teb_nroad_layer), INTENT(INOUT) :: teb_troad
-REAL ,DIMENSION(nvec, 1:teb_nwall_layer), INTENT(INOUT) :: teb_twalla
-REAL ,DIMENSION(nvec, 1:teb_nwall_layer), INTENT(INOUT) :: teb_twallb
-REAL ,DIMENSION(nvec, 1:teb_nfloor_layer), INTENT(INOUT) :: teb_tfloor
-REAL ,DIMENSION(nvec, 1:teb_nfloor_layer), INTENT(INOUT) :: teb_tmass
+REAL ,DIMENSION(nvec, 1:TOPTS%NROOF_LAYER), INTENT(INOUT) :: teb_troof
+REAL ,DIMENSION(nvec, 1:TOPTS%NROAD_LAYER), INTENT(INOUT) :: teb_troad
+REAL ,DIMENSION(nvec, 1:TOPTS%NWALL_LAYER), INTENT(INOUT) :: teb_twalla
+REAL ,DIMENSION(nvec, 1:TOPTS%NWALL_LAYER), INTENT(INOUT) :: teb_twallb
+REAL ,DIMENSION(nvec, 1:TOPTS%NFLOOR_LAYER), INTENT(INOUT) :: teb_tfloor
+REAL ,DIMENSION(nvec, 1:TOPTS%NFLOOR_LAYER), INTENT(INOUT) :: teb_tmass
 REAL,DIMENSION(nvec), INTENT(INOUT) :: teb_qi_bld
 REAL,DIMENSION(nvec), INTENT(INOUT) :: teb_tcanyon
 REAL,DIMENSION(nvec), INTENT(INOUT) :: teb_qcanyon
@@ -239,7 +237,7 @@ REAL, OPTIONAL, INTENT(INOUT) :: teb_inv_l_town_prev(:)
 !* Only ivstart:ivend is valid. The host owns history and unit conversions.
 !* teb_troad_before is sampled after cold-start, before CALL_DRIVER.
 !* HVAC power is zero with DEF; unavailable diagnostics retain XUNDEF.
-REAL, DIMENSION(nvec,teb_nroad_layer), OPTIONAL, INTENT(OUT) :: teb_troad_before  ! K; none
+REAL, DIMENSION(nvec,TOPTS%NROAD_LAYER), OPTIONAL, INTENT(OUT) :: teb_troad_before  ! K; none
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_ucanyon                       ! m/s; none
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_vcanyon                       ! m/s; none
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_tsroof                        ! K; none
@@ -283,9 +281,6 @@ REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_wind_top                    
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_cd_garden_atm                 ! -; none
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_ch_garden_atm                 ! -; none
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: ahf_traffic_now                   ! W/m2; town
-!* in the coupled model both lists are empty by default (no filter).
-INTEGER, DIMENSION(:), INTENT(IN) :: KTEB_LOG_BLOCK  ! blocks to write
-INTEGER, DIMENSION(:), INTENT(IN) :: KTEB_LOG_POINT  ! points to write
 INTEGER :: i
 LOGICAL :: LWRITE_LOG, LTOWN_DYNCORR
 REAL :: ZZ0_O_Z0H_GD(1), ZZ0_O_Z0H_GR(1), ZINV_L_TOWN_PREV(1)
@@ -293,10 +288,13 @@ REAL :: ZZ0_O_Z0H_GD(1), ZZ0_O_Z0H_GR(1), ZINV_L_TOWN_PREV(1)
 IF (nvec < 1) ERROR STOP 'TEB_INTERFACE: nvec must be positive'
 IF (ivstart < 1 .OR. ivstart > nvec+1 .OR. ivend < 0 .OR. ivend > nvec .OR. &
     ivend < ivstart-1) ERROR STOP 'TEB_INTERFACE: invalid window bounds'
-IF (teb_nfloor_layer /= 5) ERROR STOP 'TEB_INTERFACE: floor requires five layers'
+IF (MIN(TOPTS%NROOF_LAYER,TOPTS%NROAD_LAYER,TOPTS%NWALL_LAYER)<1) &
+  ERROR STOP 'TEB_INTERFACE: material layer counts must be positive'
+IF (TOPTS%NFLOOR_LAYER /= 5) ERROR STOP 'TEB_INTERFACE: floor requires five layers'
 IF (TOPTS%CTYPE_WIND /= 'DEF' .AND. TOPTS%CTYPE_WIND /= 'WANG') &
   ERROR STOP 'TEB_INTERFACE: teb_ctype_wind must be DEF or WANG'
-CALL CHECK_INPUT_SHAPES(TPARAMS, BPARAMS, nvec, teb_nroof_layer, teb_nroad_layer, teb_nwall_layer, teb_nfloor_layer)
+CALL CHECK_INPUT_SHAPES(TPARAMS, BPARAMS, nvec, TOPTS%NROOF_LAYER, TOPTS%NROAD_LAYER, &
+                        TOPTS%NWALL_LAYER, TOPTS%NFLOOR_LAYER)
 IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_ROAD)) &
   ERROR STOP 'Invalid teb_ctype_exch_rd: expected MASC95 or DELAGE'
 IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_ROOF)) &
@@ -328,13 +326,12 @@ IF (LTOWN_DYNCORR) THEN
   IF (SIZE(teb_inv_l_town_prev) /= nvec) &
     ERROR STOP 'TEB_INTERFACE: teb_inv_l_town_prev must have nvec elements'
 END IF
-CALL TEB_LOG_SET_FILTER(KTEB_LOG_BLOCK, KTEB_LOG_POINT)
 ! All blocks of the same model step share the output decision.
 LWRITE_LOG = TEB_LOG_AT_CADENCE(ntstep)
 IF (ivend < ivstart) RETURN
 IF (.NOT. ANY(sa_uc(ivstart:ivend) > 0.)) RETURN
 CALL INI_CSTS
-CALL TEB_HOST_ENSURE(1, teb_nroof_layer, teb_nroad_layer, teb_nwall_layer, teb_nfloor_layer)
+CALL TEB_HOST_ENSURE(1, TOPTS%NROOF_LAYER, TOPTS%NROAD_LAYER, TOPTS%NWALL_LAYER, TOPTS%NFLOOR_LAYER)
 DO i = ivstart, ivend
   IF (.NOT. (sa_uc(i) > 0.)) CYCLE
   IF (TOPTS%TZ0H_GARDEN%CFORM == 'EXTERNAL') THEN

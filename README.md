@@ -107,7 +107,8 @@ consumer objects followed by `libteb.a`. The Windows/GNU runtime workaround
 is applied during final linking and is not stored in the physics archive.
 
 The [public `sfc_teb` API](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
-reads the shared `&tebopts` settings into `TEB_OPTIONS_t` and `BEM_OPTIONS_t`.
+reads `&tebopts` into `TEB_OPTIONS_t` and `BEM_OPTIONS_t`. An optional
+`TEB_LOG_OPTIONS_t` holds the host's CSV settings.
 A host can call `teb_read_options` for a parameter file or `teb_parse_options`
 for in-memory text. Both the host and the offline driver can reuse the
 options across blocks.
@@ -118,7 +119,10 @@ for each host block with `ALLOC_TEB_PARAMS_INP` and `ALLOC_BEM_PARAMS_INP`.
 Fill their [input fields](docs/TEB_MSU_variables_description.md#12-tebparams)
 before stepping. The library copies each active cell into its own workspace.
 Coupled callers must migrate the individual arguments and material profiles
-to the two input blocks and recompile. The offline namelist syntax is unchanged.
+to the two input blocks and recompile. Set the four material layer counts
+in `topts` before allocation. Remove the four layer counts and the two CSV
+lists from step calls. Use [CSV initialization](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
+once per run.
 
 Hosts selecting `'EXTERNAL'` supply the garden or greenroof `z0/z0h`
 ratio arrays for each step. See the [vegetation input rules](docs/TEB_MSU_variables_description.md#25-garden-and-greenroof-schemes).
@@ -162,11 +166,16 @@ Both entry points accept the same command, run from an external case directory:
 W:/Work_TEB/TEB-Ru/my-build/bin/TEB_offline_dev.exe -param_nml parameters.nml -forcing_nml forcing.nml -output .
 ```
 
-The parameter file contains `&tebparams` (physical parameters and initial values)
-and an optional `&tebopts` group for `nvec`, timestep `dt`, shared scheme settings
-and output switches. Both offline drivers use the same readers for
-[options and physical parameters](docs/TEB_MSU_variables_description.md#21-input-rules).
-Quote scheme names and give each option a single value.
+The offline parameter file accepts three groups in any order.
+
+| Group | Required | Contents |
+| --- | --- | --- |
+| [`&teboffline`](docs/TEB_MSU_variables_description.md#14-teboffline) | No | Block length, timestep, emulator and runoff switches, diagnostic dump |
+| [`&tebopts`](docs/TEB_MSU_variables_description.md#11-tebopts) | No | Shared schemes, material layer counts in `src_dev`, main CSV switch and cell selection |
+| [`&tebparams`](docs/TEB_MSU_variables_description.md#12-tebparams) | Yes | Physical parameters and initial values |
+
+Both drivers use the same readers for [model inputs](docs/TEB_MSU_variables_description.md#21-input-rules).
+Quote scheme names. Only the two CSV selectors accept lists in `&tebopts`.
 In `src_dev`, the CBS switch, H/W threshold and transition width belong in `&tebopts`.
 In `&tebparams`, an unindexed scalar applies to the entire block. Both
 trees accept full profiles without indices for `teb_fai` (eight directions)
@@ -176,16 +185,26 @@ where the variable reference marks the key with ✓. A profile supplied
 as `key(i,:)` overrides the base for cell `i` regardless of file order.
 All cells share one `&tebforcing` series.
 
-**Migrating existing files.** Change old cell lists to `key(:)`, remove
+**Migrating existing files.** Move `nvec`, `dt`, `teb_lwrite_emu`,
+`teb_lwrite_runoff` and `teb_lwrite_test_dump` to `&teboffline`. The old
+placement in `&tebopts` is rejected. Keep `teb_lwrite_output` in `&tebopts`.
+The default selection is block 1, cell 1. To retain all active cells of
+all blocks, use the two `-1` selectors shown below.
+
+Change old cell lists to `key(:)`, remove
 `(:)` from old common profiles and change `(:,i)` to `(i,:)`. Review
 lists where the number of cells equals the number of layers or directions.
 See the [input and migration rules](docs/TEB_MSU_variables_description.md#21-input-rules)
 and [layer examples](docs/TEB_MSU_variables_description.md#29-layer-configuration).
 
 ```fortran
-&tebopts
+&teboffline
  nvec=3,
  dt=300.,
+/
+&tebopts
+ teb_log_block=-1,
+ teb_log_cell=-1,
  teb_ctype_wind='WANG',
  teb_ctype_bem='BEM',
  teb_lcbs_scheme=.TRUE.,
@@ -208,7 +227,7 @@ Both offline drivers reject `&tebparam` with a migration hint. See the
 [parameter migration instructions](docs/TEB_MSU_variables_description.md#21-input-rules).
 
 In `src_dev` the main, emulator and runoff CSV streams can be enabled
-independently for active cells. `cells.csv` and `parameters.csv` identify
+independently. They share the selected block and cell IDs. `cells.csv` and `parameters.csv` identify
 the columns and their expanded configuration. See the
 [file names and sampling rules](docs/TEB_MSU_variables_description.md#31-files-and-time-sampling).
 
@@ -217,7 +236,7 @@ forcing, perturbations, masks, permutations and checkpoint/restart. Physics is
 always read from the same `-param_nml` file (or `param_nml` in `block_test`).
 Profile labels select test recipes in Python; Fortran does not maintain a
 second set of profile parameters. The binary test dump is enabled with
-`teb_lwrite_test_dump=.TRUE.` in `tebopts`.
+`teb_lwrite_test_dump=.TRUE.` in `&teboffline`.
 
 Run the existing suite with a fresh external path:
 
@@ -228,7 +247,8 @@ python -B python_tests/check_offline_block.py --out-root W:/Work_TEB/TEB-Ru/bloc
 The suite checks `nvec=1,2,7,16,31`, explicit parameter lists, the window
 shading default, mandatory file-forcing fields, cell lists and profiles
 with `nvec=8` for FAI and `nvec=5` for materials,
-independent reference processes, masks, permutations, all three CSV streams and
+independent reference processes, masks, permutations, wildcard and paired CSV
+selectors, independent switches for all three CSV streams and
 restart inside a runoff interval. Wind tests cover cardinal directions,
 interpolation across north, calm and moving air in one block, directional
 FAI and the recovery of town surface humidity. Road watering tests check
@@ -242,7 +262,7 @@ main size matrix; `--exe` uses an existing matching build, and
 ### Comparing the control and development trees
 
 `python_tests/ctrl_dev_base_test/compare.py` generates one shared
-`tebopts/tebparams` file per case, with `nvec=1` and CBS explicitly disabled.
+`teboffline/tebopts/tebparams` file per case, with `nvec=1` and CBS explicitly disabled.
 It builds dev with `TEB_UPSTREAM_CONS_BUGS` and ordinary ctrl, preserving the
 existing numerical comparison and activity criteria. Inputs, separate build
 profiles and runs stay outside the checkout. See the

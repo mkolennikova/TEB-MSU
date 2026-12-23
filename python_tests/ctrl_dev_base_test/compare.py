@@ -20,7 +20,7 @@ from datetime import datetime
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from teb_namelist import (AERODYNAMIC_DEFAULTS, OPTION_NAMES, apply_model_overrides,
+from teb_namelist import (AERODYNAMIC_DEFAULTS, OFFLINE_NAMES, model_group, apply_model_overrides,
                           apply_namelist_overrides, group_values)  # noqa: E402
 from upstream_cons_test import common as upstream  # noqa: E402
 
@@ -115,9 +115,9 @@ def prepare_namelists(out: Path, smoke_steps: int, forcing_source: Path,
                       forcing_dir: Path | None, irrigation_months: tuple[int, int] | None,
                       replacement_wind: Path | None, upstream_nml: Path | None) -> dict:
     param = read_template(PARAM_TEMPLATE)
-    options = group_values(param, "tebopts")
-    parameters = group_values(param, "tebparams")
+    groups = {group: group_values(param, group) for group in ("teboffline", "tebopts", "tebparams")}
     expected = {
+        "nvec": "1",
         "teb_lgarden": ".false.",
         "fr_garden": "0.0",
         "teb_lgreenroof": ".false.",
@@ -128,11 +128,11 @@ def prepare_namelists(out: Path, smoke_steps: int, forcing_source: Path,
         "teb_ctype_wind": "'def'",
     }
     for key, value in expected.items():
-        values = options if key in OPTION_NAMES else parameters
+        values = groups[model_group(key)]
         actual = values.get(key, "").lower()
         if actual != value:
             raise ValueError(f"base namelist has {key}={actual}, expected {value}")
-    if "teb_lshade" in options:
+    if "teb_lshade" in groups["tebopts"]:
         raise ValueError("base namelist already sets teb_lshade; review the test configuration")
     common = {"teb_lshade": ".FALSE.", "teb_lcbs_scheme": ".FALSE."}
     case_overrides = {case: dict(overrides) for case, overrides in CASE_OVERRIDES.items()}
@@ -400,7 +400,7 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         cases["range_" + key] = (changed, forcing, messages)
 
     for name, changes, error in (
-        ("timestep", {"dt": "NaN"}, "&tebopts dt:"),
+        ("timestep", {"dt": "NaN"}, "&teboffline dt:"),
         ("ratio", {"teb_ctype_z0_o_z0h_rf": "'0.5'"}, "&tebopts teb_ctype_z0_o_z0h_rf:"),
         ("zero_divisor", {"teb_ctype_zd_town": "'H/0'"}, "&tebopts teb_ctype_zd_town:"),
         ("displacement", {"teb_ctype_zd_town": "'1H'"}, "expected 0 <= zd < H"),
@@ -539,6 +539,24 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
     cases["options_omitted"] = ("&tebparams /\n", forcing, None)
     cases["options_empty"] = ("&tebopts /\n&tebparams /\n", forcing, None)
 
+    # Shared driver defaults and the single active control cell.
+    cases["offline_last"] = ("&tebparams /\n&tebopts teb_log_block=-1 teb_log_cell=-1 /\n"
+                             "&teboffline nvec=1 dt=300. /\n", forcing, None)
+    cases["offline_twice"] = (params + "\n&teboffline /\n", forcing, "duplicate namelist group")
+    cases["offline_list"] = ("&teboffline dt=30.,60. / &tebparams /", forcing, "expected exactly 1")
+    cases["offline_index"] = ("&teboffline dt(1)=30. / &tebparams /", forcing, "indexed assignments")
+    cases["log_cell_bounds"] = ("&tebopts teb_log_cell=2 / &tebparams /", forcing,
+                                {"ctrl": "supports cell 1", "dev_bugs": "missing or inactive cell"})
+    cases["log_block_bounds"] = ("&tebopts teb_log_block=2 / &tebparams /", forcing,
+                                 {"ctrl": "supports block 1", "dev_bugs": "unknown block"})
+    cases["log_token_line"] = ("&tebopts teb_log_cell=1,\n 2.0 / &tebparams /", forcing,
+                               ("parameters.nml:2: &tebopts teb_log_cell:", "expected an integer"))
+    cases["floor_option"] = ("&tebopts teb_nfloor_layer=5 / &tebparams /", forcing,
+                             {"ctrl": "supported only in src_dev", "dev_bugs": None})
+    for key in sorted(OFFLINE_NAMES):
+        cases["moved_" + key] = (f"&tebopts\n {key}=1 / &tebparams /", forcing,
+                                 ("parameters.nml:2:", key, "belongs in &teboffline"))
+
     # Value diagnostics must follow the token across comments and newlines.
     for key, token, message in (
         ("nvec", "1.5", "expected an integer"),
@@ -550,8 +568,9 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         ("teb_ctype_z0_o_z0h_rd", "-2D+2", "expected a finite ratio"),
         ("teb_ctype_zd_town", "'H/0'", "expected a length"),
     ):
-        text = f"&tebopts\n {key} = ! continued\n {token}\n/\n&tebparams /\n"
-        cases["option_line_" + key] = (text, forcing, (f"parameters.nml:3: &tebopts {key}:", message))
+        group = model_group(key)
+        text = f"&{group}\n {key} = ! continued\n {token}\n/\n&tebparams /\n"
+        cases["option_line_" + key] = (text, forcing, (f"parameters.nml:3: &{group} {key}:", message))
     cases["option_list"] = ("&tebopts teb_lshade=T,F /\n&tebparams /\n", forcing,
                             "teb_lshade: received 2 values, expected exactly 1")
 
@@ -566,7 +585,7 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         line = 3 + token.count("\n")
         cases["parameter_line_" + key] = (text, forcing, (f"parameters.nml:{line}: &tebparams {key}:", message))
     cases["parameter_cell_line"] = (
-        "&tebopts nvec=3 /\n&tebparams\n urb_h_bld(:)=12, ! cell one\n 1e+, 15.\n/\n", forcing,
+        "&teboffline nvec=3 /\n&tebparams\n urb_h_bld(:)=12, ! cell one\n 1e+, 15.\n/\n", forcing,
         {"ctrl": "only unindexed", "dev_bugs": ("parameters.nml:4: &tebparams urb_h_bld:", "input=1e+, cell=2")})
     cases["parameter_scalar_list"] = ("&tebparams teb_utc_hour=1,2 /\n", forcing,
                                       "teb_utc_hour: received 2 values, expected one scalar")
@@ -657,7 +676,7 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
             if (inputs / name / label / filename).read_bytes() != reference:
                 raise RuntimeError(f"Equivalent literals changed the output for {name} in {label}")
         for left, right in (("rules_bare", "rules_single"), ("rules_bare", "rules_double"),
-                            ("options_omitted", "options_empty")):
+                            ("options_omitted", "options_empty"), ("options_omitted", "offline_last")):
             actual = (inputs / left / label / filename).read_bytes()
             if len(actual.splitlines()) != 2 or actual != (inputs / right / label / filename).read_bytes():
                 raise RuntimeError(f"Equivalent options {left} and {right} differ in {label}")
@@ -817,7 +836,7 @@ def report_markdown(report: dict) -> str:
              f"Comparison: **{report['comparison_status']}**; "
              f"case activity: **{report['activity_status']}**.",
              "", "## Configuration", "",
-             "- One shared CAPITOUL namelist per case with tebopts/tebparams and nvec=1.",
+             "- One shared CAPITOUL namelist per case with teboffline/tebopts/tebparams and nvec=1.",
              "- Every paired run checks that the two resolved materials.csv files match exactly.",
              "- CBS is off. The namelists explicitly set the shared exchange and roughness defaults.",
              f"- Forcing namelist: `{report['forcing_source']}`; full run: {report['full_steps']} steps.",
@@ -927,7 +946,7 @@ def main() -> int:
                   if paths["source_forcing_dir"] else None,
                   "replacement_wind": str(replacement_wind) if replacement_wind else None,
                   "full_steps": paths["full_steps"], "case_overrides": paths["case_overrides"],
-                  "namelist_format": "tebopts/tebparams", "nvec": 1, "build_root": str(build_root),
+                  "namelist_format": "teboffline/tebopts/tebparams", "nvec": 1, "build_root": str(build_root),
                   "sha256": {
             "source_forcing_namelist": sha256(forcing_source),
             "smoke_forcing_namelist": sha256(paths["smoke"]),

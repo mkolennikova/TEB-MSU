@@ -7,10 +7,11 @@
 !!        Decode scalar assignments directly into the initialized options.
 !!        Resolve neutral lengths and heat roughness before the first step.
 !!        Read scalar physics options through the common option reader.
+!!        Read layer counts and a separate CSV selection for the host.
 !-------------------------------------------------------------------------------
 MODULE TEB_OPTIONS_IO
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, &
-                           get_option, fail, check_values
+                           get_option, fail, check_values, check_integer_range, TEB_LOG_OPTIONS_t, read_log_options
 USE MODD_TEB_OPTION_n, ONLY: TEB_OPTIONS_t, TEB_OPTIONS_INIT, TEB_Z0H_RULE_t, TEB_PARSE_Z0H, &
                              TEB_TOWN_LENGTH_RULE_t, TEB_PARSE_TOWN_LENGTH, TEB_PARSE_TOWN_DYNCORR, &
                              CTEB_Z0_TOWN_DEFAULT, CTEB_ZD_TOWN_DEFAULT, CTEB_Z0H_DEFAULT, CTEB_Z0H_VEG_DEFAULT
@@ -18,26 +19,28 @@ USE MODD_BEM_OPTION_n, ONLY: BEM_OPTIONS_t, BEM_OPTIONS_INIT
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: teb_read_options, teb_parse_options
-PUBLIC :: TEB_OPTIONS_FROM_ITEMS
+PUBLIC :: TEB_OPTIONS_FROM_ITEMS, TEB_LOG_OPTIONS_t, TEB_LOG_SELECT
 
 CONTAINS
 
-!> Read shared physics options from a parameter file.
-SUBROUTINE teb_read_options(path, topts, bopts)
+!> Read shared options from a parameter file.
+SUBROUTINE teb_read_options(path, topts, bopts, logopts)
 CHARACTER(LEN=*), INTENT(IN) :: path
 TYPE(TEB_OPTIONS_t), INTENT(OUT) :: topts
 TYPE(BEM_OPTIONS_t), INTENT(OUT) :: bopts
+TYPE(TEB_LOG_OPTIONS_t), OPTIONAL, INTENT(OUT) :: logopts ! Validate and discard CSV settings if omitted
 CHARACTER(LEN=:), ALLOCATABLE :: text
 
 CALL read_text(path,text)
-CALL teb_parse_options(text,topts,bopts,path)
+CALL teb_parse_options(text,topts,bopts,path,logopts)
 END SUBROUTINE teb_read_options
 
 !> Parse text containing the &tebopts group, with an optional diagnostic label.
-SUBROUTINE teb_parse_options(text, topts, bopts, source)
+SUBROUTINE teb_parse_options(text, topts, bopts, source, logopts)
 CHARACTER(LEN=*), INTENT(IN) :: text
 TYPE(TEB_OPTIONS_t), INTENT(OUT) :: topts
 TYPE(BEM_OPTIONS_t), INTENT(OUT) :: bopts
+TYPE(TEB_LOG_OPTIONS_t), OPTIONAL, INTENT(OUT) :: logopts ! Validate and discard CSV settings if omitted
 CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: source
 CHARACTER(LEN=:), ALLOCATABLE :: path
 TYPE(NML_ASSIGNMENT), ALLOCATABLE :: items(:)
@@ -46,22 +49,38 @@ LOGICAL :: found
 path='<tebopts text>'
 IF (PRESENT(source)) path=source
 CALL scan_group(text,'tebopts',items,found,path,.FALSE.)
-CALL TEB_OPTIONS_FROM_ITEMS(path,items,topts,bopts)
+CALL TEB_OPTIONS_FROM_ITEMS(path,items,topts,bopts,logopts=logopts)
 END SUBROUTINE teb_parse_options
 
 !> Shared input has already been scanned by the offline host or text API.
 !! Preserve the original length and ratio spellings only for offline I/O.
-SUBROUTINE TEB_OPTIONS_FROM_ITEMS(path,o,topts,bopts,z0h_specs,town_specs)
+SUBROUTINE TEB_OPTIONS_FROM_ITEMS(path,o,topts,bopts,z0h_specs,town_specs,logopts)
 CHARACTER(LEN=*), INTENT(IN) :: path
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)
 TYPE(TEB_OPTIONS_t), INTENT(OUT) :: topts
 TYPE(BEM_OPTIONS_t), INTENT(OUT) :: bopts
+TYPE(TEB_LOG_OPTIONS_t), OPTIONAL, INTENT(OUT) :: logopts ! Validate and discard CSV settings if omitted
 CHARACTER(LEN=*), OPTIONAL, INTENT(OUT) :: z0h_specs(5),town_specs(2)
 CHARACTER(LEN=16) :: heat(5),town(2)
+TYPE(TEB_LOG_OPTIONS_t) :: unused_log ! Maintain validation for callers requesting physics only
 
 CALL check_items(o,path,'tebopts',.FALSE.)
 CALL TEB_OPTIONS_INIT(TOPTS)
 CALL BEM_OPTIONS_INIT(BOPTS)
+IF (PRESENT(logopts)) THEN
+  CALL read_log_options(o,path,logopts)
+ELSE
+  CALL read_log_options(o,path,unused_log)
+END IF
+
+CALL get_option(o,path,'teb_nroof_layer', TOPTS%NROOF_LAYER)
+CALL get_option(o,path,'teb_nroad_layer', TOPTS%NROAD_LAYER)
+CALL get_option(o,path,'teb_nwall_layer', TOPTS%NWALL_LAYER)
+CALL get_option(o,path,'teb_nfloor_layer',TOPTS%NFLOOR_LAYER)
+CALL check_integer_range(path,o,'teb_nroof_layer', TOPTS%NROOF_LAYER,1,'must be positive')
+CALL check_integer_range(path,o,'teb_nroad_layer', TOPTS%NROAD_LAYER,1,'must be positive')
+CALL check_integer_range(path,o,'teb_nwall_layer', TOPTS%NWALL_LAYER,1,'must be positive')
+CALL check_integer_range(path,o,'teb_nfloor_layer',TOPTS%NFLOOR_LAYER,5,'floor requires five layers',5)
 
 CALL get_option(o,path,'teb_ctype_bem',        TOPTS%CBEM)
 CALL get_option(o,path,'teb_lgarden',          TOPTS%LGARDEN)
@@ -158,5 +177,98 @@ CONTAINS
   END SUBROUTINE read_z0h_rule
 
 END SUBROUTINE TEB_OPTIONS_FROM_ITEMS
+
+SUBROUTINE TEB_LOG_SELECT(logopts,ids,active,blocks,cells,source,lines)
+!
+!!    PURPOSE
+!!    -------
+!     Resolve validated CSV selectors once, after host masks and restart.
+!     Return pairs of block and stable cell IDs for all CSV streams.
+!     The main switch affects opening files, never the auxiliary selection.
+!
+!*    0.1   Arguments
+!
+TYPE(TEB_LOG_OPTIONS_t), INTENT(IN)    :: logopts   ! Unexpanded selectors from &tebopts
+INTEGER, INTENT(IN)                    :: ids(:,:)  ! Stable cell ID at (storage slot,block)
+LOGICAL, INTENT(IN)                    :: active(:,:) ! Urban cells inside each block window
+INTEGER, ALLOCATABLE, INTENT(OUT)      :: blocks(:) ! Selected block numbers (1-based)
+INTEGER, ALLOCATABLE, INTENT(OUT)      :: cells(:)  ! Corresponding stable cell IDs
+CHARACTER(LEN=*), OPTIONAL, INTENT(IN) :: source    ! Diagnostic label, default &tebopts
+INTEGER, OPTIONAL, INTENT(IN)          :: lines(2)  ! Block/cell lines, zero for implicit defaults
+!
+!*    0.2   Local variables
+!
+CHARACTER(LEN=:), ALLOCATABLE :: path           ! Input file or source label
+LOGICAL, ALLOCATABLE          :: selected(:,:)  ! Mask in host storage order
+INTEGER                       :: loc(2)         ! Diagnostic locations, if available
+INTEGER                       :: nb             ! Length of block selector
+INTEGER                       :: nc             ! Length of cell selector
+INTEGER                       :: i              ! Requested pair after scalar expansion
+INTEGER                       :: b              ! Current block
+INTEGER                       :: j              ! Storage slot within block b
+INTEGER                       :: block          ! Requested block, -1 for all
+INTEGER                       :: cell           ! Requested stable cell ID, -1 for all
+INTEGER                       :: k              ! Output pair index
+CHARACTER(LEN=96)             :: message        ! Identify a missing or masked target
+!
+!*    1.    Validate the grid and expand wildcards over active cells.
+!
+path='&tebopts'
+IF (PRESENT(source)) path=source
+loc=0
+IF (PRESENT(lines)) loc=lines
+IF (ANY(SHAPE(ids)/=SHAPE(active))) ERROR STOP 'TEB_LOG_SELECT: inconsistent grid shapes'
+IF (.NOT.ALLOCATED(logopts%NLOG_BLOCK) .OR. .NOT.ALLOCATED(logopts%NLOG_CELL)) &
+  ERROR STOP 'TEB_LOG_SELECT: read log options before selection'
+nb=SIZE(logopts%NLOG_BLOCK)
+nc=SIZE(logopts%NLOG_CELL)
+IF (nb/=nc .AND. MIN(nb,nc)/=1) ERROR STOP 'TEB_LOG_SELECT: invalid list lengths'
+ALLOCATE(selected(SIZE(ids,1),SIZE(ids,2)),SOURCE=.FALSE.)
+DO i=1,MAX(1,nb,nc)
+  block=1
+  cell=1
+  IF (nb>0) block=logopts%NLOG_BLOCK(MIN(i,nb))
+  IF (nc>0) cell=logopts%NLOG_CELL(MIN(i,nc))
+  IF (block/=-1 .AND. (block<1 .OR. block>SIZE(ids,2))) THEN
+    WRITE(message,'(A,I0)') 'unknown block ',block
+    CALL fail(path,'teb_log_block',loc(1),message)
+  END IF
+  DO b=1,SIZE(ids,2)
+    IF (block/=-1 .AND. block/=b) CYCLE
+    IF (cell==-1) THEN
+      selected(:,b)=active(:,b)
+      CYCLE
+    END IF
+    j=FINDLOC(ids(:,b),cell,DIM=1)
+    IF (j>0) THEN
+      IF (active(j,b)) THEN
+        selected(j,b)=.TRUE.
+        CYCLE
+      END IF
+      ! A wildcard block selection skips masked copies of a requested ID.
+      IF (block==-1) CYCLE
+    END IF
+    IF (nb==0) THEN
+      WRITE(*,'(A)') 'WARNING: default CSV target (1,1) is inactive. No cell CSV will be written.'
+      CYCLE
+    END IF
+    WRITE(message,'(A,I0,A,I0)') 'missing or inactive cell ',cell,' in block ',b
+    CALL fail(path,'teb_log_cell',MERGE(loc(2),loc(1),loc(2)>0),message)
+  END DO
+END DO
+!
+!*    2.    Return matching pairs in storage order, retaining stable IDs.
+!
+ALLOCATE(blocks(COUNT(selected)),cells(COUNT(selected)))
+k=0
+DO b=1,SIZE(ids,2)
+  DO j=1,SIZE(ids,1)
+    IF (.NOT.selected(j,b)) CYCLE
+    k=k+1
+    blocks(k)=b
+    cells(k)=ids(j,b)
+  END DO
+END DO
+END SUBROUTINE TEB_LOG_SELECT
 
 END MODULE TEB_OPTIONS_IO

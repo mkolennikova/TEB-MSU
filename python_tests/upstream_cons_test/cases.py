@@ -23,7 +23,7 @@ Keys of a case dict:
 ``level``, ``data``, ``description``      metadata
 ``base_case``                             inherit the namelists of that case
 ``init_anchor``                           initial building temperature [K]
-``ctrl_param_overrides``                &tebopts and &tebparams of the control driver
+``ctrl_param_overrides``                &teboffline, &tebopts and &tebparams of the control driver
 ``ctrl_param_removals``                 items removed from &tebparams
 ``ctrl_forcing_overrides``                &tebforcing of the control driver
 ``upstream_param_overrides``              &parameters of the upstream driver

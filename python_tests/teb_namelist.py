@@ -6,8 +6,10 @@ import re
 from pathlib import Path
 
 
+OFFLINE_NAMES = frozenset(("nvec", "dt", "teb_lwrite_emu", "teb_lwrite_runoff", "teb_lwrite_test_dump"))
+
 OPTION_NAMES = frozenset((
-    "nvec", "dt", "teb_nroof_layer", "teb_nroad_layer", "teb_nwall_layer",
+    "teb_nroof_layer", "teb_nroad_layer", "teb_nwall_layer", "teb_nfloor_layer",
     "teb_lbem_ac", "teb_lshade", "teb_lgarden", "teb_lgreenroof",
     "teb_lsolar_panel", "teb_lroad_irrig", "teb_snow_check", "teb_lcbs_scheme",
     "teb_cbs_hw_thresh", "teb_cbs_hw_width",
@@ -18,7 +20,7 @@ OPTION_NAMES = frozenset((
     "teb_ctype_z0_o_z0h_rd", "teb_ctype_z0_o_z0h_rf", "teb_ctype_z0_o_z0h_town",
     "teb_ctype_z0_o_z0h_gdn", "teb_ctype_z0_o_z0h_grf",
     "teb_hroad_dir", "teb_wall_opt",
-    "teb_lwrite_output", "teb_lwrite_emu", "teb_lwrite_runoff", "teb_lwrite_test_dump",
+    "teb_lwrite_output", "teb_log_block", "teb_log_cell",
 ))
 
 # These values reproduce the shared aerodynamic defaults of the two drivers.
@@ -59,6 +61,14 @@ def find_group(lines: list[str], group: str) -> tuple[int, int]:
         if lines[j].strip().startswith('/'):
             return start, j
     raise SystemExit(f'ERROR: namelist group &{group} has no terminating /')
+
+
+def model_group(key: str) -> str:
+    """Return the owning group for a driver, option or physical input key."""
+    name = key.lower().partition('(')[0].strip()
+    if name in OFFLINE_NAMES:
+        return 'teboffline'
+    return 'tebopts' if name in OPTION_NAMES else 'tebparams'
 
 
 def _base_key(key: str) -> str:
@@ -145,16 +155,16 @@ def apply_model_overrides(text: str, overrides: dict[str, str], *,
     """Edit a model fixture, placing each scalar or list in its proper group."""
     if re.search(r"(?im)^[ \t]*&tebparam\b", text):
         raise ValueError("&tebparam is no longer supported. Use &tebopts and &tebparams.")
-    if not re.search(r"(?im)^[ \t]*&tebopts\b", text):
-        newline = '\r\n' if '\r\n' in text else '\n'
-        text = newline.join(('&tebopts', '/', text))
-    for group, is_option in (('tebopts', True), ('tebparams', False)):
+    newline = '\r\n' if '\r\n' in text else '\n'
+    for group in ('tebopts', 'teboffline', 'tebparams'):
+        if group != 'tebparams' and not re.search(rf"(?im)^[ \t]*&{group}\b", text):
+            text = newline.join(('&' + group, '/', text))
         existing = group_values(text, group)
         supplied = {_base_key(name) for name in (*existing, *overrides)}
         edits = {name: value for name, value in (defaults or {}).items()
-                 if (name in OPTION_NAMES) == is_option and _base_key(name) not in supplied}
+                 if model_group(name) == group and _base_key(name) not in supplied}
         edits.update((name, value) for name, value in overrides.items()
-                     if (name in OPTION_NAMES) == is_option)
+                     if model_group(name) == group)
         text = apply_namelist_overrides(text, group, edits)
     return text
 
@@ -174,5 +184,6 @@ def read_model_namelist(path):
         raise ValueError(f"{path}: &tebparam is no longer supported. Use &tebopts and &tebparams.")
     if 'tebparams' not in nml:
         raise ValueError(f"{path}: missing &tebparams")
+    nml.setdefault('teboffline', {})
     nml.setdefault('tebopts', {})
     return nml

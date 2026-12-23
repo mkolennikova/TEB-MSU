@@ -1,6 +1,8 @@
-&tebopts
+&teboffline
  nvec=1,
  dt=300.,
+/
+&tebopts
  teb_ctype_z0_town='0.1H',
  teb_ctype_zd_town='H/3',
  teb_hroad_dir='UNIF',

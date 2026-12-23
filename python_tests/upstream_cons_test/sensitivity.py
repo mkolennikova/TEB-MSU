@@ -50,7 +50,7 @@ sys.path.insert(1, str(HERE.parent))
 
 import common as bc          # noqa: E402
 import cases as case_set     # noqa: E402
-from teb_namelist import OPTION_NAMES  # noqa: E402
+from teb_namelist import model_group  # noqa: E402
 
 #: fields of report/sensitivity/summary.csv
 FIELDS = ['case', 'base_case', 'variable', 'rows', 'signal_ctrl', 'signal_2020',
@@ -143,15 +143,18 @@ def prepare(layout: bc.Layout, args) -> int:
 
         # -- control parameter namelist -------------------------------------
         overrides = spec.get('ctrl_param_overrides') or {}
-        options = {name: value for name, value in overrides.items() if name in OPTION_NAMES}
-        params = {name: value for name, value in overrides.items() if name not in OPTION_NAMES}
-        text = bc.render_namelist(ctrl_tpl, bc.GROUP_CTRL_OPTS, options)
+        offline = {k: v for k, v in overrides.items() if model_group(k) == bc.GROUP_CTRL_OFFLINE}
+        options = {k: v for k, v in overrides.items() if model_group(k) == bc.GROUP_CTRL_OPTS}
+        params = {k: v for k, v in overrides.items() if model_group(k) == bc.GROUP_CTRL_PARAMS}
+        text = bc.render_namelist(ctrl_tpl, bc.GROUP_CTRL_OFFLINE, offline)
+        text = bc.apply_namelist_overrides(text, bc.GROUP_CTRL_OPTS, options)
         removals = list(spec.get('ctrl_param_removals') or ())
         if removals:
             text = bc.remove_namelist_items(text, bc.GROUP_CTRL_PARAMS, removals)
         params.update(profiles)
         text = bc.apply_namelist_overrides(text, bc.GROUP_CTRL_PARAMS, params)
         bc.write_text(layout.param_nml(case, bc.VERSION_CTRL), text)
+        bc.assert_overrides(text, bc.GROUP_CTRL_OFFLINE, offline, f'{case}/ctrl')
         bc.assert_overrides(text, bc.GROUP_CTRL_OPTS, options, f'{case}/ctrl')
         bc.assert_overrides(text, bc.GROUP_CTRL_PARAMS, params, f'{case}/ctrl')
 

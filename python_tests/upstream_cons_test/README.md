@@ -84,7 +84,8 @@ gfortran runtime DLL directory.
 ## Cases
 
 The control template starts from the shared CAPITOUL parameter file.
-`&tebopts` contains switches, exchange schemes,
+`&teboffline` supplies the block length and timestep. The upstream driver
+keeps its original `&parameters` format. `&tebopts` contains switches, exchange schemes,
 `z0/z0h` rules and the town `z0` and `zd` rules. Surface roughness lengths
 and other physical parameters go in `&tebparams`. `C0_control` explicitly
 sets `MASC95` and ratio `200` for the road and roof, ratio `200` for the
