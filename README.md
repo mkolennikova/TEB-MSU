@@ -107,16 +107,18 @@ consumer objects followed by `libteb.a`. The Windows/GNU runtime workaround
 is applied during final linking and is not stored in the physics archive.
 
 The [public `sfc_teb` API](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
-reads `&tebopts` into `TEB_OPTIONS_t` and `BEM_OPTIONS_t`. An optional
-`TEB_LOG_OPTIONS_t` holds the host's CSV settings.
-A host can call `teb_read_options` for a parameter file or `teb_parse_options`
-for in-memory text. Both the host and the offline driver can reuse the
-options across blocks.
+in `src_dev` reads optional `&tebopts` and required `&tebparams` from a file
+with `teb_read_config` or from a string with `teb_parse_config`. Supply the
+input cell count explicitly. Both routines allocate and fill the two
+parameter blocks and return the common TEB and BEM options. The optional
+`TEB_LOG_OPTIONS_t` result holds CSV settings. Hosts that supply their own
+parameters can still read just the options with `teb_read_options` or
+`teb_parse_options`.
 
 In `src_dev` the first four arguments of `teb_interface` are `topts`, `bopts`,
-`tparams` and `bparams`. Allocate a `TEB_PARAMS_INP_t` and a `BEM_PARAMS_INP_t`
-for each host block with `ALLOC_TEB_PARAMS_INP` and `ALLOC_BEM_PARAMS_INP`.
-Fill their [input fields](docs/TEB_MSU_variables_description.md#12-tebparams)
+`tparams` and `bparams`. Pass the reader's results directly for a matching
+block. For manual setup, use `ALLOC_TEB_PARAMS_INP` and `ALLOC_BEM_PARAMS_INP`
+and fill the [input fields](docs/TEB_MSU_variables_description.md#12-tebparams)
 before stepping. The library copies each active cell into its own workspace.
 Coupled callers must migrate the individual arguments and material profiles
 to the two input blocks and recompile. Set the four material layer counts
@@ -262,11 +264,13 @@ restart inside a runoff interval. Wind tests cover cardinal directions,
 interpolation across north, calm and moving air in one block, directional
 FAI and the recovery of town surface humidity. Road watering tests check
 the timing and total depth through the road water balance.
-Instrumented external API copies check both
-inter-step memory loads and their deliberate removal. `--quick` reduces the
-main size matrix; `--exe` uses an existing matching build, and
-`--skip-memory-probe` omits instrumentation. All generated files stay below
-`--out-root`; an FPE or process failure fails the suite.
+A standalone client links against `libteb.a` to compare the file and text
+configuration readers across all 74 input fields and check repeated reads
+and error locations. Instrumented API copies check both inter-step memory
+loads and their deliberate removal. `--quick` reduces the main size matrix.
+`--exe` uses an existing matching build. For executable-only tests,
+`--skip-memory-probe` skips both compiled checks. All generated files stay
+below `--out-root`. An unexpected process failure or FPE fails the suite.
 
 ### Comparing the control and development trees
 

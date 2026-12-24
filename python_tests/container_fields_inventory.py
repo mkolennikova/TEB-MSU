@@ -56,8 +56,8 @@ BOOKKEEPING = {'alloc_teb_struct.F90', 'dealloc_teb_struct.F90'}
 OWNER_BY_TYPE = {
     'TEB_OPTIONS_t': {'teb_options_io.F90'},
     'BEM_OPTIONS_t': {'teb_options_io.F90'},
-    'TEB_PARAMS_INP_t': {'modd_teb_paramsn.F90', 'teb_offline_namelists.F90', 'teb_offline_host.F90'},
-    'BEM_PARAMS_INP_t': {'modd_bem_paramsn.F90', 'teb_offline_namelists.F90'},
+    'TEB_PARAMS_INP_t': {'modd_teb_paramsn.F90', 'teb_params_io.F90', 'teb_offline_host.F90'},
+    'BEM_PARAMS_INP_t': {'modd_bem_paramsn.F90', 'teb_params_io.F90'},
     'TEB_PARAMS_t': {'teb_host.F90', 'bem_morpho.F90'},
     'BEM_PARAMS_t': {'bem_morpho.F90'},
     'TEB_PANEL_t': {'teb_host.F90'},
@@ -317,7 +317,7 @@ def scan(field: str, prefix: str, src: dict, own_module: str, parent: str = '') 
             # Keep namelist, packet, metadata and API checks out of the count.
             bookkeeping = name.startswith('teb_offline_') and name not in {
                 'teb_offline_driver.F90', 'teb_offline_surfaces.F90'}
-            if not (parent and (bookkeeping or name == 'sfc_teb.F90')):
+            if not (parent and (bookkeeping or name in {'sfc_teb.F90', 'teb_params_io.F90'})):
                 refs += len(found)
             if write.search(text) or (prefix == 'TPARAMS' and
                                       any(use.fullmatch(arg) for arg in parameter_outputs(text))):

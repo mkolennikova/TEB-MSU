@@ -12,6 +12,7 @@
 #      12/2026 -- mvarentsov
 #        Order the shared parser and typed options API in the library.
 #        Build the shared CSV module before the model and offline writers.
+#        Build the parameter reader before the public API and offline host.
 #-------------------------------------------------------------------------------
 $(OBJDIR)/teb_csv.o: ../src_common/teb_csv.F90
 
@@ -27,9 +28,24 @@ $(OBJDIR)/teb_options_io.o: src_api/teb_options_io.F90 \
     $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_bem_optionn.o
 
+$(OBJDIR)/teb_params_io.o: src_api/teb_params_io.F90 \
+    $(OBJDIR)/teb_namelist_io.o \
+    $(OBJDIR)/teb_options_io.o \
+    $(OBJDIR)/modd_teb_optionn.o \
+    $(OBJDIR)/modd_bem_optionn.o \
+    $(OBJDIR)/modd_teb_paramsn.o \
+    $(OBJDIR)/modd_bem_paramsn.o \
+    $(OBJDIR)/modd_surf_par.o \
+    $(OBJDIR)/modd_snow_par.o \
+    $(OBJDIR)/modd_csts.o \
+    $(OBJDIR)/modi_ini_csts.o \
+    $(OBJDIR)/teb_geometry.o \
+    $(OBJDIR)/urb_aero_params.o
+
 $(OBJDIR)/sfc_teb.o: src_api/sfc_teb.F90 \
     $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/teb_options_io.o \
+    $(OBJDIR)/teb_params_io.o \
     $(OBJDIR)/teb_host.o \
     $(OBJDIR)/teb_log.o \
     $(OBJDIR)/call_driver.o \
@@ -843,6 +859,7 @@ TEB_MODULES_sfc_teb := sfc_teb
 TEB_MODULES_teb_host := teb_host
 TEB_MODULES_teb_log := teb_log
 TEB_MODULES_teb_options_io := teb_options_io
+TEB_MODULES_teb_params_io := teb_params_io
 TEB_MODULES_urb_aero_params := modi_urb_aero_params
 TEB_MODULES_ahf_traffic_now := ahf_traffic_now
 TEB_MODULES_call_driver := modi_call_driver
@@ -1031,6 +1048,7 @@ COMMON_MODULES := \
     teb_namelist_literals \
     teb_namelist_io \
     teb_options_io \
+    teb_params_io \
     wind_profile_wang \
     yomhook
 
@@ -1048,7 +1066,7 @@ $(OFFLINE_OBJDIR)/teb_offline_host.o: src_offline/teb_offline_host.F90 \
     $(OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/sfc_teb.o \
     $(OBJDIR)/modd_teb_optionn.o \
-    $(OBJDIR)/modd_csts.o $(OBJDIR)/modi_ini_csts.o \
+    $(OBJDIR)/modd_csts.o $(OBJDIR)/teb_params_io.o \
     $(OBJDIR)/mode_thermos.o $(OBJDIR)/modi_garden.o \
     $(OBJDIR)/garden.o \
     $(OFFLINE_OBJDIR)/modd_forc_atm.o $(OFFLINE_OBJDIR)/ol_alloc_atm.o \
@@ -1057,13 +1075,10 @@ $(OFFLINE_OBJDIR)/teb_offline_host.o: src_offline/teb_offline_host.F90 \
 $(OFFLINE_OBJDIR)/teb_offline_namelists.o: src_offline/teb_offline_namelists.F90 \
     $(OBJDIR)/sfc_teb.o \
     $(OBJDIR)/teb_options_io.o \
-    $(OBJDIR)/urb_aero_params.o \
+    $(OBJDIR)/teb_params_io.o \
     $(OBJDIR)/teb_namelist_io.o \
-    $(OBJDIR)/modd_csts.o \
-    $(OBJDIR)/modd_snow_par.o \
-    $(OBJDIR)/modd_surf_par.o \
     $(OBJDIR)/modd_teb_optionn.o \
-    $(OBJDIR)/teb_geometry.o \
+    $(OBJDIR)/mode_thermos.o \
     $(OFFLINE_OBJDIR)/teb_offline_host.o
 $(OFFLINE_OBJDIR)/teb_offline_surfaces.o: src_offline/teb_offline_surfaces.F90 \
     $(OBJDIR)/sfc_teb.o \

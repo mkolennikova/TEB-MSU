@@ -37,6 +37,7 @@
 !!        outside the model step.
 !!        Read panel coverage and watering schedules from the input block.
 !!        Resolve host vegetation inputs in the active column before physics.
+!!        Expose file and text readers for complete model configurations.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -58,6 +59,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TE
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BEM_PARAMS_INP, &
                               BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN
 USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options, TEB_LOG_OPTIONS_t, TEB_LOG_SELECT
+USE TEB_PARAMS_IO, ONLY : teb_read_config, teb_parse_config
 USE TEB_HOST, ONLY : TCOL => TPARAMS, BCOL => BPARAMS, TSTATE, BSTATE, TPN, TIR, DMT, FORC, EXT, &
                      TEB_FILL_PANEL_IRRIG, TEB_COMPUTE_DERIVED, TEB_FILL_FORCING, TEB_FILL_EXT, &
                      TEB_BIND_STATE, TEB_UNBIND_STATE, TEB_INIT_STATE, TEB_HOST_ENSURE, TEB_HOST_FINAL
@@ -70,6 +72,7 @@ INTEGER, PARAMETER :: teb_real_kind = KIND(0.0)
 PUBLIC :: TEB_LOG_OPTIONS_t, TEB_LOG_SELECT, TEB_LOG_INIT, TEB_LOG_SET_POINT_IDS
 PUBLIC :: teb_interface, teb_finalize, teb_real_kind, teb_undef
 PUBLIC :: TEB_OPTIONS_t, BEM_OPTIONS_t, TEB_TOWN_LENGTH_RULE_t, teb_read_options, teb_parse_options
+PUBLIC :: teb_read_config, teb_parse_config
 
 PUBLIC :: TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TEB_PARAMS_INP, TEB_PARAMS_SET_DEFAULTS, TEB_PARAMS_COPY_COLUMN
 PUBLIC :: BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BEM_PARAMS_INP, BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN

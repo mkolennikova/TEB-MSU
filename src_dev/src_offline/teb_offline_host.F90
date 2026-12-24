@@ -40,7 +40,7 @@ USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef, TEB_OPTION
                    BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, BEM_PARAMS_COPY_COLUMN
 USE MODD_TEB_OPTION_n, ONLY: CTEB_TOWN_DYNCORR_DEFAULT, XTEB_USE_EXT
 USE MODD_CSTS, ONLY: XRD,XRV,XG,XSTEFAN
-USE MODI_INI_CSTS, ONLY: INI_CSTS
+USE TEB_PARAMS_IO, ONLY: TEB_SET_EMISSIVITY
 USE MODE_THERMOS, ONLY: QSAT
 USE MODI_GARDEN, ONLY: GARDEN_PCD
 USE MODE_GARDEN_BALANCE, ONLY: GARDEN_PCD_NEUTRAL,GARDEN_PCH_NEUTRAL,XVMIN_GD
@@ -55,7 +55,6 @@ USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: BLOCK_CONFIG, TEB_BLOCK, field_count, READ_BLOCK_CONFIG
-PUBLIC :: set_block_emissivity
 PUBLIC :: allocate_block, copy_column, copy_result, api_step, active, validate
 PUBLIC :: pack, write_schema, sanitize_outputs, dump, permute
 PUBLIC :: config_echo, save_checkpoint, load_checkpoint
@@ -855,15 +854,6 @@ c%runoff_road_acc=0.
 ALLOCATE(c%runoff_roof_acc(knvec))
 c%runoff_roof_acc=0.
 END SUBROUTINE
-
-SUBROUTINE set_block_emissivity(c)
-!! Use the same arithmetic after a namelist read and after a restart.
-TYPE(TEB_BLOCK), INTENT(INOUT) :: c  ! Update only the three dry-surface emissivities
-!
-c%TPARAMS%XEMIS_ROOF(:) = 1. - c%urb_alb_rf_th
-c%TPARAMS%XEMIS_ROAD(:) = 1. - c%urb_alb_rd_th
-c%TPARAMS%XEMIS_WALL(:) = 1. - c%urb_alb_wl_th
-END SUBROUTINE set_block_emissivity
 
 SUBROUTINE copy_column(d,k,s,j)
 TYPE(TEB_BLOCK),INTENT(INOUT)::d
@@ -2139,7 +2129,7 @@ READ(unit,IOSTAT=rc) c%urb_alb_rf_th
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%urb_alb_wl_th
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-CALL set_block_emissivity(c)
+CALL TEB_SET_EMISSIVITY(c%TPARAMS,c%urb_alb_rf_th,c%urb_alb_rd_th,c%urb_alb_wl_th)
 IF (version>=7) THEN
   READ(unit,IOSTAT=rc) c%TPARAMS%XZ0_ROAD,c%TPARAMS%XZ0_ROOF,c%TPARAMS%XZ0_SNOW
   IF(rc/=0) ERROR STOP 'Incomplete checkpoint surface roughness'

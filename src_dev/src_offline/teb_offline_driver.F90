@@ -24,7 +24,6 @@ USE TEB_OFFLINE_SURFACES, ONLY: EXTERNAL_SURFACES
 USE sfc_teb, ONLY: TEB_LOG_OPTIONS_t, TEB_LOG_SELECT, TEB_LOG_INIT, TEB_LOG_SET_POINT_IDS
 USE TEB_LOG, ONLY: TEB_LOG_SET_VERBOSE
 USE TEB_HOST, ONLY: TEB_HOST_FINAL
-USE MODI_INI_CSTS, ONLY: INI_CSTS
 USE MODE_THERMOS, ONLY: QSAT
 USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT32
 IMPLICIT NONE
@@ -116,7 +115,6 @@ INTEGER::b,j,nselected,cadence,rc,unit,meta_unit,step,first_step,last_step
 TYPE(TEB_OPTIONS_t)::topts
 TYPE(BEM_OPTIONS_t)::bopts
 CHARACTER(LEN=16)::z0h_specs(5),town_specs(2)
-CALL INI_CSTS
 CALL READ_OFFLINE_PARAMETERS(TRIM(cfg%param_nml),base,cfg,topts,bopts,z0h_specs,town_specs,logopts,log_lines)
 IF(cfg%test_dump .AND. STORAGE_SIZE(base%t)/=64) ERROR STOP 'Block dump requires REAL64'
 CALL validate(cfg,logopts%LWRITE_OUTPUT)

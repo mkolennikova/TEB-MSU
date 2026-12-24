@@ -49,6 +49,13 @@ The offline parameter file (`-param_nml`) requires `&tebparams` and accepts
 the optional groups `&tebopts` and [`&teboffline`](#14-teboffline) in any
 order. The forcing file (`-forcing_nml`) uses `&tebforcing`. Options and
 atmospheric forcing are common to all cells.
+
+In `src_dev`, [`teb_read_config` and `teb_parse_config`](TEB_MSU_containers.md#3-container-layer-teb_host-module)
+apply the same defaults, input forms and checks to `&tebopts` and `&tebparams`
+for a library caller. The caller supplies a positive `nvec` even when the
+file also contains [`&teboffline`](#14-teboffline). Driver controls and
+forcing remain the host's responsibility.
+
 In the `List` column, ✓ marks keys that accept a `key(:)` list of exactly
 `nvec` values in input-cell order in `src_dev`. A — marks keys without
 cell lists. The [FAI](#24-cbs-and-canopy-wind) and
@@ -125,13 +132,13 @@ a key preserves its default or allows the model to derive it. For example,
 Only the ten [profile keys](#21-input-rules) accept several values without
 indices. In `src_dev`, use `(:)` for a list of values by cell.
 
-**Mapping to the `src_dev` API.** The offline driver expands these keys into
+**Mapping to the `src_dev` API.** The shared library reader expands these keys into
 two [read-only blocks](TEB_MSU_containers.md#3-container-layer-teb_host-module)
 before calling `teb_interface`. Each row below lists inputs and components
 in matching order. For surface fields, replace `*` with `rf`, `rd` or `wl`
 in the key and `ROOF`, `ROAD` or `WALL` in the component.
 
-| Offline input | Block | Component |
+| Namelist input | Block | Component |
 | --- | --- | --- |
 | `urb_h_bld`, `urb_fr_bld`, `urb_h2w`, `teb_road_dir` | `TPARAMS` | `XBLD_HEIGHT`, `XBLD`, `XCAN_HW_RATIO`, `XROAD_DIR` |
 | `fr_garden`, `teb_frac_gr`, `teb_fai` | `TPARAMS` | `XGARDEN`, `XGREENROOF`, `XFAI` |
@@ -158,7 +165,7 @@ emulator supplies the host fields separately.
 The remaining [TEB](TEB_MSU_containers.md#53-tparams--teb-parameters-teb_params_t-56-param--4-flux)
 and [BEM](TEB_MSU_containers.md#56-bparams--bem-parameters-bem_params_t-43-param)
 inputs have allocation defaults and no namelist keys. The tables below
-give the offline defaults. The API accepts values and source requests in cell order.
+give the namelist defaults. The step API accepts values and source requests in cell order.
 
 #### 1.2.1 Basic Building Characteristics
 

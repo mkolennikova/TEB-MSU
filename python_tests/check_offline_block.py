@@ -2,8 +2,8 @@
 """Exercise the runtime-sized src_dev offline host against separate processes.
 
 All generated files belong to --out-root (outside the checkout). Uses the Python
-standard library and GNU Fortran/Make. --exe skips the regular build; memory
-instrumentation still requires its matching objects and compiler. Includes the
+standard library and GNU Fortran/Make. --exe skips the regular build. The
+configuration and memory checks need its matching objects and compiler. Includes the
 full nvec=1,2,7,16,31 matrix, sensitivity, per-cell roughness, FAI and layer
 profiles, masks, restart, road watering and file forcing.
 No reference outputs or model sources are modified.
@@ -457,17 +457,116 @@ class Suite:
         self.comparisons += compare_reference(zero, {1: self.run(profile='WANG')})
         self.record('wang_zero_previous_ustar')
 
-    def memory_probe(self):
+    def compiled_checks(self):
+        """Use the compiler and platform support of the block executable."""
+        profile = self.exe.parent.parent / 'build-profile.txt'
+        if not profile.is_file():
+            raise RuntimeError('Compiled checks need build-profile.txt. Use --skip-memory-probe for exe-only checks')
+        paths = dict(line.split('=', 1) for line in profile.read_text().splitlines() if '=' in line)
+        if 'gfortran' not in paths['FC']:
+            raise RuntimeError('Compiled checks need gfortran. Use --skip-memory-probe for another compiler')
+        platform = Path(paths['PLATFORM_OBJDIR']) / 'wrap_setlocale.o'
+        platform_args = [platform, '-static-libgfortran', '-Wl,--wrap=setlocale'] if paths['WRAP_LOCALE'] == '1' else []
+        self.config_readers(paths, platform_args)
+        self.memory_probe(paths, platform_args)
+
+    def config_readers(self, paths, platform_args):
+        """Link only the public library and check both readers before any model call."""
+        from container_fields_inventory import BLOCK_SCALARS, type_fields
+
+        out = self.work / 'checks' / 'config_readers'
+        out.mkdir()
+        checks = []
+        for tag, var in [('TEB', 't'), ('BEM', 'b')]:
+            module = ROOT / 'src_dev' / 'src_struct' / f'modd_{tag.lower()}_paramsn.F90'
+            for _, field, _ in type_fields(module, tag + '_PARAMS_INP_t'):
+                compare = f'{var}%{field} /= {var}file%{field}'
+                if field not in BLOCK_SCALARS:
+                    compare = f'ANY({compare})'
+                checks.append(f"IF ({compare}) ERROR STOP '{tag}%{field}'")
+        # Deliberately use a different offline length. Only the explicit nvec
+        # applies here. Individual overrides may precede the common profile.
+        (out / 'model.nml').write_text("""&teboffline nvec=1 /
+&tebparams
+ urb_d_rf(2,:)=.02,.03, urb_d_rf=.01,.04,
+ urb_h2w(:)=1.,1.5,2., urb_fr_bld=.5, teb_fai(2,:)=.6,
+ urb_z0_gdn(:)=-1.,.2,-1., teb_tcool_target(:)=293.,294.,295.,
+ urb_emis_rd=.1, teb_utc_hour=-1
+/
+&tebopts
+ teb_nroof_layer=2, teb_ctype_z0_town='MAC1998', teb_ctype_zd_town='MAC1998',
+ teb_ctype_garden='EXT', teb_lshade=T, teb_log_block=1, teb_log_cell=2,3
+/
+""", encoding='ascii')
+        source = """PROGRAM config_readers
+USE sfc_teb
+IMPLICIT NONE
+TYPE(TEB_OPTIONS_t) :: opts
+TYPE(BEM_OPTIONS_t) :: bem
+TYPE(TEB_LOG_OPTIONS_t) :: logs
+TYPE(TEB_PARAMS_INP_t) :: t, tfile
+TYPE(BEM_PARAMS_INP_t) :: b, bfile
+CHARACTER(LEN=:), ALLOCATABLE :: text
+CHARACTER(LEN=32) :: filename
+INTEGER :: unit, n
+filename='model.nml'
+IF (COMMAND_ARGUMENT_COUNT()>0) CALL GET_COMMAND_ARGUMENT(1,filename)
+INQUIRE(FILE=filename, SIZE=n)
+ALLOCATE(CHARACTER(LEN=n) :: text)
+OPEN(NEWUNIT=unit, FILE=filename, ACCESS='STREAM', FORM='UNFORMATTED', STATUS='OLD')
+READ(unit) text
+CLOSE(unit)
+IF (COMMAND_ARGUMENT_COUNT()>0) THEN
+  CALL teb_parse_config(text,3,opts,bem,t,b,source='host-input')
+  ERROR STOP 'invalid input accepted'
+END IF
+CALL teb_read_config('model.nml',3,opts,bem,tfile,bfile,logs)
+IF (ANY(logs%NLOG_CELL/=[2,3]) .OR. .NOT.bem%LSHADE) ERROR STOP 'options'
+CALL teb_parse_config(text,3,opts,bem,t,b)
+""" + '\n'.join(checks) + """
+IF (ANY(SHAPE(t%XD_ROOF)/=[3,2])) ERROR STOP 'roof shape'
+IF (ANY(t%XD_ROOF(:,1)/=[.01,.02,.01])) ERROR STOP 'profile precedence'
+IF (ANY(t%XFAI(:,1)/=[1./(2.*ASIN(1.)),.6,2./(2.*ASIN(1.))])) ERROR STOP 'geometric FAI'
+IF (ANY(t%XZ0_GD/=[-1.,.2,-1.]) .OR. ANY(t%XALB_GD/=-1.)) ERROR STOP 'EXT requests'
+IF (ANY(t%XEMIS_ROAD/=1.-(1.-.1))) ERROR STOP 'thermal albedo'
+IF (ANY(t%NUTC_HOUR/=-1)) ERROR STOP 'UTC offset'
+IF (ANY(b%XTI_BLD_INIT/=[293.,294.,295.])) ERROR STOP 'indoor default'
+CALL teb_parse_config('&tebparams /',1,opts,bem,t,b,logopts=logs)
+IF (ANY(SHAPE(t%XD_ROOF)/=[1,5]) .OR. SIZE(b%XGR)/=1) ERROR STOP 'resize'
+IF (SIZE(logs%NLOG_CELL)/=0 .OR. bem%LSHADE) ERROR STOP 'stale options'
+IF (t%XDT_RES(1)/=3. .OR. b%XQI_BLD_INIT(1)/=teb_undef) ERROR STOP 'defaults'
+WRITE(*,*) 'CONFIG_READERS_OK'
+END PROGRAM config_readers
+"""
+        src, exe = out / 'config.F90', out / 'config.exe'
+        src.write_text(source, encoding='ascii')
+        command([paths['FC'], '-fdefault-real-8', '-fcheck=all', '-ffpe-trap=invalid,zero',
+                 '-I' + paths['MODDIR'], src, paths['LIB'], *platform_args, '-o', exe],
+                out, out / 'build.log', self.env)
+        command([exe], out, out / 'run.log', self.env, 'CONFIG_READERS_OK')
+        failures = [
+            ('&tebopts /', 'tebparams: missing namelist group'),
+            ('&tebparams\n urb_h_bld=-1 /', 'host-input:2: &tebparams urb_h_bld:'),
+            ('&tebopts\n teb_lgarden=F /\n&tebparams /', 'host-input:2: &tebopts teb_lgarden:'),
+            ('&tebopts\n teb_log_cell=0 /\n&tebparams /', 'host-input:2: &tebopts teb_log_cell:'),
+        ]
+        for index, (text, expected) in enumerate(failures):
+            case = out / f'invalid_{index}.nml'
+            case.write_text(text, encoding='ascii')
+            log = out / f'invalid_{index}.log'
+            with log.open('wb') as stream:
+                result = subprocess.run([exe, case.name], cwd=out, env=self.env, stdout=stream, stderr=subprocess.STDOUT)
+            if not result.returncode or expected not in log.read_text(errors='replace'):
+                raise AssertionError(f'Expected {expected} in {log}')
+        self.runs += 1 + len(failures)
+        self.record('config_readers', fields=len(checks), rejected=len(failures))
+
+    def memory_probe(self, paths, platform_args):
         """Observe the API-to-driver load in external instrumented API copies.
 
         The production library and its equations remain untouched. Each positive
         probe must preserve every public result. Removing either load must fail.
         """
-        build = self.exe.parent.parent
-        profile = build / 'build-profile.txt'
-        if not profile.is_file():
-            raise RuntimeError('Memory probe needs the matching build-profile.txt; use --skip-memory-probe for exe-only checks')
-        paths = dict(line.split('=', 1) for line in profile.read_text().splitlines() if '=' in line)
         out = self.work / 'checks' / 'memory_probe'
         out.mkdir()
         source = (ROOT / 'src_dev' / 'src_api' / 'sfc_teb.F90').read_text(encoding='utf-8')
@@ -493,10 +592,6 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             raise RuntimeError('Memory probe requires the matching block and offline helper objects')
         objects = [block_main, *sorted(p for p in offline_dir.glob('*.o') if p.stem != 'run_teb_offline')]
         compiler = paths['FC']
-        if 'gfortran' not in compiler:
-            raise RuntimeError('Memory instrumentation currently supports gfortran; use --skip-memory-probe for another compiler')
-        platform = Path(paths['PLATFORM_OBJDIR']) / 'wrap_setlocale.o'
-        platform_args = [platform, '-static-libgfortran', '-Wl,--wrap=setlocale'] if paths['WRAP_LOCALE'] == '1' else []
         for tag, field, argument, marker in (
             ('positive', '', '', ''), ('missing_ustar', 'XUSTAR_TOWN', 'teb_ustar_town', 'MEMORY_PROBE_USTAR'),
             ('missing_roof_cd', 'XPCD_GREENROOF_ATM', 'teb_cd_greenroof_atm', 'MEMORY_PROBE_ROOF_CD')):
@@ -1749,7 +1844,8 @@ def main():
     parser.add_argument('--exe', type=Path, help='Existing block executable; skips build')
     parser.add_argument('--ordinary-exe', type=Path, help='Ordinary executable for file-forcing comparison')
     parser.add_argument('--quick', action='store_true', help='Smaller 1,2,7 matrix for development')
-    parser.add_argument('--skip-memory-probe', action='store_true', help='Exe-only tests; omit compilation of instrumented API copies')
+    parser.add_argument('--skip-memory-probe', action='store_true',
+                        help='Exe-only tests. Skip compiled configuration and memory checks')
     options = parser.parse_args()
     work = external(options.out_root)
     # Refuse a populated run directory so results always describe this execution.
@@ -1798,7 +1894,7 @@ def main():
         suite.sensitivity()
         suite.memory()
         if not options.skip_memory_probe:
-            suite.memory_probe()
+            suite.compiled_checks()
         suite.heterogeneous()
         suite.masks()
         suite.restart()
