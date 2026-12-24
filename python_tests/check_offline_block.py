@@ -488,18 +488,21 @@ class Suite:
         # applies here. Individual overrides may precede the common profile.
         (out / 'model.nml').write_text("""&teboffline nvec=1 /
 &tebparams
- urb_d_rf(2,:)=.02,.03, urb_d_rf=.01,.04,
+ urb_d_rf(2,:)=.02,.03, urb_d_rf=.01,.04, urb_d_rd=.08, urb_d_wl=.12,
  urb_h2w(:)=1.,1.5,2., urb_fr_bld=.5, teb_fai(2,:)=.6,
+ teb_road_dir(:)=0.,90.,360., ahf_traffic(:)=0.,1.,2., ahf_industry(:)=2.,1.,0.,
  urb_z0_gdn(:)=-1.,.2,-1., teb_tcool_target(:)=293.,294.,295.,
  urb_emis_rd=.1, teb_utc_hour=-1
 /
 &tebopts
- teb_nroof_layer=2, teb_ctype_z0_town='MAC1998', teb_ctype_zd_town='MAC1998',
+ teb_nroof_layer=2, teb_nroad_layer=3, teb_nwall_layer=4,
+ teb_ctype_z0_town='MAC1998', teb_ctype_zd_town='MAC1998',
  teb_ctype_garden='EXT', teb_lshade=T, teb_log_block=1, teb_log_cell=2,3
 /
 """, encoding='ascii')
         source = """PROGRAM config_readers
 USE sfc_teb
+USE TEB_PARAMS_IO, ONLY: TEB_INPUT_INFO
 IMPLICIT NONE
 TYPE(TEB_OPTIONS_t) :: opts
 TYPE(BEM_OPTIONS_t) :: bem
@@ -508,7 +511,10 @@ TYPE(TEB_PARAMS_INP_t) :: t, tfile
 TYPE(BEM_PARAMS_INP_t) :: b, bfile
 CHARACTER(LEN=:), ALLOCATABLE :: text
 CHARACTER(LEN=32) :: filename
-INTEGER :: unit, n
+CHARACTER(LEN=32), ALLOCATABLE :: keys(:), previous(:)
+CHARACTER(LEN=12), ALLOCATABLE :: forms(:), previous_forms(:)
+INTEGER, ALLOCATABLE :: widths(:)
+INTEGER :: unit, n, j
 filename='model.nml'
 IF (COMMAND_ARGUMENT_COUNT()>0) CALL GET_COMMAND_ARGUMENT(1,filename)
 INQUIRE(FILE=filename, SIZE=n)
@@ -531,7 +537,19 @@ IF (ANY(t%XZ0_GD/=[-1.,.2,-1.]) .OR. ANY(t%XALB_GD/=-1.)) ERROR STOP 'EXT reques
 IF (ANY(t%XEMIS_ROAD/=1.-(1.-.1))) ERROR STOP 'thermal albedo'
 IF (ANY(t%NUTC_HOUR/=-1)) ERROR STOP 'UTC offset'
 IF (ANY(b%XTI_BLD_INIT/=[293.,294.,295.])) ERROR STOP 'indoor default'
+IF (ANY(t%XROAD_DIR/=[0.,90.,360.])) ERROR STOP 'azimuth'
+IF (ANY(t%XH_TRAFFIC_MEAN/=[0.,1.,2.]) .OR. ANY(t%XH_INDUSTRY/=[2.,1.,0.])) ERROR STOP 'heat'
+CALL TEB_INPUT_INFO(opts,keys,forms,widths)
+DO j=1,SIZE(keys)
+  WRITE(*,'(A,I0,2(1X,A),1X,I0)') 'FIELD ',j,TRIM(keys(j)),TRIM(forms(j)),widths(j)
+END DO
+CALL MOVE_ALLOC(keys,previous)
+CALL MOVE_ALLOC(forms,previous_forms)
 CALL teb_parse_config('&tebparams /',1,opts,bem,t,b,logopts=logs)
+CALL TEB_INPUT_INFO(opts,keys,forms,widths)
+IF (SIZE(keys)/=SIZE(previous)) ERROR STOP 'field count'
+IF (ANY(keys/=previous) .OR. ANY(forms/=previous_forms)) ERROR STOP 'unstable indices'
+IF (ANY(widths/=MERGE(5,MERGE(8,1,forms=='direction'),forms=='layer'))) ERROR STOP 'profile resize'
 IF (ANY(SHAPE(t%XD_ROOF)/=[1,5]) .OR. SIZE(b%XGR)/=1) ERROR STOP 'resize'
 IF (SIZE(logs%NLOG_CELL)/=0 .OR. bem%LSHADE) ERROR STOP 'stale options'
 IF (t%XDT_RES(1)/=3. .OR. b%XQI_BLD_INIT(1)/=teb_undef) ERROR STOP 'defaults'
@@ -544,11 +562,37 @@ END PROGRAM config_readers
                  '-I' + paths['MODDIR'], src, paths['LIB'], *platform_args, '-o', exe],
                 out, out / 'build.log', self.env)
         command([exe], out, out / 'run.log', self.env, 'CONFIG_READERS_OK')
+        # The common scanner also knows the two retired dev vegetation ratios.
+        common = (ROOT / 'src_common' / 'teb_namelist_io.F90').read_text(encoding='utf-8')
+
+        def scanner_keys(name):
+            declaration = re.search(rf'\b{name}\s*\(\*\)\s*=\s*\[([^]]+)\]', common, re.I)
+            if not declaration:
+                raise AssertionError(f'Missing scanner list {name}')
+            return set(re.findall(r"'(\w+)'", declaration[1]))
+
+        expected = scanner_keys('parameters') - {'urb_z0_o_z0h_gdn', 'urb_z0_o_z0h_grf'}
+        profiles, scalars = scanner_keys('profile_keys'), scanner_keys('scalar_keys')
+        rows = [line.split()[1:] for line in (out / 'run.log').read_text().splitlines() if line.startswith('FIELD ')]
+        if len(rows) != len(expected) or {row[1] for row in rows} != expected:
+            raise AssertionError('Field traversal must cover each active &tebparams key once')
+        for index, (position, key, form, width) in enumerate(rows, 1):
+            if key in profiles:
+                shape = ('direction', 8) if key == 'teb_fai' else ('layer', {'rf': 2, 'rd': 3, 'wl': 4}[key[-2:]])
+            elif key in scalars:
+                shape = ('integer' if key == 'teb_utc_hour' else 'scalar', 1)
+            else:
+                shape = ('cell', 1)
+            if int(position) != index or (form, int(width)) != shape:
+                raise AssertionError(f'Wrong metadata for {key} at {position}: {form} {width}')
         failures = [
             ('&tebopts /', 'tebparams: missing namelist group'),
             ('&tebparams\n urb_h_bld=-1 /', 'host-input:2: &tebparams urb_h_bld:'),
             ('&tebopts\n teb_lgarden=F /\n&tebparams /', 'host-input:2: &tebopts teb_lgarden:'),
             ('&tebopts\n teb_log_cell=0 /\n&tebparams /', 'host-input:2: &tebopts teb_log_cell:'),
+            ('&tebparams\n teb_road_dir(:)=0.,\n 361.,90. /', 'host-input:3: &tebparams teb_road_dir:'),
+            ('&tebparams\n ahf_traffic(:)=0.,0.,\n -1. /', 'host-input:3: &tebparams ahf_traffic:'),
+            ('&tebparams\n ahf_industry(:)=0.,\n -.1,0. /', 'host-input:3: &tebparams ahf_industry:'),
         ]
         for index, (text, expected) in enumerate(failures):
             case = out / f'invalid_{index}.nml'
@@ -559,7 +603,7 @@ END PROGRAM config_readers
             if not result.returncode or expected not in log.read_text(errors='replace'):
                 raise AssertionError(f'Expected {expected} in {log}')
         self.runs += 1 + len(failures)
-        self.record('config_readers', fields=len(checks), rejected=len(failures))
+        self.record('config_readers', fields=len(checks), keys=len(rows), rejected=len(failures))
 
     def memory_probe(self, paths, platform_args):
         """Observe the API-to-driver load in external instrumented API copies.
@@ -681,6 +725,24 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             self.record('negative_broadcast_first_detected', first_mismatch=str(error))
         else:
             raise AssertionError('The sensitivity checker missed the intentional broadcast error')
+
+        # Inject a bad value after parsing to exercise the API with the same
+        # host column first masked and then active.
+        cfg = dict(nvec=3, nsteps=3, profile='DEF', scenario='SINGLE', parameter='ahf_traffic',
+                   factor=0., delta=-1., from_step=1, perturb_column=2)
+        self.run(**cfg, mask_stride=2)
+        directory = self.work / 'checks' / 'invalid_host_heat'
+        directory.mkdir()
+        write_physics(directory / 'parameters.nml', cfg)
+        write_nml(directory / 'block.nml', 'block_test', dict(cfg, param_nml='parameters.nml'))
+        with (directory / 'run.log').open('wb') as stream:
+            result = subprocess.run([self.exe, '-config', 'block.nml', '-output', './'], cwd=directory,
+                                    env=self.env, stdout=stream, stderr=subprocess.STDOUT)
+        log = (directory / 'run.log').read_text(errors='replace')
+        if not result.returncode or 'TEB_INTERFACE: ahf_traffic:' not in log or 'block=1, cell=2' not in log:
+            raise AssertionError(f'Expected an API error for negative heat in {directory}')
+        self.runs += 1
+        self.record('negative_host_heat', cell=2, masked_and_active=True)
 
     def unified_namelists(self):
         cfg = dict(nvec=3, nblocks=2, nsteps=4, profile='BEM')

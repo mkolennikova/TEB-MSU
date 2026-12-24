@@ -174,7 +174,7 @@ give the namelist defaults. The step API accepts values and source requests in c
 | `urb_h_bld` | Real | m, > 0 | `20` | ✓ | Average building/canyon height. |
 | `urb_fr_bld` | Real | (0, 1) | `0.62` | ✓ | Building plan-area fraction. The sum with `fr_garden` must be less than 1. |
 | `urb_h2w` | Real | > 0 | `1.38158` | ✓ | Canyon height-to-width ratio. |
-| `teb_road_dir` | Real | ° | `0.0` | ✓ | Canyon azimuth for `teb_hroad_dir='ORIE'`. |
+| `teb_road_dir` | Real | ° | `0.0` | ✓ | Canyon azimuth clockwise from north in [0, 360]. Used by `'ORIE'` and checked also under `'UNIF'`. |
 | `teb_ti_bld_init` | Real | 150–350 K | `teb_tcool_target` | ✓ | Initial indoor temperature; [initialization](#22-initial-conditions-and-bem). |
 | `teb_qi_bld_init` | Real | 0–0.2 kg/kg | `0.5*qsat(T_init, ps)` | ✓ | Initial indoor specific humidity; [initialization](#22-initial-conditions-and-bem). |
 
@@ -250,8 +250,8 @@ supply three arrays of length `nvec`.
 
 | Variable | Type | Units / values | Default | List | Description |
 | --- | --- | --- | --- | --- | --- |
-| `ahf_traffic` | Real | W/m² | `0.0` | ✓ | Traffic sensible heat-flux parameter. |
-| `ahf_industry` | Real | W/m² | `0.0` | ✓ | Industrial sensible heat-flux parameter. |
+| `ahf_traffic` | Real | W/m² | `0.0` | ✓ | Nonnegative annual mean traffic sensible heat release before daily modulation. |
+| `ahf_industry` | Real | W/m² | `0.0` | ✓ | Nonnegative industrial sensible heat release. |
 | `teb_utc_hour` | Integer | h | `3` | — | Time-zone offset for the traffic daily cycle. One scalar offline, broadcast to `TPARAMS%NUTC_HOUR(:)` in `src_dev`. A direct API caller may supply a different offset for each cell. |
 
 #### 1.2.6 Wind Inside Urban Canopy
@@ -401,8 +401,13 @@ assignments in the file.
 The building and garden fractions must leave room for a road in every
 cell (`urb_fr_bld + fr_garden < 1`). When disabling a surface or glazing,
 explicitly set the corresponding fraction to zero if its default is
-positive. Traffic and industrial heat fluxes, azimuths and temperature
-offsets accept signed values. The UTC offset remains an integer in hours.
+positive. Both trees require `ahf_traffic >= 0`, `ahf_industry >= 0` and
+`0 <= teb_road_dir <= 360`. The azimuth limit applies even under
+`teb_hroad_dir='UNIF'`. To migrate a negative azimuth, express it clockwise
+from north (for example, use 340° for −20°). Direct calls to `teb_interface`
+enforce the same bounds and finiteness for every processed cell.
+The temperature offsets `teb_dt_res` and `teb_dt_off` and the integer UTC
+offset `teb_utc_hour` still accept negative values.
 
 **Cell lists and profiles.** The following forms apply in `&tebparams`.
 There are ten keys with profiles, [`teb_fai`](#24-cbs-and-canopy-wind)

@@ -20,10 +20,12 @@
 !!      12/2026 -- mvarentsov
 !!        Move the offline parameter reader into the library and separate
 !!        input decoding, dependent defaults and physical checks.
+!!        Share one ordered field traversal across input decoding and
+!!        inspection of cell, layer and direction dimensions.
 !-------------------------------------------------------------------------------
 MODULE TEB_PARAMS_IO
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, line_of, supplied, fail, &
-                           get_parameter, is_profile, read_profile_values, check_values, check_geometry, &
+                           get_parameter, check_road_and_heat, read_profile_values, check_values, check_geometry, &
                            check_roughness, check_building, check_irrigation, check_surface, check_vegetation, &
                            check_initial_state, check_town_lengths
 USE TEB_OPTIONS_IO, ONLY: TEB_OPTIONS_FROM_ITEMS, TEB_LOG_OPTIONS_t
@@ -40,7 +42,11 @@ USE MODI_URB_AERO_PARAMS, ONLY: URB_AERO_PARAMS
 IMPLICIT NONE
 PRIVATE
 PUBLIC :: teb_read_config, teb_parse_config
-PUBLIC :: TEB_SCAN_PARAMS, TEB_PARAMS_FROM_ITEMS, TEB_SET_EMISSIVITY
+PUBLIC :: TEB_SCAN_PARAMS, TEB_PARAMS_FROM_ITEMS, TEB_SET_EMISSIVITY, TEB_INPUT_INFO
+!
+INTEGER, PARAMETER :: INSPECT_FIELDS = 1 ! Count or describe the active dev key set
+INTEGER, PARAMETER :: READ_CELLS     = 2 ! Decode scalar and cell inputs
+INTEGER, PARAMETER :: READ_PROFILES  = 3 ! Apply base profiles and cell overrides
 
 CONTAINS
 
@@ -132,12 +138,21 @@ REAL, ALLOCATABLE :: alb_rf(:)  ! Longwave reflectance of roofs (-)
 REAL, ALLOCATABLE :: alb_rd(:)  ! Longwave reflectance of roads (-)
 REAL, ALLOCATABLE :: alb_wl(:)  ! Longwave reflectance of walls (-)
 INTEGER           :: nvec       ! Cells on the original grid
+LOGICAL           :: ext_gd     ! Garden properties may come from the host
+LOGICAL           :: ext_gr     ! Green roof properties may come from the host
+REAL              :: gd_def(3)  ! Garden defaults for z0 (m), albedo and emissivity
+REAL              :: gr_def(3)  ! Green roof defaults in the same order
 !
 !*    1.    Decode independent inputs before evaluating physical constraints.
 !
 nvec=SIZE(tparams%XBLD)
 ALLOCATE(alb_rf(nvec),alb_rd(nvec),alb_wl(nvec))
-CALL read_parameters(path,a,tparams,bparams,alb_rf,alb_rd,alb_wl)
+CALL set_namelist_defaults(tparams,bparams,alb_rf,alb_rd,alb_wl)
+ext_gd=TEB_EXTERNAL_SURFACE(topts%LGARDEN,topts%CTYPE_GARDEN)
+ext_gr=TEB_EXTERNAL_SURFACE(topts%LGREENROOF,topts%CTYPE_GREENROOF)
+CALL vegetation_defaults(ext_gd,tparams%XZ0_GD,tparams%XALB_GD,tparams%XEMIS_GD,gd_def)
+CALL vegetation_defaults(ext_gr,tparams%XZ0_GR,tparams%XALB_GR,tparams%XEMIS_GR,gr_def)
+CALL TEB_INPUT_FIELDS(READ_CELLS,tparams,bparams,path,a,alb_rf,alb_rd,alb_wl)
 CALL check_parameter_values(path,a,o,topts,bopts,tparams,bparams)
 !
 !*    2.    Keep the original albedo to avoid rounding in diagnostic output.
@@ -152,34 +167,29 @@ IF (PRESENT(wl_th)) wl_th=alb_wl
 !
 !*    3.    Resolve source requests and defaults that depend on other inputs.
 !
-CALL read_vegetation(path,a,'gdn',TEB_EXTERNAL_SURFACE(topts%LGARDEN,topts%CTYPE_GARDEN), &
-                     tparams%XPROXY_PHU_GDN,tparams%XZ0_GD,tparams%XALB_GD,tparams%XEMIS_GD)
-CALL read_vegetation(path,a,'grf',TEB_EXTERNAL_SURFACE(topts%LGREENROOF,topts%CTYPE_GREENROOF), &
-                     tparams%XPROXY_PHU_GRF,tparams%XZ0_GR,tparams%XALB_GR,tparams%XEMIS_GR)
+CALL validate_vegetation(path,a,'gdn',ext_gd,tparams%XPROXY_PHU_GDN,tparams%XZ0_GD,tparams%XALB_GD,tparams%XEMIS_GD,gd_def)
+CALL validate_vegetation(path,a,'grf',ext_gr,tparams%XPROXY_PHU_GRF,tparams%XZ0_GR,tparams%XALB_GR,tparams%XEMIS_GR,gr_def)
 CALL check_initial_state(path,a,bparams%XTI_BLD_INIT,bparams%XQI_BLD_INIT,bparams%XTCOOL_TARGET,XUNDEF)
 ! The library can be called before the first model step. FAI uses XPI and
 ! MAC1998 uses XKARMAN, both initialized by INI_CSTS.
 CALL INI_CSTS
 CALL set_geometric_fai(tparams)
-CALL read_profiles(path,a,tparams)
+CALL TEB_INPUT_FIELDS(READ_PROFILES,tparams,bparams,path,a)
+CALL check_layer_depths(path,a,'urb_d_rf',tparams%XD_ROOF)
+CALL check_layer_depths(path,a,'urb_d_rd',tparams%XD_ROAD)
+CALL check_layer_depths(path,a,'urb_d_wl',tparams%XD_WALL)
 CALL check_aerodynamics(path,o,topts,tparams)
 END SUBROUTINE TEB_PARAMS_FROM_ITEMS
 
 !-------------------------------------------------------------------------------
-SUBROUTINE read_parameters(path,a,tparams,bparams,alb_rf,alb_rd,alb_wl)
-! Apply namelist defaults and expand scalar or cell inputs directly into
-! allocated arrays. The UTC offset and proxy humidities are scalar keys.
-!
-CHARACTER(LEN=*), INTENT(IN)          :: path          ! Source label
-TYPE(NML_ASSIGNMENT), INTENT(IN)      :: a(:)          ! Parameter assignments
-TYPE(TEB_PARAMS_INP_t), INTENT(INOUT) :: tparams       ! Outdoor values, keeping allocation defaults where applicable
-TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: bparams       ! Building values including optional cold-start inputs
-REAL, INTENT(OUT)                     :: alb_rf(:)     ! Supplied roof thermal albedo or XUNDEF
-REAL, INTENT(OUT)                     :: alb_rd(:)     ! Supplied road thermal albedo or XUNDEF
-REAL, INTENT(OUT)                     :: alb_wl(:)     ! Supplied wall thermal albedo or XUNDEF
-INTEGER                               :: teb_utc_hour  ! Common traffic offset from UTC (h)
-!
-!*    1.    Defaults specific to namelist input.
+SUBROUTINE set_namelist_defaults(tparams,bparams,alb_rf,alb_rd,alb_wl)
+! Apply only defaults specific to namelist input. Other components retain
+! the values assigned when the input blocks were allocated.
+TYPE(TEB_PARAMS_INP_t), INTENT(INOUT) :: tparams   ! Outdoor inputs on the original grid
+TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: bparams   ! Building inputs on the same grid
+REAL, INTENT(OUT)                     :: alb_rf(:) ! Roof thermal albedo, unset until resolved
+REAL, INTENT(OUT)                     :: alb_rd(:) ! Road thermal albedo, unset until resolved
+REAL, INTENT(OUT)                     :: alb_wl(:) ! Wall thermal albedo, unset until resolved
 !
 tparams%XBLD_HEIGHT       = 20.
 tparams%XBLD              = 0.62
@@ -208,7 +218,7 @@ bparams%XCAP_SYS_HEAT     = 90.
 tparams%XH_TRAFFIC_MEAN   = 0.0
 tparams%XH_INDUSTRY       = 0.0
 tparams%XGREENROOF        = 0.0
-teb_utc_hour              = 3
+tparams%NUTC_HOUR         = 3
 tparams%XZ0_ROAD          = 0.05
 tparams%XZ0_ROOF          = 0.15
 tparams%XZ0_SNOW          = XZ0SN
@@ -218,59 +228,190 @@ tparams%XHC_ROAD          = 1740000.
 tparams%XTC_ROAD          = 0.82
 tparams%XHC_WALL          = 1580000.
 tparams%XTC_WALL          = 1.15
+END SUBROUTINE set_namelist_defaults
+
+!-------------------------------------------------------------------------------
+SUBROUTINE TEB_INPUT_INFO(topts,keys,forms,widths)
+! Return the ordered &tebparams fields for the selected layer counts.
+! Use a single input cell to obtain actual profile extents. No model state,
+! forcing or namelist text is needed. Local allocatables expire on return.
+TYPE(TEB_OPTIONS_t), INTENT(IN)                :: topts     ! Material layer counts
+CHARACTER(LEN=32), ALLOCATABLE, INTENT(OUT)    :: keys(:)   ! Lowercase keys in traversal order
+CHARACTER(LEN=12), ALLOCATABLE, INTENT(OUT)    :: forms(:)  ! scalar, integer, cell, layer or direction
+INTEGER, ALLOCATABLE, INTENT(OUT)              :: widths(:) ! Components per cell, one for non-profiles
 !
-!*    2.    Decode the original grid before any block permutation.
+TYPE(TEB_PARAMS_INP_t) :: tparams ! One cell with the requested roof, road and wall dimensions
+TYPE(BEM_PARAMS_INP_t) :: bparams ! Corresponding building inputs
+INTEGER                :: n       ! Number of fields, including alternate thermal inputs
 !
-CALL get_parameter(a,path,'urb_h_bld',            tparams%XBLD_HEIGHT)
-CALL get_parameter(a,path,'urb_fr_bld',           tparams%XBLD)
-CALL get_parameter(a,path,'fr_garden',            tparams%XGARDEN)
-CALL get_parameter(a,path,'urb_h2w',              tparams%XCAN_HW_RATIO)
-CALL get_parameter(a,path,'teb_road_dir',         tparams%XROAD_DIR)
-CALL get_parameter(a,path,'teb_ti_bld_init',      bparams%XTI_BLD_INIT)
-CALL get_parameter(a,path,'teb_qi_bld_init',      bparams%XQI_BLD_INIT)
+CALL ALLOC_TEB_PARAMS_INP(tparams,1,topts%NROOF_LAYER,topts%NROAD_LAYER,topts%NWALL_LAYER)
+CALL ALLOC_BEM_PARAMS_INP(bparams,1,topts%NFLOOR_LAYER)
+CALL TEB_INPUT_FIELDS(INSPECT_FIELDS,tparams,bparams,nfields=n)
+ALLOCATE(keys(n),forms(n),widths(n))
+CALL TEB_INPUT_FIELDS(INSPECT_FIELDS,tparams,bparams,keys=keys,forms=forms,widths=widths)
+END SUBROUTINE TEB_INPUT_INFO
 
-CALL get_parameter(a,path,'urb_alb_rf_so',        tparams%XALB_ROOF)
-CALL get_parameter(a,path,'urb_alb_rf_th',        alb_rf)
-CALL get_parameter(a,path,'urb_emis_rf',          tparams%XEMIS_ROOF)
-CALL get_parameter(a,path,'urb_alb_rd_so',        tparams%XALB_ROAD)
-CALL get_parameter(a,path,'urb_alb_rd_th',        alb_rd)
-CALL get_parameter(a,path,'urb_emis_rd',          tparams%XEMIS_ROAD)
-CALL get_parameter(a,path,'urb_alb_wl_so',        tparams%XALB_WALL)
-CALL get_parameter(a,path,'urb_alb_wl_th',        alb_wl)
-CALL get_parameter(a,path,'urb_emis_wl',          tparams%XEMIS_WALL)
+!-------------------------------------------------------------------------------
+SUBROUTINE TEB_INPUT_FIELDS(mode,tparams,bparams,path,a,alb_rf,alb_rd,alb_wl,nfields,keys,forms,widths)
+!
+!!    PURPOSE
+!!    -------
+!     Bind each dev parameter key once. Visit the same fields in every
+!     pass, independent of switches, assignment order and input dimensions.
+!
+!!**  METHOD
+!!    ------
+!     Count or describe fields without reading data. Decode independent
+!     inputs first, then apply profiles after the geometric FAI is known.
+!     The local index always advances, even for an absent key.
+!
+!*    0.1   Arguments
+!
+INTEGER, INTENT(IN)                         :: mode      ! INSPECT_FIELDS, READ_CELLS or READ_PROFILES
+TYPE(TEB_PARAMS_INP_t), INTENT(INOUT)        :: tparams   ! Outdoor inputs, unchanged on inspection
+TYPE(BEM_PARAMS_INP_t), INTENT(INOUT)        :: bparams   ! Building inputs, unchanged on inspection
+CHARACTER(LEN=*), OPTIONAL, INTENT(IN)       :: path      ! Source label when decoding assignments
+TYPE(NML_ASSIGNMENT), OPTIONAL, INTENT(IN)   :: a(:)      ! Omit to inspect the field list
+REAL, OPTIONAL, INTENT(INOUT)                :: alb_rf(:) ! First pass only, roof thermal albedo
+REAL, OPTIONAL, INTENT(INOUT)                :: alb_rd(:) ! First pass only, road thermal albedo
+REAL, OPTIONAL, INTENT(INOUT)                :: alb_wl(:) ! First pass only, wall thermal albedo
+INTEGER, OPTIONAL, INTENT(OUT)               :: nfields   ! Total field count if requested
+CHARACTER(LEN=*), OPTIONAL, INTENT(OUT)      :: keys(:)   ! Optional field names by index
+CHARACTER(LEN=*), OPTIONAL, INTENT(OUT)      :: forms(:)  ! Input forms, supplied with keys
+INTEGER, OPTIONAL, INTENT(OUT)               :: widths(:) ! Profile widths, supplied with keys
+!
+!*    0.2   Local variables
+!
+INTEGER :: k          ! One-based position in this traversal
+!
+INTERFACE FIELD
+  PROCEDURE :: cell_field, scalar_field, integer_field, profile_field
+END INTERFACE FIELD
+!
+!*    1.    The order below defines the indices within this library version.
+!
+k=0
+CALL FIELD('urb_h_bld',            TPARAMS%XBLD_HEIGHT)
+CALL FIELD('urb_fr_bld',           TPARAMS%XBLD)
+CALL FIELD('fr_garden',            TPARAMS%XGARDEN)
+CALL FIELD('urb_h2w',              TPARAMS%XCAN_HW_RATIO)
+CALL FIELD('teb_road_dir',         TPARAMS%XROAD_DIR)
+CALL FIELD('teb_ti_bld_init',      BPARAMS%XTI_BLD_INIT)
+CALL FIELD('teb_qi_bld_init',      BPARAMS%XQI_BLD_INIT)
 
-CALL get_parameter(a,path,'teb_frac_gz',          bparams%XGR)
-CALL get_parameter(a,path,'teb_tcool_target',     bparams%XTCOOL_TARGET)
-CALL get_parameter(a,path,'teb_theat_target',     bparams%XTHEAT_TARGET)
-CALL get_parameter(a,path,'teb_zresidential',     tparams%XRESIDENTIAL)
-CALL get_parameter(a,path,'teb_dt_res',           tparams%XDT_RES)
-CALL get_parameter(a,path,'teb_dt_off',           tparams%XDT_OFF)
-CALL get_parameter(a,path,'teb_bem_inf',          bparams%XINF)
-CALL get_parameter(a,path,'teb_bem_vent',         bparams%XV_VENT)
-CALL get_parameter(a,path,'teb_bem_cop',          bparams%XCOP_RAT)
-CALL get_parameter(a,path,'teb_cap_sys_rat',      bparams%XCAP_SYS_RAT_INIT)
-CALL get_parameter(a,path,'teb_m_sys_rat',        bparams%XM_SYS_RAT_INIT)
-CALL get_parameter(a,path,'teb_cap_sys_heat',     bparams%XCAP_SYS_HEAT)
-CALL get_parameter(a,path,'ahf_traffic',          tparams%XH_TRAFFIC_MEAN)
-CALL get_parameter(a,path,'ahf_industry',         tparams%XH_INDUSTRY)
+CALL FIELD('urb_alb_rf_so',        TPARAMS%XALB_ROOF)
+CALL FIELD('urb_alb_rf_th',        alb_rf)
+CALL FIELD('urb_emis_rf',          TPARAMS%XEMIS_ROOF)
+CALL FIELD('urb_alb_rd_so',        TPARAMS%XALB_ROAD)
+CALL FIELD('urb_alb_rd_th',        alb_rd)
+CALL FIELD('urb_emis_rd',          TPARAMS%XEMIS_ROAD)
+CALL FIELD('urb_alb_wl_so',        TPARAMS%XALB_WALL)
+CALL FIELD('urb_alb_wl_th',        alb_wl)
+CALL FIELD('urb_emis_wl',          TPARAMS%XEMIS_WALL)
 
-CALL get_parameter(a,path,'teb_frac_gr',          tparams%XGREENROOF)
-CALL get_parameter(a,path,'proxy_phu_gdn',        tparams%XPROXY_PHU_GDN)
-CALL get_parameter(a,path,'proxy_phu_grf',        tparams%XPROXY_PHU_GRF)
+CALL FIELD('teb_frac_gz',          BPARAMS%XGR)
+CALL FIELD('teb_tcool_target',     BPARAMS%XTCOOL_TARGET)
+CALL FIELD('teb_theat_target',     BPARAMS%XTHEAT_TARGET)
+CALL FIELD('teb_zresidential',     TPARAMS%XRESIDENTIAL)
+CALL FIELD('teb_dt_res',           TPARAMS%XDT_RES)
+CALL FIELD('teb_dt_off',           TPARAMS%XDT_OFF)
+CALL FIELD('teb_bem_inf',          BPARAMS%XINF)
+CALL FIELD('teb_bem_vent',         BPARAMS%XV_VENT)
+CALL FIELD('teb_bem_cop',          BPARAMS%XCOP_RAT)
+CALL FIELD('teb_cap_sys_rat',      BPARAMS%XCAP_SYS_RAT_INIT)
+CALL FIELD('teb_m_sys_rat',        BPARAMS%XM_SYS_RAT_INIT)
+CALL FIELD('teb_cap_sys_heat',     BPARAMS%XCAP_SYS_HEAT)
+CALL FIELD('ahf_traffic',          TPARAMS%XH_TRAFFIC_MEAN)
+CALL FIELD('ahf_industry',         TPARAMS%XH_INDUSTRY)
 
-CALL get_parameter(a,path,'teb_fr_panel',         tparams%XFRAC_PANEL)
-CALL get_parameter(a,path,'teb_rd_irrig_start_m', tparams%XRD_START_MONTH)
-CALL get_parameter(a,path,'teb_rd_irrig_end_m',   tparams%XRD_END_MONTH)
-CALL get_parameter(a,path,'teb_rd_irrig_start_h', tparams%XRD_START_HOUR)
-CALL get_parameter(a,path,'teb_rd_irrig_end_h',   tparams%XRD_END_HOUR)
-CALL get_parameter(a,path,'teb_rd_irrig_sum',     tparams%XRD_24H_IRRIG)
-CALL get_parameter(a,path,'teb_utc_hour',         teb_utc_hour)
+CALL FIELD('teb_frac_gr',          TPARAMS%XGREENROOF)
+CALL FIELD('urb_z0_gdn',           TPARAMS%XZ0_GD)
+CALL FIELD('urb_alb_gdn',          TPARAMS%XALB_GD)
+CALL FIELD('urb_emis_gdn',         TPARAMS%XEMIS_GD)
+CALL FIELD('urb_z0_grf',           TPARAMS%XZ0_GR)
+CALL FIELD('urb_alb_grf',          TPARAMS%XALB_GR)
+CALL FIELD('urb_emis_grf',         TPARAMS%XEMIS_GR)
+CALL FIELD('proxy_phu_gdn',        TPARAMS%XPROXY_PHU_GDN)
+CALL FIELD('proxy_phu_grf',        TPARAMS%XPROXY_PHU_GRF)
 
-CALL get_parameter(a,path,'urb_z0_rd',            tparams%XZ0_ROAD)
-CALL get_parameter(a,path,'urb_z0_rf',            tparams%XZ0_ROOF)
-CALL get_parameter(a,path,'urb_z0_snow',          tparams%XZ0_SNOW)
-tparams%NUTC_HOUR(:)=teb_utc_hour
-END SUBROUTINE read_parameters
+CALL FIELD('teb_fr_panel',         TPARAMS%XFRAC_PANEL)
+CALL FIELD('teb_rd_irrig_start_m', TPARAMS%XRD_START_MONTH)
+CALL FIELD('teb_rd_irrig_end_m',   TPARAMS%XRD_END_MONTH)
+CALL FIELD('teb_rd_irrig_start_h', TPARAMS%XRD_START_HOUR)
+CALL FIELD('teb_rd_irrig_end_h',   TPARAMS%XRD_END_HOUR)
+CALL FIELD('teb_rd_irrig_sum',     TPARAMS%XRD_24H_IRRIG)
+CALL FIELD('teb_utc_hour',         TPARAMS%NUTC_HOUR)
+
+CALL FIELD('urb_z0_rd',            TPARAMS%XZ0_ROAD)
+CALL FIELD('urb_z0_rf',            TPARAMS%XZ0_ROOF)
+CALL FIELD('urb_z0_snow',          TPARAMS%XZ0_SNOW)
+
+CALL FIELD('teb_fai',              TPARAMS%XFAI, 'direction')
+CALL FIELD('urb_d_rf',             TPARAMS%XD_ROOF, 'layer')
+CALL FIELD('urb_d_rd',             TPARAMS%XD_ROAD, 'layer')
+CALL FIELD('urb_d_wl',             TPARAMS%XD_WALL, 'layer')
+CALL FIELD('urb_hcap_rf',          TPARAMS%XHC_ROOF, 'layer')
+CALL FIELD('urb_hcon_rf',          TPARAMS%XTC_ROOF, 'layer')
+CALL FIELD('urb_hcap_rd',          TPARAMS%XHC_ROAD, 'layer')
+CALL FIELD('urb_hcon_rd',          TPARAMS%XTC_ROAD, 'layer')
+CALL FIELD('urb_hcap_wl',          TPARAMS%XHC_WALL, 'layer')
+CALL FIELD('urb_hcon_wl',          TPARAMS%XTC_WALL, 'layer')
+IF(PRESENT(nfields)) nfields=k
+!
+CONTAINS
+  SUBROUTINE describe(key,form,width)
+  ! Keep the index local to this call, including parallel library readers.
+  CHARACTER(LEN=*), INTENT(IN) :: key   ! Namelist key
+  CHARACTER(LEN=*), INTENT(IN) :: form  ! Permitted input shape
+  INTEGER, INTENT(IN)          :: width ! Number of values in a complete profile
+  k=k+1
+  IF(.NOT.PRESENT(keys)) RETURN
+  keys(k)=key
+  forms(k)=form
+  widths(k)=width
+  END SUBROUTINE describe
+
+  SUBROUTINE cell_field(key,values)
+  CHARACTER(LEN=*), INTENT(IN)  :: key       ! Scalar or cell-list key
+  REAL, OPTIONAL, INTENT(INOUT) :: values(:) ! One per cell, thermal buffers only on the first pass
+  CALL describe(key,'cell',1)
+  IF(mode==READ_CELLS) CALL get_parameter(a,path,key,values)
+  END SUBROUTINE cell_field
+
+  SUBROUTINE scalar_field(key,value)
+  CHARACTER(LEN=*), INTENT(IN) :: key   ! Shared real key
+  REAL, INTENT(INOUT)          :: value ! One value for the block
+  CALL describe(key,'scalar',1)
+  IF(mode==READ_CELLS) CALL get_parameter(a,path,key,value)
+  END SUBROUTINE scalar_field
+
+  SUBROUTINE integer_field(key,values)
+  CHARACTER(LEN=*), INTENT(IN) :: key       ! Shared integer key
+  INTEGER, INTENT(INOUT)       :: values(:) ! UTC offset (h) broadcast over the input cells
+  INTEGER                      :: value     ! Scalar namelist value or default
+  CALL describe(key,'integer',1)
+  IF(mode/=READ_CELLS) RETURN
+  value=values(1)
+  CALL get_parameter(a,path,key,value)
+  values=value
+  END SUBROUTINE integer_field
+
+  SUBROUTINE profile_field(key,values,axis)
+  ! A cell override replaces a complete profile, even when it precedes the base.
+  CHARACTER(LEN=*), INTENT(IN) :: key         ! Profile key
+  REAL, INTENT(INOUT)          :: values(:,:) ! Cell by layer or direction, retaining omitted defaults
+  CHARACTER(LEN=*), INTENT(IN) :: axis        ! Profile coordinate
+  INTEGER                      :: j           ! Assignment index in source order
+  CALL describe(key,axis,SIZE(values,2))
+  IF(mode/=READ_PROFILES) RETURN
+  DO j=1,SIZE(a)
+    IF(a(j)%name==key.AND.a(j)%profile_cell==0) CALL set_profile(a(j),values,path)
+  END DO
+  DO j=1,SIZE(a)
+    IF(a(j)%name==key.AND.a(j)%profile_cell>0) CALL set_profile(a(j),values,path)
+  END DO
+  END SUBROUTINE profile_field
+END SUBROUTINE TEB_INPUT_FIELDS
 
 !-------------------------------------------------------------------------------
 SUBROUTINE check_parameter_values(path,a,o,topts,bopts,tparams,bparams)
@@ -288,10 +429,8 @@ TYPE(BEM_PARAMS_INP_t), INTENT(IN) :: bparams  ! Corresponding building values
 CALL check_geometry(path,a,o,tparams%XBLD_HEIGHT,tparams%XCAN_HW_RATIO,tparams%XBLD, &
                     tparams%XGARDEN,tparams%XGREENROOF,tparams%XFRAC_PANEL,bparams%XGR, &
                     topts%LGARDEN,topts%LGREENROOF,topts%LSOLAR_PANEL,topts%CBEM)
-CALL check_values(path,a,'teb_road_dir',tparams%XROAD_DIR)
+CALL check_road_and_heat(path,a,tparams%XROAD_DIR,tparams%XH_TRAFFIC_MEAN,tparams%XH_INDUSTRY)
 CALL check_roughness(path,a,tparams%XZ0_ROAD,tparams%XZ0_ROOF,tparams%XZ0_SNOW)
-CALL check_values(path,a,'ahf_traffic',tparams%XH_TRAFFIC_MEAN)
-CALL check_values(path,a,'ahf_industry',tparams%XH_INDUSTRY)
 CALL check_values(path,a,'teb_theat_target',bparams%XTHEAT_TARGET)
 CALL check_values(path,a,'teb_dt_res',tparams%XDT_RES)
 CALL check_values(path,a,'teb_dt_off',tparams%XDT_OFF)
@@ -318,46 +457,47 @@ tparams%XEMIS_WALL(:) = 1. - alb_wl
 END SUBROUTINE TEB_SET_EMISSIVITY
 
 !-------------------------------------------------------------------------------
-SUBROUTINE read_vegetation(path,a,suffix,external,humidity,z0,alb,emis)
-! A coupled surface may request each property from EXT independently.
-! Check fixed values in their original positions. At requested positions
-! validate the physical allocation defaults while retaining the request.
+SUBROUTINE vegetation_defaults(external,z0,alb,emis,defaults)
+! Retain the physical defaults for checking individual EXT requests.
+LOGICAL, INTENT(IN) :: external   ! Enabled EXT or EXT_NEU surface
+REAL, INTENT(INOUT) :: z0(:)      ! Momentum roughness (m) or host request
+REAL, INTENT(INOUT) :: alb(:)     ! Shortwave albedo or host request
+REAL, INTENT(INOUT) :: emis(:)    ! Longwave emissivity or host request
+REAL, INTENT(OUT)   :: defaults(3) ! Uniform allocation defaults in argument order
 !
-CHARACTER(LEN=*), INTENT(IN)     :: path      ! Source label
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)      ! Parameter assignments
-CHARACTER(LEN=*), INTENT(IN)     :: suffix    ! gdn or grf
-LOGICAL, INTENT(IN)              :: external  ! Enabled EXT or EXT_NEU surface
-REAL, INTENT(IN)                 :: humidity  ! Shared proxy relative humidity (-)
-REAL, INTENT(INOUT)              :: z0(:)     ! Default then selected roughness (m) or host request
-REAL, INTENT(INOUT)              :: alb(:)    ! Default then selected albedo (-) or host request
-REAL, INTENT(INOUT)              :: emis(:)   ! Default then selected emissivity (-) or host request
-CHARACTER(LEN=:), ALLOCATABLE    :: old_key   ! Retired ratio key
-REAL                             :: z0_def    ! Allocated surface roughness (m)
-REAL                             :: alb_def   ! Allocated shortwave albedo (-)
-REAL                             :: emis_def  ! Allocated longwave emissivity (-)
+defaults=[z0(1),alb(1),emis(1)]
+IF(external) THEN
+  z0=XTEB_USE_EXT
+  alb=XTEB_USE_EXT
+  emis=XTEB_USE_EXT
+END IF
+END SUBROUTINE vegetation_defaults
+
+SUBROUTINE validate_vegetation(path,a,suffix,external,humidity,z0,alb,emis,defaults)
+! Validate fixed values in their original cells. Leave the actual requests
+! intact until the host provides the surface properties for the model step.
+CHARACTER(LEN=*), INTENT(IN)     :: path        ! Source label
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)        ! Parameter locations
+CHARACTER(LEN=*), INTENT(IN)     :: suffix      ! gdn or grf
+LOGICAL, INTENT(IN)              :: external    ! Enabled EXT or EXT_NEU surface
+REAL, INTENT(IN)                 :: humidity    ! Shared proxy relative humidity (-)
+REAL, INTENT(IN)                 :: z0(:)       ! Roughness (m) or host request
+REAL, INTENT(IN)                 :: alb(:)      ! Shortwave albedo or host request
+REAL, INTENT(IN)                 :: emis(:)     ! Longwave emissivity or host request
+REAL, INTENT(IN)                 :: defaults(3) ! Default z0, albedo and emissivity
+CHARACTER(LEN=:), ALLOCATABLE    :: old_key     ! Retired ratio key
 !
 old_key='urb_z0_o_z0h_'//suffix
 IF (supplied(a,old_key)) CALL fail(path,old_key,line_of(a,old_key), &
   'removed in src_dev. Please use &tebopts teb_ctype_z0_o_z0h_'//suffix)
 IF (external) THEN
-  z0_def=z0(1)
-  alb_def=alb(1)
-  emis_def=emis(1)
-  z0=XTEB_USE_EXT
-  alb=XTEB_USE_EXT
-  emis=XTEB_USE_EXT
-END IF
-CALL get_parameter(a,path,'urb_z0_'//suffix,z0)
-CALL get_parameter(a,path,'urb_alb_'//suffix,alb)
-CALL get_parameter(a,path,'urb_emis_'//suffix,emis)
-IF (external) THEN
-  CALL check_vegetation(path,a,suffix,MERGE(z0_def,z0,z0==XTEB_USE_EXT), &
-                        MERGE(alb_def,alb,alb==XTEB_USE_EXT),MERGE(emis_def,emis,emis==XTEB_USE_EXT), &
+  CALL check_vegetation(path,a,suffix,MERGE(defaults(1),z0,z0==XTEB_USE_EXT), &
+                        MERGE(defaults(2),alb,alb==XTEB_USE_EXT),MERGE(defaults(3),emis,emis==XTEB_USE_EXT), &
                         undef=XUNDEF,humidity=humidity)
 ELSE
   CALL check_vegetation(path,a,suffix,z0,alb,emis,undef=XUNDEF,humidity=humidity)
 END IF
-END SUBROUTINE read_vegetation
+END SUBROUTINE validate_vegetation
 
 !-------------------------------------------------------------------------------
 SUBROUTINE set_geometric_fai(tparams)
@@ -393,25 +533,6 @@ END DO
 END SUBROUTINE check_aerodynamics
 
 !-------------------------------------------------------------------------------
-SUBROUTINE read_profiles(path,a,tparams)
-! Apply each cell override after the common profile, irrespective of file order.
-!
-CHARACTER(LEN=*), INTENT(IN)          :: path     ! Input source
-TYPE(NML_ASSIGNMENT), INTENT(IN)      :: a(:)     ! All parameter assignments
-TYPE(TEB_PARAMS_INP_t), INTENT(INOUT) :: tparams  ! Replace supplied material or FAI entries only
-INTEGER                               :: j        ! Assignment in source order
-!
-DO j=1,SIZE(a)
-  IF(is_profile(a(j)%name) .AND. a(j)%profile_cell==0) CALL read_column_profile(a(j),tparams,path)
-END DO
-DO j=1,SIZE(a)
-  IF(a(j)%profile_cell>0) CALL read_column_profile(a(j),tparams,path)
-END DO
-CALL check_layer_depths(path,a,'urb_d_rf',tparams%XD_ROOF)
-CALL check_layer_depths(path,a,'urb_d_rd',tparams%XD_ROAD)
-CALL check_layer_depths(path,a,'urb_d_wl',tparams%XD_WALL)
-END SUBROUTINE read_profiles
-
 SUBROUTINE check_layer_depths(path,a,key,depths)
 ! Detect cells with missing non-default thickness profiles.
 CHARACTER(LEN=*), INTENT(IN)     :: path         ! Source label
@@ -428,36 +549,6 @@ DO k=1,SIZE(depths,1)
   CALL fail(path,key,line_of(a,key),'explicit profile required for this layer count, cell='//TRIM(cell))
 END DO
 END SUBROUTINE check_layer_depths
-
-SUBROUTINE read_column_profile(a,tparams,path)
-! Dispatch one assignment to its target matrix.
-TYPE(NML_ASSIGNMENT), INTENT(IN)      :: a        ! Single profile assignment
-TYPE(TEB_PARAMS_INP_t), INTENT(INOUT) :: tparams  ! Update only the selected field and rows
-CHARACTER(LEN=*), INTENT(IN)          :: path     ! Source label
-!
-SELECT CASE(a%name)
-CASE('teb_fai')
-  CALL set_profile(a,tparams%XFAI,path)
-CASE('urb_d_rf')
-  CALL set_profile(a,tparams%XD_ROOF,path)
-CASE('urb_d_rd')
-  CALL set_profile(a,tparams%XD_ROAD,path)
-CASE('urb_d_wl')
-  CALL set_profile(a,tparams%XD_WALL,path)
-CASE('urb_hcap_rf')
-  CALL set_profile(a,tparams%XHC_ROOF,path)
-CASE('urb_hcon_rf')
-  CALL set_profile(a,tparams%XTC_ROOF,path)
-CASE('urb_hcap_rd')
-  CALL set_profile(a,tparams%XHC_ROAD,path)
-CASE('urb_hcon_rd')
-  CALL set_profile(a,tparams%XTC_ROAD,path)
-CASE('urb_hcap_wl')
-  CALL set_profile(a,tparams%XHC_WALL,path)
-CASE('urb_hcon_wl')
-  CALL set_profile(a,tparams%XTC_WALL,path)
-END SELECT
-END SUBROUTINE read_column_profile
 
 SUBROUTINE set_profile(a,target,path)
 ! Expand one common profile, list of isotropic values or cell override.

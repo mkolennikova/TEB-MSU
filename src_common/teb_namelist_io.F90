@@ -31,6 +31,7 @@
 !!        path, calendar and cadence checks between the two drivers.
 !!        Separate driver controls from model options and decode block
 !!        and cell lists for CSV output in both trees.
+!!        Share canyon azimuth and heat release limits with both host APIs.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_IO
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
@@ -43,6 +44,7 @@ PUBLIC :: NML_ASSIGNMENT, read_text, scan_group, supplied, line_of, fail
 PUBLIC :: check_items, get_option, get_parameter, is_profile, read_profile_values
 PUBLIC :: check_string_length, check_enum, read_scalar
 PUBLIC :: check_values, check_integer_range, check_geometry, check_town_lengths, check_surface
+PUBLIC :: check_road_and_heat, check_road_and_heat_column
 PUBLIC :: check_roughness, check_timestep
 PUBLIC :: read_offline_options, TEB_LOG_OPTIONS_t, read_log_options
 PUBLIC :: check_vegetation, check_building, check_irrigation, check_initial_state, check_humidity
@@ -1258,7 +1260,7 @@ IF(invalid) CALL fail(path,key,line_of(a,key),rule//' (value='//int_text(value)/
 END SUBROUTINE check_integer_range
 
 !-------------------------------------------------------------------------------
-SUBROUTINE check_values(path,a,key,values,rule,lo,hi,open_lo,open_hi,axis,enabled,missing)
+SUBROUTINE check_values(path,a,key,values,rule,lo,hi,open_lo,open_hi,axis,enabled,missing,host_cell)
 !
 !!    PURPOSE
 !!    -------
@@ -1283,6 +1285,7 @@ REAL, INTENT(IN), OPTIONAL             :: missing    ! Optional sentinel exempt 
 LOGICAL, INTENT(IN), OPTIONAL          :: open_lo    ! Exclude lo if true, include it by default
 LOGICAL, INTENT(IN), OPTIONAL          :: open_hi    ! Exclude hi if true, include it by default
 LOGICAL, INTENT(IN), OPTIONAL          :: enabled    ! Apply bounds if true (default)
+INTEGER, INTENT(IN), OPTIONAL          :: host_cell(2) ! Host block and cell instead of a namelist location
 !
 !*    0.2   Local variables
 !
@@ -1324,6 +1327,11 @@ DO i=1,SIZE(values)
   detail='expected a finite value'
   IF(active .AND. PRESENT(rule)) detail=rule
   IF(.NOT.finite) detail=detail//' (non-finite input)'
+  IF(PRESENT(host_cell)) THEN
+    WRITE(*,'(A)') 'TEB_INTERFACE: '//key//': '//detail//' (value='//real_text(values(i))// &
+                   ', block='//int_text(host_cell(1))//', cell='//int_text(host_cell(2))//')'
+    ERROR STOP 1
+  END IF
   location='cell'
   IF(PRESENT(axis)) location=axis
   IF(location/='') location=', '//location//'='//int_text(i)
@@ -1333,6 +1341,33 @@ DO i=1,SIZE(values)
   CALL fail(path,key,line_of(a,key,i),detail//' (value='//real_text(values(i))//location//')')
 END DO
 END SUBROUTINE check_values
+
+!-------------------------------------------------------------------------------
+SUBROUTINE check_road_and_heat(path,a,azimuth,traffic,industry,host_cell)
+! Check all supplied azimuths, including UNIF, and the two sensible heat sources.
+CHARACTER(LEN=*), INTENT(IN)         :: path         ! Source label for namelist errors
+TYPE(NML_ASSIGNMENT), INTENT(IN)     :: a(:)         ! Parameter locations, empty for a host column
+REAL, INTENT(IN)                     :: azimuth(:)   ! Canyon direction clockwise from north (degrees)
+REAL, INTENT(IN)                     :: traffic(:)   ! Mean traffic heat release (W m-2)
+REAL, INTENT(IN)                     :: industry(:)  ! Industrial heat release (W m-2)
+INTEGER, OPTIONAL, INTENT(IN)        :: host_cell(2) ! Block and cell for API errors, absent for file input
+!
+CALL check_values(path,a,'teb_road_dir',azimuth,'expected 0..360 degrees',0.,360.,host_cell=host_cell)
+CALL check_values(path,a,'ahf_traffic',traffic,'expected >= 0 W/m2',0.,host_cell=host_cell)
+CALL check_values(path,a,'ahf_industry',industry,'expected >= 0 W/m2',0.,host_cell=host_cell)
+END SUBROUTINE check_road_and_heat
+
+SUBROUTINE check_road_and_heat_column(block,cell,azimuth,traffic,industry)
+! Apply the same bounds to one column supplied directly by a host.
+INTEGER, INTENT(IN)  :: block     ! Host block number
+INTEGER, INTENT(IN)  :: cell      ! Original position within this block
+REAL, INTENT(IN)     :: azimuth   ! Canyon direction clockwise from north (degrees)
+REAL, INTENT(IN)     :: traffic   ! Mean traffic heat release (W m-2)
+REAL, INTENT(IN)     :: industry  ! Industrial heat release (W m-2)
+TYPE(NML_ASSIGNMENT) :: none(0)   ! No file locations for programmatic inputs
+!
+CALL check_road_and_heat('',none,[azimuth],[traffic],[industry],[block,cell])
+END SUBROUTINE check_road_and_heat_column
 
 SUBROUTINE check_timestep(path,o,dt)
 ! Require a positive model time step before computing the forcing cadence.

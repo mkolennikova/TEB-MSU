@@ -38,6 +38,7 @@
 !!        Read panel coverage and watering schedules from the input block.
 !!        Resolve host vegetation inputs in the active column before physics.
 !!        Expose file and text readers for complete model configurations.
+!!        Check canyon azimuth and sensible heat release in active columns.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -60,6 +61,7 @@ USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BE
                               BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN
 USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options, TEB_LOG_OPTIONS_t, TEB_LOG_SELECT
 USE TEB_PARAMS_IO, ONLY : teb_read_config, teb_parse_config
+USE TEB_NAMELIST_IO, ONLY : check_road_and_heat_column
 USE TEB_HOST, ONLY : TCOL => TPARAMS, BCOL => BPARAMS, TSTATE, BSTATE, TPN, TIR, DMT, FORC, EXT, &
                      TEB_FILL_PANEL_IRRIG, TEB_COMPUTE_DERIVED, TEB_FILL_FORCING, TEB_FILL_EXT, &
                      TEB_BIND_STATE, TEB_UNBIND_STATE, TEB_INIT_STATE, TEB_HOST_ENSURE, TEB_HOST_FINAL
@@ -364,6 +366,7 @@ DO i = ivstart, ivend
   CALL RESOLVE_VEG_PROPERTIES('GR', TEB_EXTERNAL_SURFACE(TOPTS%LGREENROOF,TOPTS%CTYPE_GREENROOF), &
                               TCOL%XZ0_GR(1), TCOL%XALB_GR(1), TCOL%XEMIS_GR(1), &
                               EXT%XZ0_GR(1), EXT%XALB_GR(1), EXT%XEMIS_GR(1))
+  CALL check_road_and_heat_column(iblock,i,TCOL%XROAD_DIR(1),TCOL%XH_TRAFFIC_MEAN(1),TCOL%XH_INDUSTRY(1))
   CALL CHECK_COLUMN_INPUTS(TCOL%TEB_PARAMS_INP_t, BCOL%BEM_PARAMS_INP_t)
   CALL TEB_FILL_PANEL_IRRIG(TCOL)
   CALL TEB_COMPUTE_DERIVED(TOPTS, TCOL, BCOL)

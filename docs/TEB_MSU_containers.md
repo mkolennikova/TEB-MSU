@@ -218,6 +218,26 @@ cross-checks. The host can therefore allocate input and state together
 without a second parameter block. The control driver retains its own
 single-cell setup.
 
+In `src_dev`, `TEB_INPUT_FIELDS` binds each of the 59 active `&tebparams`
+keys to its destination once. Its generic `FIELD` calls visit every key in
+the same order when reading independent values, applying profiles or
+inspecting the layout. The first pass includes the three temporary thermal
+albedos. The second pass uses the geometric FAI where the file leaves a
+cell unspecified. A key keeps its index when the input order, block size,
+active schemes or layer counts change. Indices are local to a library
+version. The 74 input components also include values with no namelist key,
+and two alternative longwave inputs can refer to one surface property.
+
+For inspection, `USE TEB_PARAMS_IO, ONLY: TEB_INPUT_INFO` and call
+`TEB_INPUT_INFO(topts, keys, forms, widths)` with initialized layer counts.
+The routine allocates three one-dimensional results in traversal order.
+`keys` and `forms` have character lengths 32 and 12. The forms `scalar`,
+`integer` and `cell` identify a shared real, a shared integer and a real
+per cell. Their integer `widths` are one. The forms `layer` and `direction`
+use the corresponding material layer count and eight FAI sectors.
+Inspection uses temporary one-cell inputs and leaves the host blocks
+and physics workspace untouched.
+
 The shared `get_parameter` in `TEB_NAMELIST_IO` expands real scalars or
 checks each `(:)` list against the input size. In `src_dev`, independent
 defaults and assignments precede checks on geometry, building inputs and
@@ -336,6 +356,8 @@ For each active urban cell `i`, `teb_interface` then performs three steps.
 2. `TEB_FILL_EXT` copies the host surface data into `EXT`.
    `RESOLVE_VEG_PROPERTIES` replaces each `-1` in the working column
    with the selected host value and validates the six properties.
+   Both trees check the [azimuth and sensible heat limits](TEB_MSU_variables_description.md#21-input-rules)
+   before calling the driver. API errors identify the key, block and cell.
    `CHECK_COLUMN_INPUTS` requires finite, positive, defined roughness lengths,
    FAI, material properties and depths, including the floor. The two
    scalar humidities must be finite and in `(0, 1]`. The
@@ -883,7 +905,7 @@ Five `TEB_GARDEN` flags/strings (`OGREENROOF_EXT`, `HIMPLICIT_WIND`, `PBEM_AC`, 
 
 | Bench | Check |
 | --- | --- |
-| `python_tests/check_offline_block.py` | A standalone client checks all 74 input fields from the file and text configuration readers, repeated reads with different dimensions and error locations. The full suite also covers host blocks, permutations, masks, state and restart. |
+| `python_tests/check_offline_block.py` | A standalone client checks all 74 input fields from the file and text configuration readers, coverage and order of the 59 keys, profile widths, repeated reads and error locations. The full suite also covers host blocks, permutations, masks, state and restart. |
 | `python_tests/check_diag_container.py` | Four matching lists (`DMT`, `NULLIFY`, `ALLOCATE`, `DEALLOCATE`) of 247 fields, including `TEB_CBS_BRANCH_t` components for both instances (`CAN`, `ATM`) |
 | `python_tests/check_diag_producers.py` | Producer for each flat/two-level `DMT` field (`CAN%…`/`ATM%…`): direct assignment or `INTENT(OUT/INOUT)` dummy (legacy `!OUT`); `= XUNDEF` is not a producer; `XIRRIG_GARDEN` is `reserved` |
 | `python_tests/container_fields_inventory.py` | Classifies 239 fields across ten containers. Checks the parameter type hierarchy, arrays, scalar humidities and complete copies of every input row. The CSV columns `type` and `declared_in` identify the full container type and the declaring type. `--strict` rejects unused fields outside the reserved category. `--enforce-param` checks assignments by declaring type, including the outputs of `URB_AERO_PARAMS`. It also requires a writer for each `TPARAMS` and `BPARAMS` field. |

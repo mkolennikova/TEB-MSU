@@ -31,6 +31,7 @@
 !!        Pair each main diagnostic with its label at the first sample.
 !!        Align common columns and include forcing wind speed in the CSV.
 !!        Obtain the integration step from the shared offline reader.
+!!        Check canyon azimuth and sensible heat release on input.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
@@ -42,7 +43,7 @@ USE TEB_CSV, ONLY: CSV_ADD_SOLAR, CSV_ADD_FORCING
 USE TEB_CTRL_NAMELIST_INPUT, ONLY : CTRL_PREPARE_NAMELISTS
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, FORCING_NAMELIST, read_forcing_namelist, forcing_cadence, &
                           days_in_month, line_of, supplied, fail, check_values, check_geometry, &
-                          check_roughness, get_option, get_parameter, &
+                          check_roughness, check_road_and_heat, get_option, get_parameter, &
                           check_vegetation, check_building, check_surface, check_irrigation, check_initial_state, &
                           check_town_lengths, check_humidity
 USE MODI_OL_READ_ATM
@@ -780,10 +781,8 @@ ASSOCIATE(path=>namelist_path_local,a=>nml_parameters,o=>nml_options)
 
   CALL check_geometry(path,a,o,urb_h_bld,urb_h2w,urb_fr_bld,fr_garden,teb_frac_gr,teb_fr_panel,teb_frac_gz, &
     teb_lgarden,teb_lgreenroof,teb_lsolar_panel,teb_itype_bem)
-  CALL check_values(path,a,'teb_road_dir',teb_road_dir)
+  CALL check_road_and_heat(path,a,teb_road_dir,ahf_traffic,ahf_industry)
   CALL check_roughness(path,a,urb_z0_rd,urb_z0_rf,urb_z0_snow)
-  CALL check_values(path,a,'ahf_traffic',ahf_traffic)
-  CALL check_values(path,a,'ahf_industry',ahf_industry)
   CALL check_values(path,a,'teb_theat_target',teb_theat_target)
   CALL check_values(path,a,'teb_dt_res',teb_dt_res)
   CALL check_values(path,a,'teb_dt_off',teb_dt_off)

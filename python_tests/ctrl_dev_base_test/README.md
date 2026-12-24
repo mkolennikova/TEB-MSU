@@ -64,7 +64,10 @@ the tests check the single-value requirement in `src_ctrl` and the
 
 The tests also cover numeric bounds, non-finite values, derived town
 lengths, fractions with their activation switches, material profiles,
-BEM and watering schedules. A warm indoor start with `DXCOIL` checks that
+BEM and watering schedules. They check both endpoints of the canyon
+azimuth range, reject invalid angles under `UNIF` and `ORIE`, and test
+traffic and industry separately for negative heat release. Negative UTC
+and temperature offsets remain valid. A warm indoor start with `DXCOIL` checks that
 omitting `teb_cap_sys_rat` produces the same time series as setting it to
 100 W/m² of floor area. With `IDEAL`, the same 310 K indoor temperature
 is used to check the `teb_m_sys_rat` default of `0.0067` kg/(m² s) of building

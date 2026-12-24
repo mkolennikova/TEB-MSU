@@ -43,6 +43,7 @@ $(OBJDIR)/teb_params_io.o: src_api/teb_params_io.F90 \
     $(OBJDIR)/urb_aero_params.o
 
 $(OBJDIR)/sfc_teb.o: src_api/sfc_teb.F90 \
+    $(OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/teb_options_io.o \
     $(OBJDIR)/teb_params_io.o \

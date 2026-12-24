@@ -14,6 +14,7 @@
 !!      12/2026 -- mvarentsov
 !!        Forward optional profiles to the reference material setup.
 !!        Validate the host's rated HVAC air flow for BEM.
+!!        Check canyon azimuth and sensible heat release before physics.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -74,6 +75,7 @@ SUBROUTINE teb_interface (ntstep, nvec, iblock, dt, teb_year, teb_month, teb_day
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 USE MODD_TEB_n, ONLY : TEB_MATERIAL_PROFILES_t
 USE MODD_TEB_OPTION_n, ONLY : TEB_EXCH_METHOD
+USE TEB_NAMELIST_IO, ONLY : check_road_and_heat_column
 
 !-------------------------------------------------------------------------------
 ! Declarations
@@ -327,6 +329,7 @@ material_unit=0
 IF(PRESENT(material_output_unit)) material_unit=material_output_unit
 
 DO i = ivstart, ivend
+  CALL check_road_and_heat_column(iblock,i,teb_road_dir(i),ahf_traffic(i),ahf_industry(i))
   IF (teb_itype_bem == 'BEM') THEN
     IF (.NOT. IEEE_IS_FINITE(teb_m_sys_rat(i))) &
       ERROR STOP 'TEB_INTERFACE: teb_m_sys_rat must be finite for BEM'

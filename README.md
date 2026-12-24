@@ -115,6 +115,12 @@ parameter blocks and return the common TEB and BEM options. The optional
 parameters can still read just the options with `teb_read_options` or
 `teb_parse_options`.
 
+The development reader uses one [ordered list of input fields](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
+for decoding and inspecting `&tebparams`. Both trees check the
+[physical input limits](docs/TEB_MSU_variables_description.md#21-input-rules)
+on canyon azimuth and traffic and industrial heat release in namelists
+and direct calls to `teb_interface`.
+
 In `src_dev` the first four arguments of `teb_interface` are `topts`, `bopts`,
 `tparams` and `bparams`. Pass the reader's results directly for a matching
 block. For manual setup, use `ALLOC_TEB_PARAMS_INP` and `ALLOC_BEM_PARAMS_INP`
@@ -266,7 +272,9 @@ FAI and the recovery of town surface humidity. Road watering tests check
 the timing and total depth through the road water balance.
 A standalone client links against `libteb.a` to compare the file and text
 configuration readers across all 74 input fields and check repeated reads
-and error locations. Instrumented API copies check both inter-step memory
+and error locations. It also checks the names, indices and profile widths
+of all 59 development parameter keys against the shared scanner and material
+dimensions. Instrumented API copies check both inter-step memory
 loads and their deliberate removal. `--quick` reduces the main size matrix.
 `--exe` uses an existing matching build. For executable-only tests,
 `--skip-memory-probe` skips both compiled checks. All generated files stay
