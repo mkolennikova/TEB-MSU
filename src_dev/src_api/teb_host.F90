@@ -48,12 +48,14 @@
 !!        Load column inputs before deriving geometry and neutral lengths.
 !!        Reuse the BEM floor count for cold-start cooling capacity.
 !!        Load panel and irrigation inputs from the active TEB column.
+!!        Check neutral town lengths at the original host coordinates.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
 !
 !
 USE TEB_GEOMETRY, ONLY : TEB_WALL_AREA_INDEX
+USE TEB_NAMELIST_IO, ONLY : NML_ASSIGNMENT, check_town_lengths
 USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t
 USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_t, ALLOC_TEB_PARAMS, DEALLOC_TEB_PARAMS
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_t, ALLOC_BEM_PARAMS, DEALLOC_BEM_PARAMS
@@ -117,14 +119,16 @@ END SUBROUTINE TEB_FILL_PANEL_IRRIG
 !------------------------------------------------------------------------------
 !*      1.2  DERIVE STATIC PARAMETERS FROM THE COMPLETED INPUTS
 !------------------------------------------------------------------------------
-SUBROUTINE TEB_COMPUTE_DERIVED(TOPTS, TPARAMS, BPARAMS)
+SUBROUTINE TEB_COMPUTE_DERIVED(TOPTS, TPARAMS, BPARAMS, KHOST)
 !! Derive outdoor and indoor geometry for both DEF and BEM. Check neutral
 !! lengths before the driver applies any stability correction.
 !
 TYPE(TEB_OPTIONS_t), INTENT(IN)   :: TOPTS    ! Resolved town length rules
 TYPE(TEB_PARAMS_t), INTENT(INOUT) :: TPARAMS  ! Retain inputs, update geometry and lengths
 TYPE(BEM_PARAMS_t), INTENT(INOUT) :: BPARAMS  ! Retain inputs, update indoor geometry
+INTEGER, INTENT(IN)               :: KHOST(2) ! Host block and active cell for errors
 !
+TYPE(NML_ASSIGNMENT) :: NONE(0)  ! No namelist locations at run time
 INTEGER :: K             ! Column in the physics workspace
 REAL    :: ZROAD         ! Road fraction of the urban area
 REAL    :: ZWALL_O_HOR   ! Wall area per unit horizontal area
@@ -155,28 +159,8 @@ DO K = 1, SIZE(TPARAMS%XBLD)
   CALL URB_AERO_PARAMS(TOPTS%TZ0_TOWN, TOPTS%TZD_TOWN, &
                        TPARAMS%XBLD_HEIGHT(K:K), TPARAMS%XBLD(K:K), TPARAMS%XFAI(K:K,:), &
                        TPARAMS%XZ0_TOWN_NEUTRAL(K:K), TPARAMS%XZD_TOWN_NEUTRAL(K:K))
-  ASSOCIATE (ZH  => TPARAMS%XBLD_HEIGHT(K), &
-             ZZ0 => TPARAMS%XZ0_TOWN_NEUTRAL(K), ZZD => TPARAMS%XZD_TOWN_NEUTRAL(K))
-    IF (ZZ0 <= 0. .OR. ZZ0 > 0.5*ZH) THEN
-      WRITE(*,*) 'ERROR in TEB_COMPUTE_DERIVED: teb_ctype_z0_town = ', &
-        TRIM(TOPTS%TZ0_TOWN%CFORM), ' -> z0 = ', ZZ0, ' m'
-      WRITE(*,*) '   z0 must be in (0, 0.5*urb_h_bld], urb_h_bld = ', ZH, ' m'
-      STOP
-    END IF
-    IF (ZZD < 0. .OR. ZZD >= ZH) THEN
-      WRITE(*,*) 'ERROR in TEB_COMPUTE_DERIVED: teb_ctype_zd_town = ', &
-        TRIM(TOPTS%TZD_TOWN%CFORM), ' -> zd = ', ZZD, ' m'
-      WRITE(*,*) '   zd must be in [0, urb_h_bld), urb_h_bld = ', ZH, ' m'
-      STOP
-    END IF
-    ! Keep the roof-level wind logarithm positive beyond round-off.
-    IF (ZH - ZZD - ZZ0 <= SPACING(ZH)) THEN
-      WRITE(*,*) 'ERROR in TEB_COMPUTE_DERIVED: H - zd must exceed z0 beyond round-off'
-      WRITE(*,*) '   H = ', ZH, ' m, zd = ', ZZD, ' m, z0 = ', ZZ0, ' m'
-      WRITE(*,*) '   required: zd < H - z0 = ', ZH - ZZ0, ' m'
-      STOP 1
-    END IF
-  END ASSOCIATE
+  CALL check_town_lengths('',NONE,K,TPARAMS%XBLD_HEIGHT(K),TPARAMS%XZ0_TOWN_NEUTRAL(K), &
+                          TPARAMS%XZD_TOWN_NEUTRAL(K),KHOST)
 END DO
 !
 CALL BEM_MORPHO(TPARAMS, BPARAMS)

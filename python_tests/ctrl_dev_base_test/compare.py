@@ -378,17 +378,17 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         cases["reject_" + key] = (changed, forcing, error)
 
     for key, value in (
-        ("urb_h_bld", "0."), ("urb_h2w", "-1."), ("urb_fr_bld", "1."),
-        ("fr_garden", "-0.1"), ("teb_frac_gr", "1.1"), ("teb_fr_panel", "-1."),
+        ("urb_h_bld", "0."), ("urb_h2w", "-2."), ("urb_fr_bld", "1."),
+        ("fr_garden", "-0.1"), ("teb_frac_gr", "1.1"), ("teb_fr_panel", "-2."),
         ("teb_frac_gz", "1.1"), ("teb_zresidential", "-0.1"), ("teb_road_dir", "NaN"),
         ("teb_ti_bld_init", "350.1"), ("teb_qi_bld_init", "-0.01"),
         ("teb_tcool_target", "149."), ("teb_theat_target", "Inf"),
         ("teb_dt_res", "NaN"), ("teb_dt_off", "Inf"),
         ("urb_alb_rd_so", "1.1"), ("urb_alb_wl_th", "1."),
         ("urb_emis_gdn", "0."), ("urb_alb_grf", "1."),
-        ("urb_z0_rd", "0."), ("urb_z0_rf", "NaN"), ("urb_z0_snow", "-1."),
+        ("urb_z0_rd", "0."), ("urb_z0_rf", "NaN"), ("urb_z0_snow", "-2."),
         ("urb_z0_gdn", "-1."), ("urb_z0_grf", "0."),
-        ("teb_bem_inf", "-1."), ("teb_bem_vent", "-1."), ("teb_bem_cop", "0."),
+        ("teb_bem_inf", "-2."), ("teb_bem_vent", "-2."), ("teb_bem_cop", "0."),
         ("teb_cap_sys_heat", "NaN"), ("teb_m_sys_rat", "Inf"),
         ("teb_rd_irrig_sum", "NaN"), ("ahf_traffic", "Inf"), ("ahf_industry", "NaN"),
         *((f"urb_{kind}_{surface}", "0.") for kind in ("hcap", "hcon") for surface in ("rf", "rd", "wl")),
@@ -417,10 +417,10 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         ("flow_no_ac", {"teb_lbem_ac": "F", "teb_m_sys_rat": "-.01"}, "teb_m_sys_rat: expected > 0 for BEM"),
         ("flow_def", {"teb_ctype_bem": "'DEF'", "teb_frac_gz": "0.", "teb_m_sys_rat": "0."}, None),
         ("flow_def_nan", {"teb_ctype_bem": "'DEF'", "teb_frac_gz": "0.", "teb_m_sys_rat": "NaN"}, "teb_m_sys_rat:"),
-        ("heating", {"teb_ctype_bem_heat": "'FINCAP'", "teb_cap_sys_heat": "-1."}, "teb_cap_sys_heat:"),
+        ("heating", {"teb_ctype_bem_heat": "'FINCAP'", "teb_cap_sys_heat": "-2."}, "teb_cap_sys_heat:"),
         ("month", {"teb_lroad_irrig": "T", "teb_rd_irrig_end_m": "13."}, "teb_rd_irrig_end_m:"),
-        ("hour", {"teb_lroad_irrig": "T", "teb_rd_irrig_start_h": "-1."}, "teb_rd_irrig_start_h:"),
-        ("amount", {"teb_lroad_irrig": "T", "teb_rd_irrig_sum": "-1."}, "teb_rd_irrig_sum:"),
+        ("hour", {"teb_lroad_irrig": "T", "teb_rd_irrig_start_h": "-2."}, "teb_rd_irrig_start_h:"),
+        ("amount", {"teb_lroad_irrig": "T", "teb_rd_irrig_sum": "-2."}, "teb_rd_irrig_sum:"),
         ("inactive", {"teb_lbem_ac": "F", "teb_bem_cop": "0.", "teb_cap_sys_rat": "0.",
                       "teb_cap_sys_heat": "-1.", "teb_rd_irrig_end_m": "13."}, None),
         ("signed", {"teb_dt_res": "-1.", "teb_dt_off": "-1.", "teb_utc_hour": "-1"}, None),
@@ -431,7 +431,7 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
          ("&tebparams teb_road_dir:", "0..360", "cell=1")),
         ("heat_zero", {"ahf_traffic": "0.", "ahf_industry": "0.", "teb_road_dir": "0."}, None),
         ("heat_positive", {"ahf_traffic": "15.", "ahf_industry": "3.5"}, None),
-        ("traffic_negative", {"ahf_traffic": "-1."}, ("&tebparams ahf_traffic:", ">= 0", "cell=1")),
+        ("traffic_negative", {"ahf_traffic": "-2."}, ("&tebparams ahf_traffic:", ">= 0", "cell=1")),
         ("industry_negative", {"ahf_industry": "-.01"}, ("&tebparams ahf_industry:", ">= 0", "cell=1")),
         ("wrap", {"teb_lroad_irrig": "T", "teb_rd_irrig_start_m": "12.", "teb_rd_irrig_end_m": "1.",
                   "teb_rd_irrig_start_h": "23.5", "teb_rd_irrig_end_h": "0.5"}, None),
@@ -439,6 +439,13 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
                     "teb_ctype_z0_o_z0h_rf": "'1'"}, None),
     ):
         cases[name] = (apply_model_overrides(params, changes), forcing, error)
+    # Both executables reject unresolved requests. Only the dev configuration
+    # reader can defer them until the first active cell.
+    for key in ("urb_h_bld", "urb_h2w", "urb_fr_bld", "teb_fai", "teb_road_dir", "urb_z0_snow",
+                "teb_bem_inf", "teb_fr_panel", "ahf_traffic", "ahf_industry", "urb_hcap_rd", "urb_d_wl"):
+        cases["map_" + key] = (apply_model_overrides(params, {key: "-1."}), forcing, {
+            "ctrl": f"&tebparams {key}:",
+            "dev_bugs": (f"TEB_INTERFACE: {key}:", "TMAPS was not supplied", "block=1, cell=1")})
     # The control garden ratio is a parameter, the development rule an option.
     for name, value, expected in (
         ("garden_ratio_min", "1.", None),

@@ -131,6 +131,9 @@ a key preserves its default or allows the model to derive it. For example,
 `teb_ti_bld_init` follows the resolved `teb_tcool_target` when omitted.
 Only the ten [profile keys](#21-input-rules) accept several values without
 indices. In `src_dev`, use `(:)` for a list of values by cell.
+The ranges below describe physical values. For selected inputs, a
+[library host can supply a spatial map](#21-input-rules) by putting `-1`
+in the parameter file. Omitting the key still selects its usual default.
 
 **Mapping to the `src_dev` API.** The shared library reader expands these keys into
 two [read-only blocks](TEB_MSU_containers.md#3-container-layer-teb_host-module)
@@ -429,11 +432,57 @@ base leaves defaults in cells without an override, subject to the
 contains exactly one value. `teb_utc_hour` and the two `proxy_phu_*` keys
 remain scalar. The latter are available only in `src_dev`.
 
-All supplied profile values must be finite and strictly positive, even when
+All physical profile values must be finite and strictly positive, even when
 an override replaces them. In the parameter file, repetition syntax
 (`3*10.`), missing elements (`,,`), partial or flattened profiles, duplicate
 keys or groups and other indices are rejected. Separate list elements with
 commas or whitespace. Comments, line breaks and a trailing comma are allowed.
+
+**Spatial maps in `src_dev`.** An exact numeric `-1` in a key below
+requests that value from the host's [`TEB_MAPS_t`](TEB_MSU_containers.md#3-container-layer-teb_host-module).
+The configuration readers preserve the request without requiring maps.
+The offline driver supplies no maps, so an unresolved request fails at
+the first active cell that needs it. In `src_ctrl` these keys retain their
+ordinary range checks.
+
+| Input | Keys that accept a map request |
+| --- | --- |
+| Urban geometry and cover | `urb_h_bld`, `urb_fr_bld`, `urb_h2w`, `fr_garden`, `teb_frac_gr`, `teb_frac_gz`, `teb_fr_panel`, `teb_road_dir`, `teb_fai` |
+| Dry roof, road and wall | `urb_alb_*_so`, either `urb_alb_*_th` or `urb_emis_*`, `urb_d_*`, `urb_hcap_*`, `urb_hcon_*` for each of `rf`, `rd`, `wl` |
+| Momentum roughness | `urb_z0_rd`, `urb_z0_rf`, `urb_z0_snow` |
+| Heat release and residential fraction | `ahf_traffic`, `ahf_industry`, `teb_zresidential` |
+| Building systems | `teb_bem_inf` and `teb_bem_vent` for BEM, `teb_bem_cop` for BEM with cooling, `teb_cap_sys_heat` for BEM with `FINCAP` heating |
+| Road watering | `teb_rd_irrig_start_m`, `teb_rd_irrig_end_m`, `teb_rd_irrig_start_h`, `teb_rd_irrig_end_h`, `teb_rd_irrig_sum` with `teb_lroad_irrig=.TRUE.` |
+
+For example, the following three-row block uses a height map for cells 1
+and 3 and a roof conductivity map for cells 1 and 2. The last cell uses a
+uniform conductivity of 1.15 W/(m K). All three cells use mapped building
+fractions. With `teb_fai` omitted, the geometric FAI uses those fractions.
+
+```fortran
+&tebparams
+  urb_h_bld(:)     = -1, 14., -1,
+  urb_fr_bld       = -1,
+  urb_hcon_rf      = -1,
+  urb_hcon_rf(3,:) = 1.15,
+/
+```
+
+* A request covers one cell value or its entire profile. A profile may
+  contain only `-1` markers or only physical values. Use `(:)` to mix
+  requests and fixed values across cells. A fixed value, including a
+  default, ignores even a registered map. Omitted FAI is derived after
+  mapped `urb_fr_bld` or `urb_h2w` is known. Explicit `teb_fai=-1` requires
+  a map instead.
+* Map values use the units and bounds in [the parameter tables](#12-tebparams).
+  A missing map, `-1`, `teb_undef`, a nonfinite value or a failed physical
+  check stops `teb_interface` with the key, block and host cell. Fractions
+  are checked together after substitution. Disabled building systems and
+  watering retain their usual inactive-input rules.
+* The [external vegetation inputs](#12-tebparams) keep their separate
+  `EXT` semantics. Negative UTC and temperature offsets remain literal.
+  Setpoints, cold-start inputs and the two scalar proxy humidities also
+  remain outside the map interface.
 
 **Migrating existing `&tebparams` files.** Use the intended meaning of
 each assignment to choose the new form.

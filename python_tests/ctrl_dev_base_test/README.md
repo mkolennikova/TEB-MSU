@@ -67,7 +67,13 @@ lengths, fractions with their activation switches, material profiles,
 BEM and watering schedules. They check both endpoints of the canyon
 azimuth range, reject invalid angles under `UNIF` and `ORIE`, and test
 traffic and industry separately for negative heat release. Negative UTC
-and temperature offsets remain valid. A warm indoor start with `DXCOIL` checks that
+and temperature offsets remain valid. For representative
+[map requests](../../docs/TEB_MSU_variables_description.md#21-input-rules),
+the same `-1` must fail in the control reader and reach `teb_interface`
+in development. The development offline call omits `TMAPS`, so its error
+must identify the requested key and the first active block and cell.
+
+A warm indoor start with `DXCOIL` checks that
 omitting `teb_cap_sys_rat` produces the same time series as setting it to
 100 W/m² of floor area. With `IDEAL`, the same 310 K indoor temperature
 is used to check the `teb_m_sys_rat` default of `0.0067` kg/(m² s) of building

@@ -32,6 +32,8 @@
 !!        Separate driver controls from model options and decode block
 !!        and cell lists for CSV output in both trees.
 !!        Share canyon azimuth and heat release limits with both host APIs.
+!!        Allow the development reader to defer checks for mapped inputs
+!!        and report the host cell when validating resolved values.
 !-------------------------------------------------------------------------------
 MODULE TEB_NAMELIST_IO
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
@@ -1343,18 +1345,19 @@ END DO
 END SUBROUTINE check_values
 
 !-------------------------------------------------------------------------------
-SUBROUTINE check_road_and_heat(path,a,azimuth,traffic,industry,host_cell)
+SUBROUTINE check_road_and_heat(path,a,azimuth,traffic,industry,host_cell,missing)
 ! Check all supplied azimuths, including UNIF, and the two sensible heat sources.
-CHARACTER(LEN=*), INTENT(IN)         :: path         ! Source label for namelist errors
-TYPE(NML_ASSIGNMENT), INTENT(IN)     :: a(:)         ! Parameter locations, empty for a host column
-REAL, INTENT(IN)                     :: azimuth(:)   ! Canyon direction clockwise from north (degrees)
-REAL, INTENT(IN)                     :: traffic(:)   ! Mean traffic heat release (W m-2)
-REAL, INTENT(IN)                     :: industry(:)  ! Industrial heat release (W m-2)
-INTEGER, OPTIONAL, INTENT(IN)        :: host_cell(2) ! Block and cell for API errors, absent for file input
+CHARACTER(LEN=*), INTENT(IN)     :: path         ! Source label for namelist errors
+REAL, OPTIONAL, INTENT(IN)       :: missing      ! If supplied, defer this value until host data are available
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)         ! Parameter locations, empty for a host column
+REAL, INTENT(IN)                 :: azimuth(:)   ! Canyon direction clockwise from north (degrees)
+REAL, INTENT(IN)                 :: traffic(:)   ! Mean traffic heat release (W m-2)
+REAL, INTENT(IN)                 :: industry(:)  ! Industrial heat release (W m-2)
+INTEGER, OPTIONAL, INTENT(IN)    :: host_cell(2) ! Block and cell for API errors, absent for file input
 !
-CALL check_values(path,a,'teb_road_dir',azimuth,'expected 0..360 degrees',0.,360.,host_cell=host_cell)
-CALL check_values(path,a,'ahf_traffic',traffic,'expected >= 0 W/m2',0.,host_cell=host_cell)
-CALL check_values(path,a,'ahf_industry',industry,'expected >= 0 W/m2',0.,host_cell=host_cell)
+CALL check_values(path,a,'teb_road_dir',azimuth,'expected 0..360 degrees',0.,360.,host_cell=host_cell,missing=missing)
+CALL check_values(path,a,'ahf_traffic',traffic,'expected >= 0 W/m2',0.,host_cell=host_cell,missing=missing)
+CALL check_values(path,a,'ahf_industry',industry,'expected >= 0 W/m2',0.,host_cell=host_cell,missing=missing)
 END SUBROUTINE check_road_and_heat
 
 SUBROUTINE check_road_and_heat_column(block,cell,azimuth,traffic,industry)
@@ -1391,10 +1394,11 @@ REAL, INTENT(IN)                 :: snow  ! Snow momentum roughness length (m)
 CALL check_roughness_cells(path,a,[road],[roof],[snow],axis='')
 END SUBROUTINE check_roughness_scalar
 
-SUBROUTINE check_roughness_cells(path,a,road,roof,snow,axis)
+SUBROUTINE check_roughness_cells(path,a,road,roof,snow,axis,missing)
 ! Check momentum roughness before the model applies any geometric limit.
 !
 CHARACTER(LEN=*), INTENT(IN)           :: path     ! Input source for diagnostics
+REAL, OPTIONAL, INTENT(IN)             :: missing  ! If supplied, defer this value until host data are available
 TYPE(NML_ASSIGNMENT), INTENT(IN)       :: a(:)     ! Surface parameters from &tebparams
 REAL, INTENT(IN)                       :: road(:)  ! Road momentum roughness by cell (m)
 REAL, INTENT(IN)                       :: roof(:)  ! Roof momentum roughness by cell (m)
@@ -1403,9 +1407,9 @@ CHARACTER(LEN=*), INTENT(IN), OPTIONAL :: axis     ! Index label, 'cell' by defa
 !
 CHARACTER(LEN=*), PARAMETER :: rule='expected a finite positive roughness in m'  ! Shared error text
 
-CALL check_values(path,a,'urb_z0_rd',road,rule,0.,open_lo=.TRUE.,axis=axis)
-CALL check_values(path,a,'urb_z0_rf',roof,rule,0.,open_lo=.TRUE.,axis=axis)
-CALL check_values(path,a,'urb_z0_snow',snow,rule,0.,open_lo=.TRUE.,axis=axis)
+CALL check_values(path,a,'urb_z0_rd',road,rule,0.,open_lo=.TRUE.,axis=axis,missing=missing)
+CALL check_values(path,a,'urb_z0_rf',roof,rule,0.,open_lo=.TRUE.,axis=axis,missing=missing)
+CALL check_values(path,a,'urb_z0_snow',snow,rule,0.,open_lo=.TRUE.,axis=axis,missing=missing)
 END SUBROUTINE check_roughness_cells
 
 SUBROUTINE check_cell_count(a,path,nvec)
@@ -1426,7 +1430,7 @@ END IF
 END SUBROUTINE check_cell_count
 
 !-------------------------------------------------------------------------------
-SUBROUTINE read_profile_values(a,path,profile,undef)
+SUBROUTINE read_profile_values(a,path,profile,undef,missing)
 !
 !!    PURPOSE
 !!    -------
@@ -1443,6 +1447,7 @@ SUBROUTINE read_profile_values(a,path,profile,undef)
 !
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: a           ! Base profile, cell list or single-cell override
 CHARACTER(LEN=*), INTENT(IN)     :: path        ! Input source for diagnostics
+REAL, OPTIONAL, INTENT(IN)       :: missing     ! If supplied, defer this value until host data are available
 REAL, INTENT(OUT)                :: profile(:)  ! Layer, wind direction or cell values in input order
 REAL, INTENT(IN)                 :: undef       ! Reserved marker for an unset depth
 !
@@ -1480,7 +1485,7 @@ ELSE
 END IF
 IF(a%cell_list .OR. (a%count==1 .AND. a%profile_cell==0)) axis='cell'
 CALL read_parameter_values(a,path,profile,TRIM(axis),rule)
-CALL check_values(path,[a],a%name,profile,rule,0.,open_lo=.TRUE.,axis=axis)
+CALL check_values(path,[a],a%name,profile,rule,0.,open_lo=.TRUE.,axis=axis,missing=missing)
 !
 !*    3.    A positive XUNDEF must not be used as a layer thickness.
 !
@@ -1497,7 +1502,7 @@ END SUBROUTINE read_profile_values
 !-------------------------------------------------------------------------------
 !*    Surface, building and initial state checks
 !-------------------------------------------------------------------------------
-SUBROUTINE resolve_emissivity(path,a,surface,emis,alb,default_alb)
+SUBROUTINE resolve_emissivity(path,a,surface,emis,alb,default_alb,missing)
 !
 !!    PURPOSE
 !!    -------
@@ -1511,6 +1516,7 @@ SUBROUTINE resolve_emissivity(path,a,surface,emis,alb,default_alb)
 !*    0.1   Arguments
 !
 CHARACTER(LEN=*), INTENT(IN)     :: path         ! Input source for diagnostics
+REAL, OPTIONAL, INTENT(IN)       :: missing      ! If supplied, defer this value until host data are available
 CHARACTER(LEN=*), INTENT(IN)     :: surface      ! Surface suffix (rf, rd or wl)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)         ! Surface parameters in source order
 REAL, INTENT(INOUT)              :: emis(:)      ! Supplied or derived emissivity by cell (-)
@@ -1536,10 +1542,10 @@ IF(emis_line>0 .AND. alb_line>0) &
 !*    2.    Keep the supplied quantity and derive its complement.
 !
 IF(emis_line>0) THEN
-  CALL check_values(path,a,emis_key,emis,'expected 0 < emissivity <= 1',0.,1.,open_lo=.TRUE.)
+  CALL check_values(path,a,emis_key,emis,'expected 0 < emissivity <= 1',0.,1.,open_lo=.TRUE.,missing=missing)
   alb=1.-emis
 ELSE IF(alb_line>0) THEN
-  CALL check_values(path,a,alb_key,alb,'expected 0 <= thermal albedo < 1',0.,1.,open_hi=.TRUE.)
+  CALL check_values(path,a,alb_key,alb,'expected 0 <= thermal albedo < 1',0.,1.,open_hi=.TRUE.,missing=missing)
   emis=1.-alb
 ELSE
   alb=default_alb
@@ -1547,10 +1553,11 @@ ELSE
 END IF
 END SUBROUTINE resolve_emissivity
 
-SUBROUTINE check_surface(path,a,surface,solar,emis,thermal,default_alb)
+SUBROUTINE check_surface(path,a,surface,solar,emis,thermal,default_alb,missing)
 ! Check solar albedo and resolve longwave properties for roof, road or wall.
 !
 CHARACTER(LEN=*), INTENT(IN)     :: path         ! Input source for diagnostics
+REAL, OPTIONAL, INTENT(IN)       :: missing      ! If supplied, defer this value until host data are available
 CHARACTER(LEN=*), INTENT(IN)     :: surface      ! Surface suffix (rf, rd or wl)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)         ! Surface parameters in source order
 REAL, INTENT(IN)                 :: solar(:)     ! Shortwave albedo by cell (-)
@@ -1558,8 +1565,8 @@ REAL, INTENT(IN)                 :: default_alb  ! Fallback thermal albedo (-)
 REAL, INTENT(INOUT)              :: emis(:)      ! Retain or derive emissivity by cell (-)
 REAL, INTENT(INOUT)              :: thermal(:)   ! Retain or derive thermal albedo by cell (-)
 
-CALL check_values(path,a,'urb_alb_'//surface//'_so',solar,'expected 0..1',0.,1.)
-CALL resolve_emissivity(path,a,surface,emis,thermal,default_alb)
+CALL check_values(path,a,'urb_alb_'//surface//'_so',solar,'expected 0..1',0.,1.,missing=missing)
+CALL resolve_emissivity(path,a,surface,emis,thermal,default_alb,missing)
 END SUBROUTINE check_surface
 
 SUBROUTINE check_vegetation(path,a,surface,z0,alb,emis,ratio,undef,humidity)
@@ -1610,7 +1617,7 @@ IF(PRESENT(humidity)) CALL check_values(path,a,'proxy_phu_'//surface,[humidity],
 END SUBROUTINE check_vegetation
 
 !-------------------------------------------------------------------------------
-SUBROUTINE check_geometry(path,a,o,height,hw,bld,garden,greenroof,panel,glazing,lgarden,lgreenroof,lpanel,bem)
+SUBROUTINE check_geometry(path,a,o,height,hw,bld,garden,greenroof,panel,glazing,lgarden,lgreenroof,lpanel,bem,missing,host_cell)
 !
 !!    PURPOSE
 !!    -------
@@ -1624,6 +1631,8 @@ SUBROUTINE check_geometry(path,a,o,height,hw,bld,garden,greenroof,panel,glazing,
 !*    0.1   Arguments
 !
 CHARACTER(LEN=*), INTENT(IN)     :: path          ! Input source for diagnostics
+REAL, OPTIONAL, INTENT(IN)       :: missing       ! If supplied, defer this value until host data are available
+INTEGER, OPTIONAL, INTENT(IN)    :: host_cell(2)  ! Host block and cell for resolved values, absent on input
 CHARACTER(LEN=*), INTENT(IN)     :: bem           ! Building energy scheme (DEF or BEM)
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)          ! Parameters defining geometry and cover fractions
 TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)          ! Options controlling the active surfaces
@@ -1645,9 +1654,11 @@ INTEGER           :: i    ! Input cell whose road fraction is being checked
 !
 !*    1.    Check canyon dimensions and consistency with surface switches.
 !
-CALL check_values(path,a,'urb_h_bld',height,'urban geometry requires positive height',0.,open_lo=.TRUE.)
-CALL check_values(path,a,'urb_h2w',hw,'urban geometry requires positive H/W',0.,open_lo=.TRUE.)
-CALL check_values(path,a,'urb_fr_bld',bld,'expected 0 < fraction < 1',0.,1.,.TRUE.,.TRUE.)
+CALL check_values(path,a,'urb_h_bld',height,'urban geometry requires positive height',0.,open_lo=.TRUE., &
+                  missing=missing,host_cell=host_cell)
+CALL check_values(path,a,'urb_h2w',hw,'urban geometry requires positive H/W',0.,open_lo=.TRUE., &
+                  missing=missing,host_cell=host_cell)
+CALL check_values(path,a,'urb_fr_bld',bld,'expected 0 < fraction < 1',0.,1.,.TRUE.,.TRUE.,missing=missing,host_cell=host_cell)
 CALL fraction('fr_garden',garden,lgarden,'teb_lgarden')
 CALL fraction('teb_frac_gr',greenroof,lgreenroof,'teb_lgreenroof')
 CALL fraction('teb_fr_panel',panel,lpanel,'teb_lsolar_panel')
@@ -1656,7 +1667,14 @@ CALL fraction('teb_frac_gz',glazing,bem=='BEM','teb_ctype_bem')
 !*    2.    Require positive road area and identify the later input key.
 !
 DO i=1,SIZE(bld)
+  IF(PRESENT(missing)) THEN
+    IF(bld(i)==missing .OR. garden(i)==missing) CYCLE
+  END IF
   IF(bld(i)+garden(i)>=1.) THEN
+    IF(PRESENT(host_cell)) THEN
+      WRITE(*,'(A,I0,A,I0)') 'TEB_INTERFACE: expected urb_fr_bld + fr_garden < 1, block=',host_cell(1),', cell=',host_cell(2)
+      ERROR STOP 1
+    END IF
     key='urb_fr_bld'
     IF(line_of(a,'fr_garden')>line_of(a,'urb_fr_bld')) key='fr_garden'
     CALL fail(path,key,line_of(a,key), &
@@ -1675,10 +1693,18 @@ REAL, INTENT(IN)             :: values(:)  ! Fractions in input cell order (-)
 LOGICAL, INTENT(IN)          :: enabled    ! False requires a zero fraction in every cell
 INTEGER                      :: k          ! Input cell with a nonzero disabled fraction
 
-CALL check_values(path,a,key,values,'expected 0..1',0.,1.)
+CALL check_values(path,a,key,values,'expected 0..1',0.,1.,missing=missing,host_cell=host_cell)
 IF(enabled) RETURN
 DO k=1,SIZE(values)
   IF(values(k)==0.) CYCLE
+  IF(PRESENT(missing)) THEN
+    IF(values(k)==missing) CYCLE
+  END IF
+  IF(PRESENT(host_cell)) THEN
+    WRITE(*,'(A,I0,A,I0)') 'TEB_INTERFACE: '//key//' must be zero with current '//option//', block=', &
+                           host_cell(1),', cell=',host_cell(2)
+    ERROR STOP 1
+  END IF
   IF(supplied(a,key)) THEN
     CALL fail(path,key,line_of(a,key),'expected zero with current &tebopts '//option// &
       ' (value='//real_text(values(k))//', cell='//int_text(k)//')')
@@ -1689,7 +1715,7 @@ END DO
 END SUBROUTINE fraction
 END SUBROUTINE check_geometry
 
-SUBROUTINE check_town_lengths(path,o,cell,height,z0,zd)
+SUBROUTINE check_town_lengths(path,o,cell,height,z0,zd,host_cell)
 !
 !!    PURPOSE
 !!    -------
@@ -1702,12 +1728,13 @@ SUBROUTINE check_town_lengths(path,o,cell,height,z0,zd)
 !
 !*    0.1   Arguments
 !
-CHARACTER(LEN=*), INTENT(IN)     :: path    ! Input source for diagnostics
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)    ! Town length rules from &tebopts
-INTEGER, INTENT(IN)              :: cell    ! Input cell number (1-based)
-REAL, INTENT(IN)                 :: height  ! Building height H (m)
-REAL, INTENT(IN)                 :: z0      ! Resolved town momentum roughness length (m)
-REAL, INTENT(IN)                 :: zd      ! Resolved town displacement height (m)
+CHARACTER(LEN=*), INTENT(IN)     :: path         ! Input source for diagnostics
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: o(:)         ! Town length rules from &tebopts
+INTEGER, INTENT(IN)              :: cell         ! Input cell number (1-based)
+REAL, INTENT(IN)                 :: height       ! Building height H (m)
+REAL, INTENT(IN)                 :: z0           ! Resolved town momentum roughness length (m)
+REAL, INTENT(IN)                 :: zd           ! Resolved town displacement height (m)
+INTEGER, OPTIONAL, INTENT(IN)    :: host_cell(2) ! Original block and cell for a resolved host column
 !
 !*    0.2   Local variables
 !
@@ -1733,7 +1760,7 @@ ELSE IF(zd<0. .OR. zd>=height) THEN
   detail='expected 0 <= zd < H'
 ELSE IF(height-zd-z0<=SPACING(height)) THEN
   key=disp
-  IF(.NOT.supplied(o,disp)) key=rough
+  IF(.NOT.PRESENT(host_cell) .AND. .NOT.supplied(o,disp)) key=rough
   detail=rough//' and '//disp//' require H - zd - z0 > SPACING(H)'
 ELSE
   RETURN
@@ -1741,12 +1768,16 @@ END IF
 !
 !*    2.    Identify the rule and the resulting lengths for this cell.
 !
+IF(PRESENT(host_cell)) THEN
+  WRITE(*,'(A,I0,A,I0)') 'TEB_INTERFACE: '//TRIM(key)//': '//detail//', block=',host_cell(1),', cell=',host_cell(2)
+  ERROR STOP 1
+END IF
 CALL fail(path,key,line_of(o,key),detail//' (H='//real_text(height)//', z0='//real_text(z0)// &
   ', zd='//real_text(zd)//' m, cell='//int_text(cell)//')')
 END SUBROUTINE check_town_lengths
 
 !-------------------------------------------------------------------------------
-SUBROUTINE check_building(path,a,bem,ac,cool,heat,residential,inf,vent,cop,capacity,flow,heating)
+SUBROUTINE check_building(path,a,bem,ac,cool,heat,residential,inf,vent,cop,capacity,flow,heating,missing,host_cell)
 !
 !!    PURPOSE
 !!    -------
@@ -1760,6 +1791,8 @@ SUBROUTINE check_building(path,a,bem,ac,cool,heat,residential,inf,vent,cop,capac
 !*    0.1   Arguments
 !
 CHARACTER(LEN=*), INTENT(IN)     :: path            ! Input source for diagnostics
+REAL, OPTIONAL, INTENT(IN)       :: missing         ! If supplied, defer this value until host data are available
+INTEGER, OPTIONAL, INTENT(IN)    :: host_cell(2)    ! Host block and cell for resolved values, absent on input
 CHARACTER(LEN=*), INTENT(IN)     :: bem             ! Building energy scheme (DEF or BEM)
 CHARACTER(LEN=*), INTENT(IN)     :: cool            ! Cooling scheme (IDEAL or DXCOIL)
 CHARACTER(LEN=*), INTENT(IN)     :: heat            ! Heating scheme (IDEAL or FINCAP)
@@ -1780,37 +1813,46 @@ LOGICAL :: active  ! True when the building energy model is selected
 !*    1.    Check building use and air exchange.
 !
 active=bem=='BEM'
-CALL check_values(path,a,'teb_zresidential',residential,'expected 0..1',0.,1.)
-CALL check_values(path,a,'teb_bem_inf',inf,'expected >= 0 for BEM',0.,enabled=active)
-CALL check_values(path,a,'teb_bem_vent',vent,'expected >= 0 for BEM',0.,enabled=active)
+CALL check_values(path,a,'teb_zresidential',residential,'expected 0..1',0.,1.,missing=missing,host_cell=host_cell)
+CALL check_values(path,a,'teb_bem_inf',inf,'expected >= 0 for BEM',0.,enabled=active,missing=missing,host_cell=host_cell)
+CALL check_values(path,a,'teb_bem_vent',vent,'expected >= 0 for BEM',0.,enabled=active,missing=missing,host_cell=host_cell)
 !
 !*    2.    Check the inputs needed by each HVAC scheme.
 !
-CALL check_values(path,a,'teb_bem_cop',cop,'expected > 0 for BEM cooling',0.,open_lo=.TRUE.,enabled=active.AND.ac)
-CALL check_values(path,a,'teb_cap_sys_rat',capacity, &
-  'expected > 0 for DXCOIL',0.,open_lo=.TRUE.,enabled=active.AND.ac.AND.cool=='DXCOIL')
-! Mixing and heating use the air flow even when cooling is disabled.
-CALL check_values(path,a,'teb_m_sys_rat',flow,'expected > 0 for BEM',0.,open_lo=.TRUE.,enabled=active)
-CALL check_values(path,a,'teb_cap_sys_heat',heating,'expected >= 0 for FINCAP',0.,enabled=active.AND.heat=='FINCAP')
+CALL check_values(path,a,'teb_bem_cop',cop,'expected > 0 for BEM cooling',0.,open_lo=.TRUE.,enabled=active.AND.ac, &
+                  missing=missing,host_cell=host_cell)
+! The host has already initialized the evolving HVAC state before the step.
+IF(.NOT.PRESENT(host_cell)) THEN
+  CALL check_values(path,a,'teb_cap_sys_rat',capacity, &
+    'expected > 0 for DXCOIL',0.,open_lo=.TRUE.,enabled=active.AND.ac.AND.cool=='DXCOIL')
+  ! Mixing and heating use the air flow even when cooling is disabled.
+  CALL check_values(path,a,'teb_m_sys_rat',flow,'expected > 0 for BEM',0.,open_lo=.TRUE.,enabled=active)
+END IF
+CALL check_values(path,a,'teb_cap_sys_heat',heating,'expected >= 0 for FINCAP',0.,enabled=active.AND.heat=='FINCAP', &
+                  missing=missing,host_cell=host_cell)
 END SUBROUTINE check_building
 
-SUBROUTINE check_irrigation(path,a,active,start_m,end_m,start_h,end_h,amount)
+SUBROUTINE check_irrigation(path,a,active,start_m,end_m,start_h,end_h,amount,missing,host_cell)
 ! Check the road watering schedule and daily amount for each input cell.
 !
-CHARACTER(LEN=*), INTENT(IN)     :: path        ! Input source for diagnostics
-TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)        ! Road watering parameters in source order
-LOGICAL, INTENT(IN)              :: active      ! Apply schedule and amount bounds when enabled
-REAL, INTENT(IN)                 :: start_m(:)  ! First watering month, inclusive (1 to 12)
-REAL, INTENT(IN)                 :: end_m(:)    ! Last watering month, inclusive (1 to 12)
-REAL, INTENT(IN)                 :: start_h(:)  ! Start of daily watering, inclusive (h)
-REAL, INTENT(IN)                 :: end_h(:)    ! End of daily watering, exclusive (h)
-REAL, INTENT(IN)                 :: amount(:)   ! Daily water supplied per unit road area (L/m2/day)
+CHARACTER(LEN=*), INTENT(IN)     :: path         ! Input source for diagnostics
+REAL, OPTIONAL, INTENT(IN)       :: missing      ! If supplied, defer this value until host data are available
+INTEGER, OPTIONAL, INTENT(IN)    :: host_cell(2) ! Host block and cell for resolved values, absent on input
+TYPE(NML_ASSIGNMENT), INTENT(IN) :: a(:)         ! Road watering parameters in source order
+LOGICAL, INTENT(IN)              :: active       ! Apply schedule and amount bounds when enabled
+REAL, INTENT(IN)                 :: start_m(:)   ! First watering month, inclusive (1 to 12)
+REAL, INTENT(IN)                 :: end_m(:)     ! Last watering month, inclusive (1 to 12)
+REAL, INTENT(IN)                 :: start_h(:)   ! Start of daily watering, inclusive (h)
+REAL, INTENT(IN)                 :: end_h(:)     ! End of daily watering, exclusive (h)
+REAL, INTENT(IN)                 :: amount(:)    ! Daily water supplied per unit road area (L/m2/day)
 
-CALL check_values(path,a,'teb_rd_irrig_start_m',start_m,'expected 1..12',1.,12.,enabled=active)
-CALL check_values(path,a,'teb_rd_irrig_end_m',end_m,'expected 1..12',1.,12.,enabled=active)
-CALL check_values(path,a,'teb_rd_irrig_start_h',start_h,'expected 0..24',0.,24.,enabled=active)
-CALL check_values(path,a,'teb_rd_irrig_end_h',end_h,'expected 0..24',0.,24.,enabled=active)
-CALL check_values(path,a,'teb_rd_irrig_sum',amount,'expected >= 0',0.,enabled=active)
+CALL check_values(path,a,'teb_rd_irrig_start_m',start_m,'expected 1..12',1.,12.,enabled=active, &
+                  missing=missing,host_cell=host_cell)
+CALL check_values(path,a,'teb_rd_irrig_end_m',end_m,'expected 1..12',1.,12.,enabled=active,missing=missing,host_cell=host_cell)
+CALL check_values(path,a,'teb_rd_irrig_start_h',start_h,'expected 0..24',0.,24.,enabled=active, &
+                  missing=missing,host_cell=host_cell)
+CALL check_values(path,a,'teb_rd_irrig_end_h',end_h,'expected 0..24',0.,24.,enabled=active,missing=missing,host_cell=host_cell)
+CALL check_values(path,a,'teb_rd_irrig_sum',amount,'expected >= 0',0.,enabled=active,missing=missing,host_cell=host_cell)
 END SUBROUTINE check_irrigation
 
 !-------------------------------------------------------------------------------

@@ -12,7 +12,7 @@
 #      12/2026 -- mvarentsov
 #        Include the literal parser, scanner and option reader in the library.
 #        Provide CSV formatting to the library and offline host.
-#        Include the shared parameter and configuration readers.
+#        Include the shared parameter and configuration readers and host maps.
 #-------------------------------------------------------------------------------
 COMMON_SRC := \
     ../src_common/teb_csv.F90 \
@@ -24,6 +24,7 @@ COMMON_SRC := \
     src_api/teb_log.F90 \
     src_api/teb_options_io.F90 \
     src_api/teb_params_io.F90 \
+    src_api/teb_maps.F90 \
     src_api/urb_aero_params.F90 \
     src_driver/abor1_sfx.F90 \
     src_driver/ahf_traffic_now.F90 \

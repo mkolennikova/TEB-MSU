@@ -39,6 +39,7 @@
 !!        Resolve host vegetation inputs in the active column before physics.
 !!        Expose file and text readers for complete model configurations.
 !!        Check canyon azimuth and sensible heat release in active columns.
+!!        Support shared input templates and maps on the host grid.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -60,7 +61,8 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TE
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BEM_PARAMS_INP, &
                               BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN
 USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options, TEB_LOG_OPTIONS_t, TEB_LOG_SELECT
-USE TEB_PARAMS_IO, ONLY : teb_read_config, teb_parse_config
+USE TEB_PARAMS_IO, ONLY : teb_read_config, teb_parse_config, TEB_APPLY_INPUT_MAPS
+USE TEB_MAPS, ONLY : TEB_MAPS_t
 USE TEB_NAMELIST_IO, ONLY : check_road_and_heat_column
 USE TEB_HOST, ONLY : TCOL => TPARAMS, BCOL => BPARAMS, TSTATE, BSTATE, TPN, TIR, DMT, FORC, EXT, &
                      TEB_FILL_PANEL_IRRIG, TEB_COMPUTE_DERIVED, TEB_FILL_FORCING, TEB_FILL_EXT, &
@@ -74,7 +76,7 @@ INTEGER, PARAMETER :: teb_real_kind = KIND(0.0)
 PUBLIC :: TEB_LOG_OPTIONS_t, TEB_LOG_SELECT, TEB_LOG_INIT, TEB_LOG_SET_POINT_IDS
 PUBLIC :: teb_interface, teb_finalize, teb_real_kind, teb_undef
 PUBLIC :: TEB_OPTIONS_t, BEM_OPTIONS_t, TEB_TOWN_LENGTH_RULE_t, teb_read_options, teb_parse_options
-PUBLIC :: teb_read_config, teb_parse_config
+PUBLIC :: teb_read_config, teb_parse_config, TEB_MAPS_t
 
 PUBLIC :: TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TEB_PARAMS_INP, TEB_PARAMS_SET_DEFAULTS, TEB_PARAMS_COPY_COLUMN
 PUBLIC :: BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BEM_PARAMS_INP, BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN
@@ -117,11 +119,12 @@ SUBROUTINE teb_interface (topts, bopts, tparams, bparams, ntstep, nvec, iblock, 
                           teb_dqs_town, teb_gflux, teb_shfl_rf, teb_shfl_rd, teb_shfl_wl, teb_ac_rf, &
                           teb_ac_rd, teb_ac_wl, teb_ac_top, teb_tch_rf, teb_tch_rd, teb_tch_wl, teb_tch_top, &
                           teb_wind_top, teb_cd_garden_atm, teb_ch_garden_atm, ahf_traffic_now, &
-                          teb_inv_l_town_prev, teb_z0_o_z0h_gd, teb_z0_o_z0h_gr)
+                          teb_inv_l_town_prev, teb_z0_o_z0h_gd, teb_z0_o_z0h_gr, tmaps)
 TYPE(TEB_OPTIONS_t),    INTENT(IN) :: TOPTS    ! TEB schemes shared by the block
 TYPE(BEM_OPTIONS_t),    INTENT(IN) :: BOPTS    ! BEM schemes shared by the block
 TYPE(TEB_PARAMS_INP_t), INTENT(IN) :: TPARAMS  ! Outdoor inputs (cell, layer or direction)
 TYPE(BEM_PARAMS_INP_t), INTENT(IN) :: BPARAMS  ! Building inputs (cell, layer)
+TYPE(TEB_MAPS_t), OPTIONAL, INTENT(IN) :: TMAPS ! Host maps. Omission requires no active map requests
 INTEGER, INTENT(IN) :: ntstep
 INTEGER, INTENT(IN) :: nvec     ! array dimensions
 INTEGER, INTENT(IN) :: ivstart  ! first index of the active window
@@ -282,7 +285,9 @@ REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_wind_top                    
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_cd_garden_atm                 ! -; none
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_ch_garden_atm                 ! -; none
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: ahf_traffic_now                   ! W/m2; town
-INTEGER :: i
+INTEGER :: i        ! Host row of maps, forcing and state
+INTEGER :: nparams  ! Shared template (1) or one input row per host cell
+INTEGER :: isrc     ! Parameter row for the active host cell
 LOGICAL :: LWRITE_LOG, LTOWN_DYNCORR
 REAL :: ZZ0_O_Z0H_GD(1), ZZ0_O_Z0H_GR(1), ZINV_L_TOWN_PREV(1)
 
@@ -294,7 +299,11 @@ IF (MIN(TOPTS%NROOF_LAYER,TOPTS%NROAD_LAYER,TOPTS%NWALL_LAYER)<1) &
 IF (TOPTS%NFLOOR_LAYER /= 5) ERROR STOP 'TEB_INTERFACE: floor requires five layers'
 IF (TOPTS%CTYPE_WIND /= 'DEF' .AND. TOPTS%CTYPE_WIND /= 'WANG') &
   ERROR STOP 'TEB_INTERFACE: teb_ctype_wind must be DEF or WANG'
-CALL CHECK_INPUT_SHAPES(TPARAMS, BPARAMS, nvec, TOPTS%NROOF_LAYER, TOPTS%NROAD_LAYER, &
+IF (.NOT.ALLOCATED(TPARAMS%XBLD)) ERROR STOP 'TEB_INTERFACE: missing TPARAMS%XBLD'
+nparams=SIZE(TPARAMS%XBLD)
+IF (nparams/=1 .AND. nparams/=nvec) ERROR STOP 'TEB_INTERFACE: expected 1 or nvec parameter rows'
+IF (PRESENT(TMAPS)) CALL TMAPS%CHECK(nvec,TOPTS)
+CALL CHECK_INPUT_SHAPES(TPARAMS, BPARAMS, nparams, TOPTS%NROOF_LAYER, TOPTS%NROAD_LAYER, &
                         TOPTS%NWALL_LAYER, TOPTS%NFLOOR_LAYER)
 IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_ROAD)) &
   ERROR STOP 'Invalid teb_ctype_exch_rd: expected MASC95 or DELAGE'
@@ -352,8 +361,15 @@ DO i = ivstart, ivend
       ERROR STOP 'TEB_INTERFACE: teb_m_sys_rat must be positive for BEM'
   END IF
   ! Copy all inputs, including host overrides of the allocation defaults.
-  CALL TEB_PARAMS_COPY_COLUMN(TCOL%TEB_PARAMS_INP_t, 1, TPARAMS, i)
-  CALL BEM_PARAMS_COPY_COLUMN(BCOL%BEM_PARAMS_INP_t, 1, BPARAMS, i)
+  isrc=MERGE(1,i,nparams==1)
+  CALL TEB_PARAMS_COPY_COLUMN(TCOL%TEB_PARAMS_INP_t, 1, TPARAMS, isrc)
+  CALL BEM_PARAMS_COPY_COLUMN(BCOL%BEM_PARAMS_INP_t, 1, BPARAMS, isrc)
+  ! Even without TMAPS a request must fail here, before any physics.
+  IF (PRESENT(TMAPS)) THEN
+    CALL TMAPS%APPLY(iblock,i,TOPTS,BOPTS,TCOL%TEB_PARAMS_INP_t,BCOL%BEM_PARAMS_INP_t)
+  ELSE
+    CALL TEB_APPLY_INPUT_MAPS(iblock,i,TOPTS,BOPTS,TCOL%TEB_PARAMS_INP_t,BCOL%BEM_PARAMS_INP_t)
+  END IF
   !* Copy external garden/greenroof state and fluxes for this column.
   !* Convert both runoffs from kg/m2 to kg/m2/s by dividing by dt.
   CALL TEB_FILL_EXT (1, 1, dt, teb_z0_gr(i:i), teb_alb_gr(i:i), teb_emis_gr(i:i), teb_ts_gr(i:i), &
@@ -369,7 +385,7 @@ DO i = ivstart, ivend
   CALL check_road_and_heat_column(iblock,i,TCOL%XROAD_DIR(1),TCOL%XH_TRAFFIC_MEAN(1),TCOL%XH_INDUSTRY(1))
   CALL CHECK_COLUMN_INPUTS(TCOL%TEB_PARAMS_INP_t, BCOL%BEM_PARAMS_INP_t)
   CALL TEB_FILL_PANEL_IRRIG(TCOL)
-  CALL TEB_COMPUTE_DERIVED(TOPTS, TCOL, BCOL)
+  CALL TEB_COMPUTE_DERIVED(TOPTS, TCOL, BCOL, [iblock,i])
   CALL WINDOW_DATA(1, BSTATE, BCOL)
 
   CALL TEB_FILL_FORCING (1, 1, teb_year, teb_month, teb_day, teb_hour_seconds(1), lon_teb(i:i), lat_teb(i:i), &
@@ -563,7 +579,7 @@ END SUBROUTINE CHECK_VEG_Z0H
 SUBROUTINE CHECK_INPUT_SHAPES(TPARAMS, BPARAMS, KNVEC, KROOF, KROAD, KWALL, KFLOOR)
 TYPE(TEB_PARAMS_INP_t), INTENT(IN) :: TPARAMS  ! Outdoor input block
 TYPE(BEM_PARAMS_INP_t), INTENT(IN) :: BPARAMS  ! Building input block
-INTEGER, INTENT(IN)                :: KNVEC    ! Host block length
+INTEGER, INTENT(IN)                :: KNVEC    ! Expected input row count (1 or host block length)
 INTEGER, INTENT(IN)                :: KROOF    ! Roof layers
 INTEGER, INTENT(IN)                :: KROAD    ! Road layers
 INTEGER, INTENT(IN)                :: KWALL    ! Wall layers

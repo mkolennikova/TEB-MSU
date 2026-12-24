@@ -468,6 +468,7 @@ class Suite:
         platform = Path(paths['PLATFORM_OBJDIR']) / 'wrap_setlocale.o'
         platform_args = [platform, '-static-libgfortran', '-Wl,--wrap=setlocale'] if paths['WRAP_LOCALE'] == '1' else []
         self.config_readers(paths, platform_args)
+        self.map_probe(paths, platform_args)
         self.memory_probe(paths, platform_args)
 
     def config_readers(self, paths, platform_args):
@@ -587,11 +588,11 @@ END PROGRAM config_readers
                 raise AssertionError(f'Wrong metadata for {key} at {position}: {form} {width}')
         failures = [
             ('&tebopts /', 'tebparams: missing namelist group'),
-            ('&tebparams\n urb_h_bld=-1 /', 'host-input:2: &tebparams urb_h_bld:'),
+            ('&tebparams\n urb_h_bld=-2 /', 'host-input:2: &tebparams urb_h_bld:'),
             ('&tebopts\n teb_lgarden=F /\n&tebparams /', 'host-input:2: &tebopts teb_lgarden:'),
             ('&tebopts\n teb_log_cell=0 /\n&tebparams /', 'host-input:2: &tebopts teb_log_cell:'),
             ('&tebparams\n teb_road_dir(:)=0.,\n 361.,90. /', 'host-input:3: &tebparams teb_road_dir:'),
-            ('&tebparams\n ahf_traffic(:)=0.,0.,\n -1. /', 'host-input:3: &tebparams ahf_traffic:'),
+            ('&tebparams\n ahf_traffic(:)=0.,0.,\n -2. /', 'host-input:3: &tebparams ahf_traffic:'),
             ('&tebparams\n ahf_industry(:)=0.,\n -.1,0. /', 'host-input:3: &tebparams ahf_industry:'),
         ]
         for index, (text, expected) in enumerate(failures):
@@ -604,6 +605,226 @@ END PROGRAM config_readers
                 raise AssertionError(f'Expected {expected} in {log}')
         self.runs += 1 + len(failures)
         self.record('config_readers', fields=len(checks), keys=len(rows), rejected=len(failures))
+
+    def map_probe(self, paths, platform_args):
+        """Use a second host, linked to the production library, with the same forcing and state."""
+        out = self.work / 'checks' / 'maps'
+        out.mkdir()
+        # Build a copy of the existing adapter. Only its parameter source changes.
+        # The regular host supplies the reference physical values for XDATA.
+        fields = {
+            'urb_h_bld': 'TPARAMS%XBLD_HEIGHT', 'urb_fr_bld': 'TPARAMS%XBLD',
+            'fr_garden': 'TPARAMS%XGARDEN', 'urb_h2w': 'TPARAMS%XCAN_HW_RATIO',
+            'teb_road_dir': 'TPARAMS%XROAD_DIR', 'teb_fai': 'TPARAMS%XFAI',
+            'ahf_traffic': 'TPARAMS%XH_TRAFFIC_MEAN', 'ahf_industry': 'TPARAMS%XH_INDUSTRY',
+            'teb_bem_inf': 'BPARAMS%XINF', 'teb_bem_vent': 'BPARAMS%XV_VENT',
+            'teb_bem_cop': 'BPARAMS%XCOP_RAT', 'teb_cap_sys_heat': 'BPARAMS%XCAP_SYS_HEAT',
+            'teb_frac_gr': 'TPARAMS%XGREENROOF', 'teb_frac_gz': 'BPARAMS%XGR',
+            'teb_zresidential': 'TPARAMS%XRESIDENTIAL', 'teb_fr_panel': 'TPARAMS%XFRAC_PANEL',
+            'teb_rd_irrig_sum': 'TPARAMS%XRD_24H_IRRIG', 'urb_z0_snow': 'TPARAMS%XZ0_SNOW',
+            'urb_z0_rd': 'TPARAMS%XZ0_ROAD', 'urb_z0_rf': 'TPARAMS%XZ0_ROOF',
+        }
+        for end in ('start', 'end'):
+            for unit, name in [('m', 'MONTH'), ('h', 'HOUR')]:
+                fields[f'teb_rd_irrig_{end}_{unit}'] = f'TPARAMS%XRD_{end.upper()}_{name}'
+        for suffix, surface in [('rf', 'ROOF'), ('rd', 'ROAD'), ('wl', 'WALL')]:
+            fields[f'urb_alb_{suffix}_so'] = 'TPARAMS%XALB_' + surface
+            fields[f'urb_alb_{suffix}_th'] = f'urb_alb_{suffix}_th'
+            fields[f'urb_emis_{suffix}'] = 'TPARAMS%XEMIS_' + surface
+            for name, member in [('hcap', 'XHC'), ('hcon', 'XTC'), ('d', 'XD')]:
+                fields[f'urb_{name}_{suffix}'] = f'TPARAMS%{member}_{surface}'
+        assignments = []
+        for key, field in fields.items():
+            profile = key.startswith(('urb_hcap_', 'urb_hcon_', 'urb_d_', 'teb_fai'))
+            ref = 'c%' + field + ('(:,1:width)' if profile else '(:)')
+            dest = 'maps%XDATA(:,first:first+width-1)' if profile else 'maps%XDATA(:,first)'
+            assignments.append(f"  CASE('{key}')\n    {dest}={ref}")
+        host = (ROOT / 'src_dev/src_offline/teb_offline_host.F90').read_text(encoding='utf-8')
+        pos = host.index('SUBROUTINE api_step(')
+        start = host.index('CALL teb_interface(', pos)
+        end = host.index('END SUBROUTINE', start)
+        call = host[start:end].strip().replace('tparams=c%TPARAMS, bparams=c%BPARAMS,',
+                                               'tparams=tp, bparams=bp, tmaps=maps,')
+        if 'tmaps=maps' not in call:
+            raise AssertionError('Review map probe after changes to api_step')
+        setup = """USE sfc_teb, ONLY: TEB_MAPS_t, teb_read_config
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_VALUE, IEEE_QUIET_NAN, IEEE_POSITIVE_INF
+"""
+        before = """TYPE(TEB_MAPS_t) :: maps
+TYPE(TEB_PARAMS_INP_t) :: tp
+TYPE(BEM_PARAMS_INP_t) :: bp
+TYPE(TEB_OPTIONS_t) :: opts
+TYPE(BEM_OPTIONS_t) :: bem
+INTEGER :: rows, n, j, first, width, unit, bad, other
+INTEGER, ALLOCATABLE :: offsets(:)
+CHARACTER(LEN=32) :: key, fault
+REAL, ALLOCATABLE :: original(:,:), height(:), inf(:), fai(:,:)
+OPEN(NEWUNIT=unit,FILE='maps.txt',STATUS='OLD')
+READ(unit,*) rows,n,fault
+CALL teb_read_config('requests.nml',rows,opts,bem,tp,bp)
+WRITE(*,*) 'REQUESTS_READ'
+CALL maps%INIT(opts)
+ALLOCATE(offsets(n))
+DO j=1,n
+  READ(unit,*) key,width
+  CALL maps%REGISTER(key,width,offsets(j))
+END DO
+IF(fault=='duplicate') CALL maps%REGISTER('URB_H_BLD',1,other)
+IF(fault=='conflict') CALL maps%REGISTER('urb_emis_rd',1,other)
+CALL maps%ALLOCATE_DATA(c%nvec+1)
+CALL maps%ALLOCATE_DATA(c%nvec)
+REWIND(unit)
+READ(unit,*) rows,n,fault
+DO j=1,n
+  READ(unit,*) key,width
+  first=offsets(j)
+  SELECT CASE(key)
+""" + '\n'.join(assignments) + """
+  END SELECT
+  IF(key=='urb_h_bld' .AND. fault=='fixed') maps%XDATA(2,first)=XUNDEF
+  IF(key=='urb_h_bld' .AND. fault=='bad') maps%XDATA(2,first)=-1.
+  IF(key=='teb_road_dir' .AND. fault=='angle') maps%XDATA(2,first)=361.
+  IF(key=='urb_alb_rd_th' .AND. fault=='thermal') maps%XDATA(2,first)=1.
+  IF(key=='urb_emis_rf' .AND. fault=='emis') maps%XDATA(2,first)=0.
+  IF(key=='teb_bem_cop' .AND. fault=='cooling') maps%XDATA(2,first)=0.
+  IF(key=='teb_rd_irrig_start_m' .AND. fault=='irrig') maps%XDATA(2,first)=0.
+  IF(key=='urb_h_bld' .AND. fault=='nan') maps%XDATA(2,first)=IEEE_VALUE(0.,IEEE_QUIET_NAN)
+  IF(key=='urb_fr_bld' .AND. fault=='fraction') maps%XDATA(2,first)=.95
+  IF(key=='teb_fai' .AND. fault=='direction') maps%XDATA(2,first+6)=0.
+  IF(key=='urb_hcap_rf' .AND. fault=='layer') maps%XDATA(2,first+1)=IEEE_VALUE(0.,IEEE_POSITIVE_INF)
+END DO
+CLOSE(unit)
+DO j=1,c%nvec
+  IF(.NOT.active(c,j)) maps%XDATA(j,:)=XUNDEF
+END DO
+IF(fault=='shape') CALL maps%ALLOCATE_DATA(c%nvec+1)
+IF(fault=='stale') opts%NROAD_LAYER=opts%NROAD_LAYER+1
+IF(fault=='stale') THEN
+  CALL maps%INIT(opts)
+  CALL maps%ALLOCATE_DATA(c%nvec)
+END IF
+IF(fault=='mismatch') THEN
+  DEALLOCATE(bp%XGR)
+  ALLOCATE(bp%XGR(c%nvec))
+END IF
+IF(fault=='late') CALL maps%REGISTER('urb_h_bld',1,other)
+original=maps%XDATA
+IF(fault=='unallocated') DEALLOCATE(maps%XDATA)
+height=tp%XBLD_HEIGHT
+inf=bp%XINF
+fai=tp%XFAI
+"""
+        after = """
+IF(ANY(maps%XDATA/=original).OR.ANY(tp%XBLD_HEIGHT/=height).OR.ANY(bp%XINF/=inf).OR.ANY(tp%XFAI/=fai)) &
+  ERROR STOP 'Host input changed'
+CALL maps%FINALIZE()
+CALL maps%FINALIZE()
+IF(ALLOCATED(maps%XDATA).OR.ALLOCATED(maps%NSTART).OR.ALLOCATED(maps%NCOUNT).OR.maps%NCOLS/=0) &
+  ERROR STOP 'Stale map storage'
+WRITE(*,*) 'MAP_PROBE_OK'
+"""
+        source = host[:pos] + host[pos:start].replace('TYPE(TEB_BLOCK)', setup + 'TYPE(TEB_BLOCK)', 1)
+        src, obj, exe = (out / ('mapped' + ext) for ext in ('.F90', '.o', '.exe'))
+        src.write_text(source + before + call + after + host[end:], encoding='utf-8')
+        objects = [p for p in sorted(Path(paths['OFFLINE_OBJDIR']).glob('*.o'))
+                   if p.stem not in ('teb_offline_host', 'run_teb_offline')]
+        command([paths['FC'], '-O0', '-g', '-fdefault-real-8', '-fcheck=all', '-ffpe-trap=invalid,zero',
+                 '-ffree-line-length-none', '-J' + str(out), '-I' + paths['MODDIR'],
+                 '-I' + paths['OFFLINE_MODDIR'], '-c', src, '-o', obj], out, out / 'build.log', self.env)
+        command([paths['FC'], Path(paths['BLOCK_OBJDIR']) / 'run_teb_offline_block.o', *objects,
+                 obj, paths['LIB'], *platform_args, '-o', exe], out, out / 'link.log', self.env)
+
+        # A single template must work with permutation, multiple blocks, EXT,
+        # unequal layer counts and an unprocessed row inside the active window.
+        common = dict(teb_ctype_bem="'BEM'", teb_ctype_bem_heat="'FINCAP'", teb_ctype_wind="'WANG'",
+                      teb_nroof_layer='2', teb_ctype_z0_town="'MAC1998'", teb_frac_gz='.2',
+                      teb_dt_res='-1', teb_dt_off='-1', teb_utc_hour='-1', teb_lsolar_panel='T',
+                      teb_fr_panel='.15', teb_lroad_irrig='T', teb_rd_irrig_start_m='1', teb_rd_irrig_end_m='12',
+                      teb_rd_irrig_start_h='0', teb_rd_irrig_end_h='0', teb_rd_irrig_sum='.7')
+        overrides = {'urb_h_bld(:)': '13.,14.,15.,16.,17.', 'urb_h2w(:)': '.3,.6,.9,1.2,1.5',
+                     'urb_fr_bld(:)': '.25,.3,.35,.4,.45', 'teb_bem_inf(:)': '.1,.2,.3,.4,.5',
+                     'urb_d_rf': '.07,.13', 'urb_hcap_rf': '1300000.,1750000.',
+                     'urb_hcon_rf': '.8,1.3', 'urb_hcap_rd(:)': '1e6,2e6,3e6,4e6,5e6',
+                     'teb_fai': '.11,.12,.13,.14,.15,.16,.17,.18', 'urb_emis_rf': '.1'}
+        fixture = dict(nvec=5, nblocks=2, profile='COMBINED_EXT', nsteps=6, ivstart=2, mask_stride=3)
+        widths = {k: 1 for k in fields if k not in ('urb_alb_rf_th', 'urb_emis_rd', 'urb_emis_wl')}
+        widths.update(urb_hcon_rf=2, urb_hcap_rf=2, urb_d_rf=2, urb_d_rd=5, urb_d_wl=5, teb_fai=8)
+        good = bad = 0
+
+        def check(tag, fault='none', expected=None, rows=1, registered=None, updates=None, **changes):
+            nonlocal good, bad
+            d = out / tag
+            d.mkdir()
+            cfg = dict(fixture, **changes)
+            inputs = {**common, **overrides}
+            requests = {**common, **dict.fromkeys(widths, '-1')}
+            cols = dict(widths) if registered is None else registered
+            if tag == 'geometric':
+                requests['teb_fai'] = inputs['teb_fai'] = None
+                cols.pop('teb_fai')
+            if tag == 'uniform':
+                inputs['teb_fai'] = '.41'
+                cols['teb_fai'] = 1
+            if updates:
+                for key in updates:
+                    if key.endswith('(:)'):
+                        requests.pop(key[:-3], None)
+                requests.update(updates)
+            write_physics(d / 'parameters.nml', cfg, inputs)
+            write_physics(d / 'requests.nml', cfg, requests)
+            write_nml(d / 'block.nml', 'block_test', dict(cfg, param_nml='parameters.nml'))
+            order = list(cols.items())
+            if tag == 'reverse':
+                order.reverse()
+            text = f'{rows} {len(order)} {fault}\n' + ''.join(f'{k} {v}\n' for k, v in order)
+            (d / 'maps.txt').write_text(text, encoding='ascii')
+            with (d / 'run.log').open('wb') as stream:
+                result = subprocess.run([exe, '-config', 'block.nml', '-output', './'], cwd=d,
+                                        env=self.env, stdout=stream, stderr=subprocess.STDOUT)
+            self.runs += 1
+            log = (d / 'run.log').read_text(errors='replace')
+            if 'REQUESTS_READ' not in log:
+                raise AssertionError(f'Map request did not reach the host in {d}: {log[-800:]}')
+            if expected:
+                if not result.returncode or not all(s in log for s in expected) or (d / 'completed.txt').exists():
+                    raise AssertionError(f'Expected {expected} in {d}: {log[-800:]}')
+                bad += 1
+                return
+            if result.returncode or 'MAP_PROBE_OK' not in log or 'BLOCK_COMPLETED' not in log:
+                raise AssertionError(f'Map probe failed in {d}: {log[-800:]}')
+            ref = self.run(**cfg, parameters=inputs)
+            if (d / 'records.bin').read_bytes() != (ref.directory / 'records.bin').read_bytes():
+                raise AssertionError(f'Mapped trajectories differ in {d}')
+            self.comparisons += len(ref.after) * len(ref.outputs)
+            good += 1
+
+        # Reverse the whole block only with a full window so that each
+        # newly selected row has a state initialized at step zero.
+        check('template', permute_step=3, ivstart=1)
+        check('reverse', permute_step=3, ivstart=1)
+        check('geometric')
+        check('uniform')
+        check('mixed', 'fixed', rows=5, updates={'urb_h_bld(:)': '-1,14,-1,-1,-1',
+              'urb_hcap_rf(2,:)': '1300000.,1750000.', 'teb_fai(2,:)': overrides['teb_fai']})
+        check('missing', registered={k: v for k, v in widths.items() if k != 'urb_h_bld'},
+              expected=('urb_h_bld', 'not registered', 'block=1, cell=2'))
+        check('masked', registered={}, mask_stride=1)
+        check('empty', registered={}, ivend=1)
+        for tag, error in [('bad', 'reserved'), ('nan', 'nonfinite'), ('fraction', 'urb_fr_bld + fr_garden'),
+                           ('direction', 'component=7'), ('layer', 'component=2'),
+                           ('unallocated', 'map storage is not allocated'), ('angle', 'teb_road_dir'),
+                           ('thermal', 'urb_alb_rd_th'), ('emis', 'urb_emis_rf'),
+                           ('cooling', 'teb_bem_cop'), ('irrig', 'teb_rd_irrig_start_m')]:
+            check(tag, tag, (error, 'block=1, cell=2'))
+        for tag, error in [('duplicate', 'duplicate'), ('conflict', 'conflicts'), ('shape', 'dimensions'),
+                           ('stale', 'layer counts differ'), ('mismatch', 'invalid dimensions'),
+                           ('late', 'cannot register')]:
+            check(tag, tag, (error,))
+        for key, width, error in [('unknown', 1, 'unknown parameter'), ('teb_utc_hour', 1, 'does not support'),
+                                  ('urb_z0_gdn', 1, 'does not support'), ('teb_m_sys_rat', 1, 'does not support'),
+                                  ('teb_fai', 2, 'invalid map width'), ('urb_d_rf', 5, 'invalid map width')]:
+            check('reject_' + key, registered={key: width}, expected=(error, key))
+        self.record('mapped_block_inputs', equivalent=good, rejected=bad, registered=len(widths))
 
     def memory_probe(self, paths, platform_args):
         """Observe the API-to-driver load in external instrumented API copies.
@@ -729,7 +950,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         # Inject a bad value after parsing to exercise the API with the same
         # host column first masked and then active.
         cfg = dict(nvec=3, nsteps=3, profile='DEF', scenario='SINGLE', parameter='ahf_traffic',
-                   factor=0., delta=-1., from_step=1, perturb_column=2)
+                   factor=0., delta=-2., from_step=1, perturb_column=2)
         self.run(**cfg, mask_stride=2)
         directory = self.work / 'checks' / 'invalid_host_heat'
         directory.mkdir()
@@ -1511,7 +1732,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                                           'duplicate parameter'),
             'material_conflict': ("&tebparams urb_hcon_rd=.2 urb_hcon_rd(:)=.1 /", 'cannot combine'),
             'material_zero': ("&tebparams urb_hcap_wl(1,:)=0. /", 'finite positive material'),
-            'material_negative': ("&tebparams urb_hcon_rf(:)=-1. /", 'finite positive material'),
+            'material_negative': ("&tebparams urb_hcon_rf(:)=-2. /", 'finite positive material'),
             'material_nan': ("&tebparams urb_hcon_rf(:)=NaN /", 'finite positive material'),
             'material_inf': ("&tebparams urb_hcon_rf(:)=Inf /", 'finite positive material'),
             'material_wrong_group': ("&tebopts urb_hcon_rf(:)=.1 / &tebparams /", 'indexed assignments'),
@@ -1552,7 +1773,11 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             'invalid_nvec': ("&teboffline nvec=0 / &tebparams /", 'nvec'),
             'real_nvec': ("&teboffline nvec=3.0 / &tebparams /", 'integer'),
             'missing_slash': ("&teboffline nvec=3 / &tebparams urb_h_bld=10.", 'terminating slash'),
-            'bad_geometry': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=10.,-1.,20. /", 'geometry'),
+            'missing_maps': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=10.,-1.,20. /",
+                             'TEB_INTERFACE: urb_h_bld: -1 requests a map but TMAPS was not supplied (block=1, cell=2)'),
+            'partial_layer_map': ("&tebparams urb_hcon_rd=2.,2.,-1.,2.,2. /", 'complete profile'),
+            'partial_fai_map': ("&tebparams teb_fai=1.,1.,1.,1.,1.,1.,1.,-1. /", 'complete profile'),
+            'bad_geometry': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=10.,-2.,20. /", 'geometry'),
             'nonfinite': ("&teboffline nvec=3 / &tebparams urb_h_bld(:)=10.,NaN,20. /", 'non-finite'),
             'long_selector': ("&teboffline nvec=3 / &tebopts teb_ctype_bem='BEM_extra' / &tebparams /", 'length'),
             'invalid_thermal_ratio': (

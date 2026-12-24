@@ -116,14 +116,19 @@ parameters can still read just the options with `teb_read_options` or
 `teb_parse_options`.
 
 The development reader uses one [ordered list of input fields](docs/TEB_MSU_containers.md#3-container-layer-teb_host-module)
-for decoding and inspecting `&tebparams`. Both trees check the
+for reading `&tebparams`, inspecting the fields and registering maps. Both trees check the
 [physical input limits](docs/TEB_MSU_variables_description.md#21-input-rules)
 on canyon azimuth and traffic and industrial heat release in namelists
 and direct calls to `teb_interface`.
 
 In `src_dev` the first four arguments of `teb_interface` are `topts`, `bopts`,
-`tparams` and `bparams`. Pass the reader's results directly for a matching
-block. For manual setup, use `ALLOC_TEB_PARAMS_INP` and `ALLOC_BEM_PARAMS_INP`
+`tparams` and `bparams`. Both input blocks can use one common row or one
+row per host cell. To supply spatial fields, set [selected parameters](docs/TEB_MSU_variables_description.md#21-input-rules)
+to `-1`, register their names in `TEB_MAPS_t` and pass `tmaps=maps` to
+`teb_interface`. Only active urban cells request data from
+`maps%XDATA(cell,column)`. The offline driver omits `tmaps`.
+
+For manual setup, use `ALLOC_TEB_PARAMS_INP` and `ALLOC_BEM_PARAMS_INP`
 and fill the [input fields](docs/TEB_MSU_variables_description.md#12-tebparams)
 before stepping. The library copies each active cell into its own workspace.
 Coupled callers must migrate the individual arguments and material profiles
@@ -274,11 +279,18 @@ A standalone client links against `libteb.a` to compare the file and text
 configuration readers across all 74 input fields and check repeated reads
 and error locations. It also checks the names, indices and profile widths
 of all 59 development parameter keys against the shared scanner and material
-dimensions. Instrumented API copies check both inter-step memory
+dimensions. A second host compares mapped and explicit trajectories with
+the same library and checks missing or invalid maps. Instrumented API
+copies check both inter-step memory
 loads and their deliberate removal. `--quick` reduces the main size matrix.
 `--exe` uses an existing matching build. For executable-only tests,
-`--skip-memory-probe` skips both compiled checks. All generated files stay
+`--skip-memory-probe` skips all compiled probes. All generated files stay
 below `--out-root`. An unexpected process failure or FPE fails the suite.
+
+For a mid-run `permute_step` in the block test, keep the active window
+unchanged under reversal, for example by using the full block. A cell
+outside the window at step zero has no initialized model state. Moving
+it into the window later can cause a floating-point exception.
 
 ### Comparing the control and development trees
 

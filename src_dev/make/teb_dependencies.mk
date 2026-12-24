@@ -12,7 +12,7 @@
 #      12/2026 -- mvarentsov
 #        Order the shared parser and typed options API in the library.
 #        Build the shared CSV module before the model and offline writers.
-#        Build the parameter reader before the public API and offline host.
+#        Order the parameter reader, host maps and public API.
 #-------------------------------------------------------------------------------
 $(OBJDIR)/teb_csv.o: ../src_common/teb_csv.F90
 
@@ -42,7 +42,17 @@ $(OBJDIR)/teb_params_io.o: src_api/teb_params_io.F90 \
     $(OBJDIR)/teb_geometry.o \
     $(OBJDIR)/urb_aero_params.o
 
+$(OBJDIR)/teb_maps.o: src_api/teb_maps.F90 \
+    $(OBJDIR)/teb_params_io.o \
+    $(OBJDIR)/teb_namelist_literals.o \
+    $(OBJDIR)/modd_teb_optionn.o \
+    $(OBJDIR)/modd_bem_optionn.o \
+    $(OBJDIR)/modd_teb_paramsn.o \
+    $(OBJDIR)/modd_bem_paramsn.o \
+    $(OBJDIR)/modd_surf_par.o
+
 $(OBJDIR)/sfc_teb.o: src_api/sfc_teb.F90 \
+    $(OBJDIR)/teb_maps.o \
     $(OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/modd_bem_paramsn.o \
     $(OBJDIR)/teb_options_io.o \
@@ -58,6 +68,7 @@ $(OBJDIR)/sfc_teb.o: src_api/sfc_teb.F90 \
     $(OBJDIR)/modi_ini_csts.o
 
 $(OBJDIR)/teb_host.o: src_api/teb_host.F90 \
+    $(OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/teb_geometry.o \
     $(OBJDIR)/urb_aero_params.o \
     $(OBJDIR)/circumsolar_rad.o \
@@ -861,6 +872,7 @@ TEB_MODULES_teb_host := teb_host
 TEB_MODULES_teb_log := teb_log
 TEB_MODULES_teb_options_io := teb_options_io
 TEB_MODULES_teb_params_io := teb_params_io
+TEB_MODULES_teb_maps := teb_maps
 TEB_MODULES_urb_aero_params := modi_urb_aero_params
 TEB_MODULES_ahf_traffic_now := ahf_traffic_now
 TEB_MODULES_call_driver := modi_call_driver
@@ -1050,6 +1062,7 @@ COMMON_MODULES := \
     teb_namelist_io \
     teb_options_io \
     teb_params_io \
+    teb_maps \
     wind_profile_wang \
     yomhook
 

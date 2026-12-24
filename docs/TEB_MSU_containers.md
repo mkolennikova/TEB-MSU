@@ -79,8 +79,10 @@ The floor and internal mass share a fixed count of five.
 
 **Public parameter blocks.** In `src_dev` the first four arguments of
 `teb_interface` are `topts, bopts, tparams, bparams`, all required with
-`INTENT(IN)`. Share the options across blocks. Prepare one pair of input
-objects per block, with the same cell order as forcing and state.
+`INTENT(IN)`. Share the options across blocks. Supply both input objects
+with the same number of rows `nparams`. Use `nparams=nvec` for a full
+block in forcing and state order, or `nparams=1` for a template shared by
+all cells. Optional `tmaps` always follows the full host grid.
 The configuration readers below allocate and fill these objects. For
 manual setup, given `nvec` and initialized `topts`, allocate the inputs
 before time integration.
@@ -100,17 +102,18 @@ tparams%XHC_ROOF(:,:) = 1580000.
 tparams%XTC_ROOF(:,:) = 1.15
 ```
 
-`KNVEC` in the allocators is the block length `nvec` already passed to
-`teb_interface`. Use positive counts and one-based arrays. All real inputs
+`KNVEC` in the allocators sets `nparams`. For a template replace `nvec`
+by `1` in both allocation calls. The step still takes the full host
+length `nvec`. Use positive counts and one-based arrays. All real inputs
 use `teb_real_kind`. The optional last argument of `ALLOC_BEM_PARAMS_INP`
 is `KFLOOR_LAYER`, which defaults to five and must equal five.
 
 | Component | Shape | Contents |
 | --- | --- | --- |
-| `TPARAMS%XFAI` | `(nvec,8)` | Eight frontal area indices per cell, in [direction order](TEB_MSU_variables_description.md#24-cbs-and-canopy-wind) |
-| `XHC_*`, `XTC_*`, `XD_*` | `(nvec,nlayer)` | Heat capacity, conductivity and thickness for `ROOF`, `ROAD` and `WALL` in `TPARAMS` and `FLOOR` in `BPARAMS` |
+| `TPARAMS%XFAI` | `(nparams,8)` | Eight frontal area indices per cell, in [direction order](TEB_MSU_variables_description.md#24-cbs-and-canopy-wind) |
+| `XHC_*`, `XTC_*`, `XD_*` | `(nparams,nlayer)` | Heat capacity, conductivity and thickness for `ROOF`, `ROAD` and `WALL` in `TPARAMS` and `FLOOR` in `BPARAMS` |
 | `TPARAMS%XPROXY_PHU_GDN`, `TPARAMS%XPROXY_PHU_GRF` | scalar | Garden and green roof relative humidity shared by the block |
-| All other input fields | `(nvec)` | One value per cell, including the integer `TPARAMS%NUTC_HOUR` |
+| All other input fields | `(nparams)` | One value per input row, including the integer `TPARAMS%NUTC_HOUR` |
 
 **Migrating a coupled caller.** Replace the individual parameter arguments
 with these two input objects and rebuild the caller and library together.
@@ -121,8 +124,9 @@ using `1 - longwave albedo` when starting from `urb_alb_*_th`.
 Supply complete material arrays in place of `material_profiles`
 (`TEB_MATERIAL_PROFILES_t`), flat property arguments and optional `urb_d_*`
 vectors. A common roof profile can be assigned with
-`tparams%XD_ROOF(:,:) = SPREAD(depths, 1, nvec)`. The API always expects
-the resolved fields, including eight values of FAI per cell.
+`tparams%XD_ROOF(:,:) = SPREAD(depths, 1, nparams)`. For a mapped
+profile, fill the entire input row with `-1`. All profile arrays keep
+their full second dimension.
 
 Remove `teb_nroof_layer`, `teb_nroad_layer`, `teb_nwall_layer` and
 `teb_nfloor_layer` from `teb_interface` calls. Set the corresponding
@@ -168,7 +172,7 @@ index where applicable.
   material layer counts still require explicit thicknesses.
 * The positive `nvec` argument sets the input grid. The library leaves
   `&teboffline` controls to the driver. A read with `nvec=1` produces
-  one row. A larger step requires a matching block of inputs.
+  a template that can be reused across blocks of different lengths.
 * Both routines initialize physical constants before checking geometry
   and replace previous allocations, even if the block or layer counts
   change. They leave state initialization, external surface data and
@@ -210,6 +214,55 @@ Hosts that set the former `CTYPE_Z0_TOWN` or `CTYPE_ZD_TOWN` fields directly
 must use the [parsed town rules](#52-topts--teb-options-teb_options_t-33-param--3-reserved)
 or initialize the options with one of the public readers.
 
+**Host maps.** In `src_dev`, `USE sfc_teb, ONLY: TEB_MAPS_t` imports the
+[host map container](../src_dev/src_api/teb_maps.F90). The final optional
+argument `tmaps` of `teb_interface` supplies local spatial fields for the
+[requested keys](TEB_MSU_variables_description.md#21-input-rules).
+The reader needs only the configuration. For example, an `&tebparams`
+group with `urb_h_bld=-1, teb_fai=-1` can be read once for a common
+template. A host with `height(nvec)` and `fai(nvec,8)` can then prepare
+one block as follows.
+
+```fortran
+USE sfc_teb, ONLY: TEB_MAPS_t
+! In the host declaration section
+TYPE(TEB_MAPS_t) :: maps
+INTEGER :: ih, ifai
+
+! Register once with the layer counts used to read the inputs.
+CALL maps%INIT(topts)
+CALL maps%REGISTER('urb_h_bld', 1, ih)
+CALL maps%REGISTER('teb_fai', 8, ifai)
+CALL maps%ALLOCATE_DATA(nvec)
+maps%XDATA(:,ih)          = height
+maps%XDATA(:,ifai:ifai+7) = fai
+! Include tmaps=maps in each teb_interface call for this block.
+! Release when the host no longer needs these maps.
+CALL maps%FINALIZE()
+```
+
+* `INIT` clears previous storage and records the material dimensions.
+  `REGISTER` takes a case-insensitive key without subscripts, a column
+  count and the returned one-based first column. Columns are contiguous
+  in registration order. Use one column per cell value. A profile accepts
+  one column for an isotropic or uniform value, or its complete width.
+  Unknown, excluded, duplicate and conflicting registrations fail at setup.
+  Register only one longwave representation per surface.
+* `NSTART(:)` and `NCOUNT(:)` hold the first column and width in field
+  order, both zero for an absent map. Treat these tables and `NCOLS` as
+  read-only. `ALLOCATE_DATA(nvec)` closes registration and fills
+  `XDATA(nvec,NCOLS)` with `teb_undef`. Repeating it resizes and clears
+  the data while preserving the layout. Use `INIT` to change the layout
+  or material dimensions. `FINALIZE` releases the host's map storage.
+* Fill rows in the current order of host state and forcing, including
+  positions outside the urban mask. Only requested active values are read.
+  A host can reuse the layout and replace local data between blocks.
+  In an MPI host, recreate the same registration order on each rank and
+  fill local rows there. The library performs no communication and keeps
+  no references to the host arrays. Restore the inputs and maps in the
+  host when resuming. The offline driver omits `tmaps` and its checkpoint
+  format is unchanged.
+
 **Physical parameter input.** The `src_dev` library and offline host share
 [`TEB_PARAMS_IO`](../src_dev/src_api/teb_params_io.F90). `TEB_SCAN_PARAMS`
 checks the required group before allocation. `TEB_PARAMS_FROM_ITEMS` fills
@@ -220,8 +273,8 @@ single-cell setup.
 
 In `src_dev`, `TEB_INPUT_FIELDS` binds each of the 59 active `&tebparams`
 keys to its destination once. Its generic `FIELD` calls visit every key in
-the same order when reading independent values, applying profiles or
-inspecting the layout. The first pass includes the three temporary thermal
+the same order when reading independent values, applying profiles,
+inspecting the layout and resolving requests. The first pass includes the three temporary thermal
 albedos. The second pass uses the geometric FAI where the file leaves a
 cell unspecified. A key keeps its index when the input order, block size,
 active schemes or layer counts change. Indices are local to a library
@@ -235,8 +288,12 @@ The routine allocates three one-dimensional results in traversal order.
 `integer` and `cell` identify a shared real, a shared integer and a real
 per cell. Their integer `widths` are one. The forms `layer` and `direction`
 use the corresponding material layer count and eight FAI sectors.
-Inspection uses temporary one-cell inputs and leaves the host blocks
-and physics workspace untouched.
+The optional fifth result `links` is an allocatable integer vector.
+Zero excludes a key from registration. Other entries identify the same
+key or its conflicting longwave alternative. Inspection uses temporary
+one-cell inputs and leaves the host blocks and physics workspace untouched.
+Registration resolves names during setup. The time step uses the field
+indices without looking up names or allocating a block of parameters.
 
 The shared `get_parameter` in `TEB_NAMELIST_IO` expands real scalars or
 checks each `(:)` list against the input size. In `src_dev`, independent
@@ -246,7 +303,12 @@ watering. The reader resolves thermal albedo and emissivity, preserves
 and fills omitted indoor temperatures from local cooling targets.
 It derives the default FAI from each cell's geometry, applies common
 profiles before cell overrides and checks neutral town lengths with the
-resulting FAI. Both trees use `read_profile_values` for the
+resulting FAI. With mapped geometry, the reader leaves an omitted FAI
+at `teb_undef` until the geometry is available. A requested thermal albedo
+is stored internally as `1 - (-1)` in `XEMIS_*`, distinct from `-1` for
+requested emissivity. The reader and the step use the same conversions.
+Map columns always contain physical values in the registered key's units.
+Both trees use `read_profile_values` for the
 [profile forms](TEB_MSU_variables_description.md#21-input-rules).
 
 **Offline forcing.** Both drivers call `read_forcing_namelist` in
@@ -302,7 +364,7 @@ Layer procedures:
 | `TEB_HOST_ENSURE(KNVEC, KROOF, KROAD, KWALL, KFLOOR)` | Allocate the per-thread workspace on demand. Recreate it when layer counts change. |
 | `TEB_PARAMS_COPY_COLUMN`, `BEM_PARAMS_COPY_COLUMN` | Copy one complete input row from a host block to the parent component of the corresponding workspace object. |
 | `TEB_FILL_PANEL_IRRIG(TCOL)` | Copy the panel fraction and five watering inputs from the active column to `TPN` and `TIR`. |
-| `TEB_COMPUTE_DERIVED(TOPTS, TPARAMS, BPARAMS)` | Derive outdoor geometry and neutral town lengths, check the lengths and call `BEM_MORPHO` for building geometry and indoor view factors. |
+| `TEB_COMPUTE_DERIVED(TOPTS, TPARAMS, BPARAMS, KHOST)` | Derive outdoor geometry and neutral town lengths, check the lengths at `KHOST=[iblock,i]` and call `BEM_MORPHO` for building geometry and indoor view factors. |
 | `TEB_FILL_FORCING(KSTART, KEND, …)` | Load the UTC timestamp and atmospheric inputs and compute derived quantities in `FORC`. |
 | `TEB_FILL_EXT(KSTART, KEND, PDT, …)` | Load garden and greenroof state, fluxes and external ratios into `EXT`. Convert runoff to a rate (`/PDT`). |
 | `TEB_BIND_STATE(KSTART, KEND, …)` | Copy host state into the `TSTATE`/`BSTATE` window |
@@ -344,17 +406,24 @@ workspace owner releases them, before releasing the parent components.
 
 **Population.** `CHECK_INPUT_SHAPES` checks allocation, lower bounds and
 extents for every array, even for an empty window or a fully masked block.
-For each active urban cell `i`, `teb_interface` then performs three steps.
+When `tmaps` is present, `CHECK` validates its layout and data dimensions
+once per block. For each active urban cell `i`, `teb_interface` then
+performs four steps.
 
-1. `TEB_PARAMS_COPY_COLUMN(TCOL%TEB_PARAMS_INP_t, 1, tparams, i)` and the
+1. Select input row `isrc=1` for a shared template and `isrc=i` otherwise.
+   `TEB_PARAMS_COPY_COLUMN(TCOL%TEB_PARAMS_INP_t, 1, tparams, isrc)` and the
    corresponding BEM call copy all 74 input fields by value, including
    complete profiles. These public helpers take distinct, already allocated
    objects with matching layer counts and valid destination and source
    indices. They leave other rows untouched and perform no allocation.
    The TEB copy also replaces the two scalar humidities of the destination
    block. Use a common humidity pair for all cells of a given block.
-2. `TEB_FILL_EXT` copies the host surface data into `EXT`.
-   `RESOLVE_VEG_PROPERTIES` replaces each `-1` in the working column
+2. `TEB_APPLY_INPUT_MAPS` resolves requested inputs in `TCOL` and `BCOL`
+   using row `i` of the local data. With `tmaps` omitted, it still reports
+   an active request. It checks completed geometry, BEM and road watering
+   values and derives any deferred FAI. Host input objects remain unchanged.
+3. `TEB_FILL_EXT` copies the host surface data into `EXT`.
+   `RESOLVE_VEG_PROPERTIES` replaces each vegetation `-1` in the working column
    with the selected host value and validates the six properties.
    Both trees check the [azimuth and sensible heat limits](TEB_MSU_variables_description.md#21-input-rules)
    before calling the driver. API errors identify the key, block and cell.
@@ -363,7 +432,7 @@ For each active urban cell `i`, `teb_interface` then performs three steps.
    scalar humidities must be finite and in `(0, 1]`. The
    [building checks](#56-bparams--bem-parameters-bem_params_t-43-param)
    apply to the same cell. `TEB_FILL_PANEL_IRRIG` fills `TPN` and `TIR`.
-3. `TEB_COMPUTE_DERIVED` fills the extensions for both `DEF` and `BEM`.
+4. `TEB_COMPUTE_DERIVED` fills the extensions for both `DEF` and `BEM`.
    `WINDOW_DATA` writes window properties to `BSTATE` before state binding.
    `CALL_DRIVER` and downstream physics receive the shared options and
    the completed one-cell parameter objects with `INTENT(IN)`.
@@ -525,13 +594,14 @@ run_teb_offline
   → offline host              emulator initialization and block copies
   → host CSV initialization   LOGOPTS → TEB_LOG_SELECT → TEB_LOG_INIT
   → first forcing at step 0   BPARAMS cold-start inputs → host indoor state
-  → teb_interface (src_api/sfc_teb.F90)   four read-only inputs
+  → teb_interface (src_api/sfc_teb.F90)   four required inputs, optional host maps
       → block/layer validation; ivstart:ivend mask, sa_uc>0
       → TEB_LOG_AT_CADENCE(ntstep)   one decision for all blocks of the step
       → INI_CSTS             physical constants
       → TEB_HOST_ENSURE(1,…) allocate workspace on demand
       → loop over urban columns i:
-          → TEB_PARAMS_COPY_COLUMN, BEM_PARAMS_COPY_COLUMN   i → 1
+          → TEB_PARAMS_COPY_COLUMN, BEM_PARAMS_COPY_COLUMN   isrc → 1
+          → TEB_APPLY_INPUT_MAPS     resolve requests using host row i
           → TEB_FILL_EXT         EXT ← external surfaces of column i
           → RESOLVE_VEG_PROPERTIES   resolve six properties in TCOL
           → CHECK_COLUMN_INPUTS  active values and complete profiles
@@ -561,7 +631,7 @@ Paths by quantity kind:
 | Kind | Path | Writer | Reader |
 | --- | --- | --- | --- |
 | Options `TOPTS/BOPTS` | `&tebopts` → library reader → `teb_interface` → `CALL_DRIVER` → `TEB_GARDEN` | Library reader, once at host initialization | Physics, logging and offline surface emulator |
-| Parameters `TPARAMS/BPARAMS` | Host block → `*_PARAMS_COPY_COLUMN` → `TEB_COMPUTE_DERIVED` → `CALL_DRIVER` | Host for inputs, TEB and `BEM_MORPHO` for derived fields | `WINDOW_DATA` and physics |
+| Parameters `TPARAMS/BPARAMS` | Host inputs → `*_PARAMS_COPY_COLUMN` → `TEB_APPLY_INPUT_MAPS` → `TEB_COMPUTE_DERIVED` → `CALL_DRIVER` | Host for inputs, TEB and `BEM_MORPHO` for derived fields | `WINDOW_DATA` and physics |
 | Panel and irrigation inputs `TPN/TIR` | `TPARAMS` → `TEB_FILL_PANEL_IRRIG` → `CALL_DRIVER` → `TEB_GARDEN` | Host for each active column | Physics |
 | State `TSTATE/BSTATE` | Host → `TEB_BIND_STATE` → `CALL_DRIVER` → `TEB_GARDEN` → `TEB_UNBIND_STATE` → host | Host and physics | Physics and `TEB_LOG_EMIT` |
 | Diagnostics `DMT` | `TEB_HOST_ENSURE` allocation → `CALL_DRIVER` → `TEB_GARDEN` | Physics: `TEB_GARDEN` and its subroutines | `TEB_LOG_EMIT` (CSV), `CALL_DRIVER` (aggregates) |
@@ -705,7 +775,8 @@ any selected stability corrections. The roof wind calculation and
 The `src_dev` configuration readers and `src_ctrl` driver use
 `TEB_DEFAULT_FAI` from `src_common/teb_geometry.F90`
 for [missing frontal area indices](TEB_MSU_variables_description.md#24-cbs-and-canopy-wind).
-The step API expects all eight directions in `TPARAMS%XFAI(i,:)`.
+After any requested substitution or deferred geometry calculation, all
+eight directions must be positive in the working column.
 
 `TPARAMS%NUTC_HOUR(i)` is the integer traffic time offset for cell `i`.
 The configuration reader broadcasts the scalar `teb_utc_hour` in `&tebparams`
@@ -891,7 +962,7 @@ No previous solar time is stored. The host interface is unchanged.
 
 | Procedure | File | Arguments |
 | --- | --- | --- |
-| `teb_interface` | `src_api/sfc_teb.F90` | **142** (95 required + 44 OPTIONAL OUT + 2 OPTIONAL IN + 1 OPTIONAL INOUT). Each ratio array is required for the corresponding `EXT` ratio rule. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
+| `teb_interface` | `src_api/sfc_teb.F90` | **143** (95 required + 44 OPTIONAL OUT + 3 OPTIONAL IN + 1 OPTIONAL INOUT). The final `tmaps` supplies requested spatial inputs. Each ratio array is required for the corresponding `EXT` ratio rule. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
 | `CALL_DRIVER` | `src_driver/call_driver.F90` | **24** = 10 transient + 2 host-export + 1 host-state + 11 containers |
 | `TEB_GARDEN` | `src_teb/teb_garden.F90` | **27** = 2 indices + 11 containers + 5 flags/strings + 4 coupling coefficients + 1 `KSW` + 2 (`PH_TRAFFIC`, `PTSTEP`) + 2 conductances (`PCH_GD`, `PCD_GD`) |
 
@@ -905,11 +976,11 @@ Five `TEB_GARDEN` flags/strings (`OGREENROOF_EXT`, `HIMPLICIT_WIND`, `PBEM_AC`, 
 
 | Bench | Check |
 | --- | --- |
-| `python_tests/check_offline_block.py` | A standalone client checks all 74 input fields from the file and text configuration readers, coverage and order of the 59 keys, profile widths, repeated reads and error locations. The full suite also covers host blocks, permutations, masks, state and restart. |
+| `python_tests/check_offline_block.py` | A standalone client checks all 74 input fields from the file and text configuration readers, coverage and order of the 59 keys, profile widths, repeated reads and error locations. A second host checks map registration and compares mapped and explicit trajectories. The suite also covers permutations, masks, state and restart. |
 | `python_tests/check_diag_container.py` | Four matching lists (`DMT`, `NULLIFY`, `ALLOCATE`, `DEALLOCATE`) of 247 fields, including `TEB_CBS_BRANCH_t` components for both instances (`CAN`, `ATM`) |
 | `python_tests/check_diag_producers.py` | Producer for each flat/two-level `DMT` field (`CAN%…`/`ATM%…`): direct assignment or `INTENT(OUT/INOUT)` dummy (legacy `!OUT`); `= XUNDEF` is not a producer; `XIRRIG_GARDEN` is `reserved` |
 | `python_tests/container_fields_inventory.py` | Classifies 239 fields across ten containers. Checks the parameter type hierarchy, arrays, scalar humidities and complete copies of every input row. The CSV columns `type` and `declared_in` identify the full container type and the declaring type. `--strict` rejects unused fields outside the reserved category. `--enforce-param` checks assignments by declaring type, including the outputs of `URB_AERO_PARAMS`. It also requires a writer for each `TPARAMS` and `BPARAMS` field. |
-| `python_tests/call_signature_inventory.py` | Checks the four read-only inputs of `teb_interface` and the offline call. Classifies `CALL_DRIVER` arguments as `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 24`) |
+| `python_tests/call_signature_inventory.py` | Checks the four required input containers, the final optional `tmaps` and its omission in the offline call. Classifies `CALL_DRIVER` arguments as `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 24`) |
 | `python_tests/container_ab_compare.py` | Two binaries on `tests/CAPITOUL`: bitwise field-by-field CSV comparison, header, row count and SHA-256 |
 | `python_tests/container_ab_matrix.py` | Same across configurations; `--set`: `base` — 13 namelist configurations (BEM, garden/roof modes, panels, CBS); `ext` — 13 container-coverage configurations (3/50 m forcing heights, roof `EXT_NEU`, both external surfaces, CBS at `urb_h_bld` 10/40 and `urb_h2w` 0.1/0.3/0.5/0.75, external garden + CBS); `opt` — 3; `all` — 29. Physics compared by column name, `RUNOFF_*` and `EMU_*` against separate candidate files; summaries `summary_matrix.csv` / `summary_matrix_<set>.csv` |
 | `python_tests/bem_option_sensitivity.py` | BEM option sensitivity and A/B. Each option uses two namelists (off/on) and four runs (ref/new × off/on). Checks bitwise candidate/reference equality for the same namelist and a material off/on response in observed columns (`max_rel > 1e-6`, excluding 1 ulp artifacts). Covers shading (`teb_lshade`), air conditioning (`teb_lbem_ac`) and ventilation (`teb_ctype_natvent` set to `AUTO` or `MECH`). Writes `bem_sensitivity/summary_bem_sensitivity.csv`. |

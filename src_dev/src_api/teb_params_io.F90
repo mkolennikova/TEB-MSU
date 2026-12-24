@@ -10,7 +10,8 @@
 !!**  METHOD
 !!    ------
 !!    Keep both groups' source locations until cross-checks are complete.
-!!    Resolve the parameters on the input grid, before masking or packing.
+!!    Check explicit values on the input grid. Resolve requests only for
+!!    active host cells, using the same field order as the reader.
 !!    The offline host supplies its own freshly allocated block and retains
 !!    the original thermal albedos for diagnostics and checkpoints.
 !!
@@ -22,8 +23,11 @@
 !!        input decoding, dependent defaults and physical checks.
 !!        Share one ordered field traversal across input decoding and
 !!        inspection of cell, layer and direction dimensions.
+!!        Retain map requests on input and resolve them only in the active
+!!        column before geometry and physics are evaluated.
 !-------------------------------------------------------------------------------
 MODULE TEB_PARAMS_IO
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, check_items, line_of, supplied, fail, &
                            get_parameter, check_road_and_heat, read_profile_values, check_values, check_geometry, &
                            check_roughness, check_building, check_irrigation, check_surface, check_vegetation, &
@@ -41,12 +45,31 @@ USE TEB_GEOMETRY, ONLY: TEB_DEFAULT_FAI
 USE MODI_URB_AERO_PARAMS, ONLY: URB_AERO_PARAMS
 IMPLICIT NONE
 PRIVATE
-PUBLIC :: teb_read_config, teb_parse_config
+PUBLIC :: teb_read_config, teb_parse_config, TEB_APPLY_INPUT_MAPS
 PUBLIC :: TEB_SCAN_PARAMS, TEB_PARAMS_FROM_ITEMS, TEB_SET_EMISSIVITY, TEB_INPUT_INFO
 !
 INTEGER, PARAMETER :: INSPECT_FIELDS = 1 ! Count or describe the active dev key set
 INTEGER, PARAMETER :: READ_CELLS     = 2 ! Decode scalar and cell inputs
 INTEGER, PARAMETER :: READ_PROFILES  = 3 ! Apply base profiles and cell overrides
+INTEGER, PARAMETER :: APPLY_MAPS     = 4 ! Resolve one host row in a copied column
+!
+REAL, PARAMETER :: XMAP = -1. ! Explicit request in a field with a nonnegative physical range
+! Thermal albedo and emissivity share one stored emissivity. The usual
+! complement distinguishes their requests, including after a restart.
+REAL, PARAMETER :: XMAP_TH = 1. - XMAP
+!
+! Field roles determine eligibility and handling, independently of key order.
+INTEGER, PARAMETER :: LOCAL_ONLY = 0 ! Includes signed fields, cold start and vegetation handled by EXT
+INTEGER, PARAMETER :: CELL_MAP   = 1 ! Ordinary cell value or profile
+INTEGER, PARAMETER :: SOLAR_ALB  = 2 ! Shortwave albedo
+INTEGER, PARAMETER :: THERM_ALB  = 3 ! Thermal albedo, paired with the next emissivity
+INTEGER, PARAMETER :: EMISSIVITY = 4 ! Emissivity, paired with the previous thermal albedo
+INTEGER, PARAMETER :: BEM_ONLY   = 5 ! Infiltration or ventilation with BEM
+INTEGER, PARAMETER :: COOL_ONLY  = 6 ! Cooling COP with active air conditioning
+INTEGER, PARAMETER :: HEAT_ONLY  = 7 ! Heating capacity with FINCAP
+INTEGER, PARAMETER :: IRRIG_ONLY = 8 ! Road watering schedule or amount
+INTEGER, PARAMETER :: ROUGHNESS  = 9 ! Positive momentum roughness length
+INTEGER, PARAMETER :: FAI_SOURCE =10 ! Geometry needed by the default FAI
 
 CONTAINS
 
@@ -153,13 +176,13 @@ ext_gr=TEB_EXTERNAL_SURFACE(topts%LGREENROOF,topts%CTYPE_GREENROOF)
 CALL vegetation_defaults(ext_gd,tparams%XZ0_GD,tparams%XALB_GD,tparams%XEMIS_GD,gd_def)
 CALL vegetation_defaults(ext_gr,tparams%XZ0_GR,tparams%XALB_GR,tparams%XEMIS_GR,gr_def)
 CALL TEB_INPUT_FIELDS(READ_CELLS,tparams,bparams,path,a,alb_rf,alb_rd,alb_wl)
-CALL check_parameter_values(path,a,o,topts,bopts,tparams,bparams)
+CALL check_parameter_values(path,a,o,topts,bopts,tparams,bparams,missing=XMAP)
 !
 !*    2.    Keep the original albedo to avoid rounding in diagnostic output.
 !
-CALL check_surface(path,a,'rf',tparams%XALB_ROOF,tparams%XEMIS_ROOF,alb_rf,0.03)
-CALL check_surface(path,a,'rd',tparams%XALB_ROAD,tparams%XEMIS_ROAD,alb_rd,0.04)
-CALL check_surface(path,a,'wl',tparams%XALB_WALL,tparams%XEMIS_WALL,alb_wl,0.03)
+CALL check_surface(path,a,'rf',tparams%XALB_ROOF,tparams%XEMIS_ROOF,alb_rf,0.03,missing=XMAP)
+CALL check_surface(path,a,'rd',tparams%XALB_ROAD,tparams%XEMIS_ROAD,alb_rd,0.04,missing=XMAP)
+CALL check_surface(path,a,'wl',tparams%XALB_WALL,tparams%XEMIS_WALL,alb_wl,0.03,missing=XMAP)
 CALL TEB_SET_EMISSIVITY(tparams,alb_rf,alb_rd,alb_wl)
 IF (PRESENT(rf_th)) rf_th=alb_rf
 IF (PRESENT(rd_th)) rd_th=alb_rd
@@ -231,14 +254,16 @@ tparams%XTC_WALL          = 1.15
 END SUBROUTINE set_namelist_defaults
 
 !-------------------------------------------------------------------------------
-SUBROUTINE TEB_INPUT_INFO(topts,keys,forms,widths)
+SUBROUTINE TEB_INPUT_INFO(topts,keys,forms,widths,links)
 ! Return the ordered &tebparams fields for the selected layer counts.
 ! Use a single input cell to obtain actual profile extents. No model state,
 ! forcing or namelist text is needed. Local allocatables expire on return.
-TYPE(TEB_OPTIONS_t), INTENT(IN)                :: topts     ! Material layer counts
-CHARACTER(LEN=32), ALLOCATABLE, INTENT(OUT)    :: keys(:)   ! Lowercase keys in traversal order
-CHARACTER(LEN=12), ALLOCATABLE, INTENT(OUT)    :: forms(:)  ! scalar, integer, cell, layer or direction
-INTEGER, ALLOCATABLE, INTENT(OUT)              :: widths(:) ! Components per cell, one for non-profiles
+TYPE(TEB_OPTIONS_t), INTENT(IN)             :: topts     ! Material layer counts
+CHARACTER(LEN=32), ALLOCATABLE, INTENT(OUT) :: keys(:)   ! Lowercase keys in traversal order
+CHARACTER(LEN=12), ALLOCATABLE, INTENT(OUT) :: forms(:)  ! scalar, integer, cell, layer or direction
+INTEGER, ALLOCATABLE, INTENT(OUT)           :: widths(:) ! Components per cell, one for non-profiles
+INTEGER, OPTIONAL, ALLOCATABLE, INTENT(OUT) :: links(:)  ! Zero for local inputs, own index for maps,
+                                                         ! or the competing longwave key's index
 !
 TYPE(TEB_PARAMS_INP_t) :: tparams ! One cell with the requested roof, road and wall dimensions
 TYPE(BEM_PARAMS_INP_t) :: bparams ! Corresponding building inputs
@@ -248,11 +273,31 @@ CALL ALLOC_TEB_PARAMS_INP(tparams,1,topts%NROOF_LAYER,topts%NROAD_LAYER,topts%NW
 CALL ALLOC_BEM_PARAMS_INP(bparams,1,topts%NFLOOR_LAYER)
 CALL TEB_INPUT_FIELDS(INSPECT_FIELDS,tparams,bparams,nfields=n)
 ALLOCATE(keys(n),forms(n),widths(n))
-CALL TEB_INPUT_FIELDS(INSPECT_FIELDS,tparams,bparams,keys=keys,forms=forms,widths=widths)
+IF (PRESENT(links)) ALLOCATE(links(n))
+CALL TEB_INPUT_FIELDS(INSPECT_FIELDS,tparams,bparams,keys=keys,forms=forms,widths=widths,links=links)
 END SUBROUTINE TEB_INPUT_INFO
 
 !-------------------------------------------------------------------------------
-SUBROUTINE TEB_INPUT_FIELDS(mode,tparams,bparams,path,a,alb_rf,alb_rd,alb_wl,nfields,keys,forms,widths)
+SUBROUTINE TEB_APPLY_INPUT_MAPS(block,cell,topts,bopts,tparams,bparams,starts,counts,data)
+! Resolve only requested maps in a one-cell working copy. A call without
+! the three map arrays still diagnoses any unsatisfied request.
+INTEGER, INTENT(IN)                   :: block     ! Host block for diagnostics
+INTEGER, INTENT(IN)                   :: cell      ! Row of the host data, independent of the template
+TYPE(TEB_OPTIONS_t), INTENT(IN)       :: topts     ! Active surfaces and building model
+TYPE(BEM_OPTIONS_t), INTENT(IN)       :: bopts     ! Active HVAC components
+TYPE(TEB_PARAMS_INP_t), INTENT(INOUT) :: tparams   ! Resolve outdoor requests and deferred FAI
+TYPE(BEM_PARAMS_INP_t), INTENT(INOUT) :: bparams   ! Resolve building requests, retaining initial inputs
+INTEGER, OPTIONAL, INTENT(IN)         :: starts(:) ! First column by field, absent without maps
+INTEGER, OPTIONAL, INTENT(IN)         :: counts(:) ! Columns per field, supplied with starts
+REAL, OPTIONAL, INTENT(IN)            :: data(:,:) ! Physical values (host row, column), supplied with starts
+!
+CALL TEB_INPUT_FIELDS(APPLY_MAPS,tparams,bparams,topts=topts,bopts=bopts,host_cell=[block,cell], &
+                      starts=starts,counts=counts,data=data)
+END SUBROUTINE TEB_APPLY_INPUT_MAPS
+
+!-------------------------------------------------------------------------------
+SUBROUTINE TEB_INPUT_FIELDS(mode,tparams,bparams,path,a,alb_rf,alb_rd,alb_wl,nfields,keys,forms,widths,links, &
+                            topts,bopts,host_cell,starts,counts,data)
 !
 !!    PURPOSE
 !!    -------
@@ -263,26 +308,42 @@ SUBROUTINE TEB_INPUT_FIELDS(mode,tparams,bparams,path,a,alb_rf,alb_rd,alb_wl,nfi
 !!    ------
 !     Count or describe fields without reading data. Decode independent
 !     inputs first, then apply profiles after the geometric FAI is known.
+!     For a host call, resolve maps with the same visitor in the copied
+!     column and recheck dependent values before deriving geometric FAI.
 !     The local index always advances, even for an absent key.
 !
 !*    0.1   Arguments
 !
-INTEGER, INTENT(IN)                         :: mode      ! INSPECT_FIELDS, READ_CELLS or READ_PROFILES
-TYPE(TEB_PARAMS_INP_t), INTENT(INOUT)        :: tparams   ! Outdoor inputs, unchanged on inspection
-TYPE(BEM_PARAMS_INP_t), INTENT(INOUT)        :: bparams   ! Building inputs, unchanged on inspection
-CHARACTER(LEN=*), OPTIONAL, INTENT(IN)       :: path      ! Source label when decoding assignments
-TYPE(NML_ASSIGNMENT), OPTIONAL, INTENT(IN)   :: a(:)      ! Omit to inspect the field list
-REAL, OPTIONAL, INTENT(INOUT)                :: alb_rf(:) ! First pass only, roof thermal albedo
-REAL, OPTIONAL, INTENT(INOUT)                :: alb_rd(:) ! First pass only, road thermal albedo
-REAL, OPTIONAL, INTENT(INOUT)                :: alb_wl(:) ! First pass only, wall thermal albedo
-INTEGER, OPTIONAL, INTENT(OUT)               :: nfields   ! Total field count if requested
-CHARACTER(LEN=*), OPTIONAL, INTENT(OUT)      :: keys(:)   ! Optional field names by index
-CHARACTER(LEN=*), OPTIONAL, INTENT(OUT)      :: forms(:)  ! Input forms, supplied with keys
-INTEGER, OPTIONAL, INTENT(OUT)               :: widths(:) ! Profile widths, supplied with keys
+INTEGER, INTENT(IN)                        :: mode         ! Inspect, read cells, read profiles or apply maps
+TYPE(TEB_PARAMS_INP_t), INTENT(INOUT)      :: tparams      ! Outdoor inputs, unchanged on inspection
+TYPE(BEM_PARAMS_INP_t), INTENT(INOUT)      :: bparams      ! Building inputs, unchanged on inspection
+CHARACTER(LEN=*), OPTIONAL, INTENT(IN)     :: path         ! Source label when decoding assignments
+TYPE(NML_ASSIGNMENT), OPTIONAL, INTENT(IN) :: a(:)         ! Omit to inspect the field list
+REAL, OPTIONAL, INTENT(INOUT)              :: alb_rf(:)    ! First pass only, roof thermal albedo
+REAL, OPTIONAL, INTENT(INOUT)              :: alb_rd(:)    ! First pass only, road thermal albedo
+REAL, OPTIONAL, INTENT(INOUT)              :: alb_wl(:)    ! First pass only, wall thermal albedo
+INTEGER, OPTIONAL, INTENT(OUT)             :: nfields      ! Total field count if requested
+CHARACTER(LEN=*), OPTIONAL, INTENT(OUT)    :: keys(:)      ! Optional field names by index
+CHARACTER(LEN=*), OPTIONAL, INTENT(OUT)    :: forms(:)     ! Input forms, supplied with keys
+INTEGER, OPTIONAL, INTENT(OUT)             :: widths(:)    ! Profile widths, supplied with keys
+INTEGER, OPTIONAL, INTENT(OUT)             :: links(:)     ! Registration constraints, omitted for ordinary inspection
+TYPE(TEB_OPTIONS_t), OPTIONAL, INTENT(IN)  :: topts        ! Required for APPLY_MAPS, common surface switches
+TYPE(BEM_OPTIONS_t), OPTIONAL, INTENT(IN)  :: bopts        ! Required for APPLY_MAPS, active HVAC components
+INTEGER, OPTIONAL, INTENT(IN)              :: host_cell(2) ! Block and active cell for APPLY_MAPS
+INTEGER, OPTIONAL, INTENT(IN)              :: starts(:)    ! First data column by key, absent without maps
+INTEGER, OPTIONAL, INTENT(IN)              :: counts(:)    ! Component counts paired with starts
+REAL, OPTIONAL, INTENT(IN)                 :: data(:,:)    ! Local (cell, column) data paired with starts
 !
 !*    0.2   Local variables
 !
 INTEGER :: k          ! One-based position in this traversal
+INTEGER :: i          ! Active host row during substitution
+LOGICAL :: mapped     ! At least one input came from a host map
+LOGICAL :: derive_fai ! At least one input to the geometric FAI was mapped
+LOGICAL :: bem        ! Building model enabled
+LOGICAL :: cooling    ! BEM cooling active
+LOGICAL :: heating    ! Finite-capacity heating active
+TYPE(NML_ASSIGNMENT) :: none(0) ! Validation without a namelist location
 !
 INTERFACE FIELD
   PROCEDURE :: cell_field, scalar_field, integer_field, profile_field
@@ -291,60 +352,65 @@ END INTERFACE FIELD
 !*    1.    The order below defines the indices within this library version.
 !
 k=0
+IF(mode==APPLY_MAPS) THEN
+  i=host_cell(2)
+  mapped=.FALSE.
+  derive_fai=.FALSE.
+  bem=topts%CBEM=='BEM'
+  cooling=bem .AND. bopts%LBEM_AC
+  heating=bem .AND. bopts%CHEAT_COIL=='FINCAP'
+END IF
 CALL FIELD('urb_h_bld',            TPARAMS%XBLD_HEIGHT)
-CALL FIELD('urb_fr_bld',           TPARAMS%XBLD)
+CALL FIELD('urb_fr_bld',           TPARAMS%XBLD, FAI_SOURCE)
 CALL FIELD('fr_garden',            TPARAMS%XGARDEN)
-CALL FIELD('urb_h2w',              TPARAMS%XCAN_HW_RATIO)
+CALL FIELD('urb_h2w',              TPARAMS%XCAN_HW_RATIO, FAI_SOURCE)
 CALL FIELD('teb_road_dir',         TPARAMS%XROAD_DIR)
-CALL FIELD('teb_ti_bld_init',      BPARAMS%XTI_BLD_INIT)
-CALL FIELD('teb_qi_bld_init',      BPARAMS%XQI_BLD_INIT)
+CALL FIELD('teb_ti_bld_init',      BPARAMS%XTI_BLD_INIT, LOCAL_ONLY)
+CALL FIELD('teb_qi_bld_init',      BPARAMS%XQI_BLD_INIT, LOCAL_ONLY)
 
-CALL FIELD('urb_alb_rf_so',        TPARAMS%XALB_ROOF)
-CALL FIELD('urb_alb_rf_th',        alb_rf)
-CALL FIELD('urb_emis_rf',          TPARAMS%XEMIS_ROOF)
-CALL FIELD('urb_alb_rd_so',        TPARAMS%XALB_ROAD)
-CALL FIELD('urb_alb_rd_th',        alb_rd)
-CALL FIELD('urb_emis_rd',          TPARAMS%XEMIS_ROAD)
-CALL FIELD('urb_alb_wl_so',        TPARAMS%XALB_WALL)
-CALL FIELD('urb_alb_wl_th',        alb_wl)
-CALL FIELD('urb_emis_wl',          TPARAMS%XEMIS_WALL)
+CALL FIELD('urb_alb_rf_so',        TPARAMS%XALB_ROOF, SOLAR_ALB)
+CALL longwave('urb_alb_rf_th', 'urb_emis_rf', TPARAMS%XEMIS_ROOF, alb_rf)
+CALL FIELD('urb_alb_rd_so',        TPARAMS%XALB_ROAD, SOLAR_ALB)
+CALL longwave('urb_alb_rd_th', 'urb_emis_rd', TPARAMS%XEMIS_ROAD, alb_rd)
+CALL FIELD('urb_alb_wl_so',        TPARAMS%XALB_WALL, SOLAR_ALB)
+CALL longwave('urb_alb_wl_th', 'urb_emis_wl', TPARAMS%XEMIS_WALL, alb_wl)
 
 CALL FIELD('teb_frac_gz',          BPARAMS%XGR)
-CALL FIELD('teb_tcool_target',     BPARAMS%XTCOOL_TARGET)
-CALL FIELD('teb_theat_target',     BPARAMS%XTHEAT_TARGET)
+CALL FIELD('teb_tcool_target',     BPARAMS%XTCOOL_TARGET, LOCAL_ONLY)
+CALL FIELD('teb_theat_target',     BPARAMS%XTHEAT_TARGET, LOCAL_ONLY)
 CALL FIELD('teb_zresidential',     TPARAMS%XRESIDENTIAL)
-CALL FIELD('teb_dt_res',           TPARAMS%XDT_RES)
-CALL FIELD('teb_dt_off',           TPARAMS%XDT_OFF)
-CALL FIELD('teb_bem_inf',          BPARAMS%XINF)
-CALL FIELD('teb_bem_vent',         BPARAMS%XV_VENT)
-CALL FIELD('teb_bem_cop',          BPARAMS%XCOP_RAT)
-CALL FIELD('teb_cap_sys_rat',      BPARAMS%XCAP_SYS_RAT_INIT)
-CALL FIELD('teb_m_sys_rat',        BPARAMS%XM_SYS_RAT_INIT)
-CALL FIELD('teb_cap_sys_heat',     BPARAMS%XCAP_SYS_HEAT)
+CALL FIELD('teb_dt_res',           TPARAMS%XDT_RES, LOCAL_ONLY)
+CALL FIELD('teb_dt_off',           TPARAMS%XDT_OFF, LOCAL_ONLY)
+CALL FIELD('teb_bem_inf',          BPARAMS%XINF, BEM_ONLY)
+CALL FIELD('teb_bem_vent',         BPARAMS%XV_VENT, BEM_ONLY)
+CALL FIELD('teb_bem_cop',          BPARAMS%XCOP_RAT, COOL_ONLY)
+CALL FIELD('teb_cap_sys_rat',      BPARAMS%XCAP_SYS_RAT_INIT, LOCAL_ONLY)
+CALL FIELD('teb_m_sys_rat',        BPARAMS%XM_SYS_RAT_INIT, LOCAL_ONLY)
+CALL FIELD('teb_cap_sys_heat',     BPARAMS%XCAP_SYS_HEAT, HEAT_ONLY)
 CALL FIELD('ahf_traffic',          TPARAMS%XH_TRAFFIC_MEAN)
 CALL FIELD('ahf_industry',         TPARAMS%XH_INDUSTRY)
 
 CALL FIELD('teb_frac_gr',          TPARAMS%XGREENROOF)
-CALL FIELD('urb_z0_gdn',           TPARAMS%XZ0_GD)
-CALL FIELD('urb_alb_gdn',          TPARAMS%XALB_GD)
-CALL FIELD('urb_emis_gdn',         TPARAMS%XEMIS_GD)
-CALL FIELD('urb_z0_grf',           TPARAMS%XZ0_GR)
-CALL FIELD('urb_alb_grf',          TPARAMS%XALB_GR)
-CALL FIELD('urb_emis_grf',         TPARAMS%XEMIS_GR)
+CALL FIELD('urb_z0_gdn',           TPARAMS%XZ0_GD, LOCAL_ONLY)
+CALL FIELD('urb_alb_gdn',          TPARAMS%XALB_GD, LOCAL_ONLY)
+CALL FIELD('urb_emis_gdn',         TPARAMS%XEMIS_GD, LOCAL_ONLY)
+CALL FIELD('urb_z0_grf',           TPARAMS%XZ0_GR, LOCAL_ONLY)
+CALL FIELD('urb_alb_grf',          TPARAMS%XALB_GR, LOCAL_ONLY)
+CALL FIELD('urb_emis_grf',         TPARAMS%XEMIS_GR, LOCAL_ONLY)
 CALL FIELD('proxy_phu_gdn',        TPARAMS%XPROXY_PHU_GDN)
 CALL FIELD('proxy_phu_grf',        TPARAMS%XPROXY_PHU_GRF)
 
 CALL FIELD('teb_fr_panel',         TPARAMS%XFRAC_PANEL)
-CALL FIELD('teb_rd_irrig_start_m', TPARAMS%XRD_START_MONTH)
-CALL FIELD('teb_rd_irrig_end_m',   TPARAMS%XRD_END_MONTH)
-CALL FIELD('teb_rd_irrig_start_h', TPARAMS%XRD_START_HOUR)
-CALL FIELD('teb_rd_irrig_end_h',   TPARAMS%XRD_END_HOUR)
-CALL FIELD('teb_rd_irrig_sum',     TPARAMS%XRD_24H_IRRIG)
+CALL FIELD('teb_rd_irrig_start_m', TPARAMS%XRD_START_MONTH, IRRIG_ONLY)
+CALL FIELD('teb_rd_irrig_end_m',   TPARAMS%XRD_END_MONTH, IRRIG_ONLY)
+CALL FIELD('teb_rd_irrig_start_h', TPARAMS%XRD_START_HOUR, IRRIG_ONLY)
+CALL FIELD('teb_rd_irrig_end_h',   TPARAMS%XRD_END_HOUR, IRRIG_ONLY)
+CALL FIELD('teb_rd_irrig_sum',     TPARAMS%XRD_24H_IRRIG, IRRIG_ONLY)
 CALL FIELD('teb_utc_hour',         TPARAMS%NUTC_HOUR)
 
-CALL FIELD('urb_z0_rd',            TPARAMS%XZ0_ROAD)
-CALL FIELD('urb_z0_rf',            TPARAMS%XZ0_ROOF)
-CALL FIELD('urb_z0_snow',          TPARAMS%XZ0_SNOW)
+CALL FIELD('urb_z0_rd',            TPARAMS%XZ0_ROAD, ROUGHNESS)
+CALL FIELD('urb_z0_rf',            TPARAMS%XZ0_ROOF, ROUGHNESS)
+CALL FIELD('urb_z0_snow',          TPARAMS%XZ0_SNOW, ROUGHNESS)
 
 CALL FIELD('teb_fai',              TPARAMS%XFAI, 'direction')
 CALL FIELD('urb_d_rf',             TPARAMS%XD_ROOF, 'layer')
@@ -357,31 +423,119 @@ CALL FIELD('urb_hcon_rd',          TPARAMS%XTC_ROAD, 'layer')
 CALL FIELD('urb_hcap_wl',          TPARAMS%XHC_WALL, 'layer')
 CALL FIELD('urb_hcon_wl',          TPARAMS%XTC_WALL, 'layer')
 IF(PRESENT(nfields)) nfields=k
+IF(mode==APPLY_MAPS) THEN
+  IF(mapped) CALL check_parameter_values('',none,none,topts,bopts,tparams,bparams,host_cell=host_cell)
+  ! Only an omitted FAI depending on a requested input was deferred.
+  IF(derive_fai .AND. ALL(tparams%XFAI(1,:)==XUNDEF)) THEN
+    tparams%XFAI(1,:)=TEB_DEFAULT_FAI(tparams%XCAN_HW_RATIO(1),tparams%XBLD(1),XPI)
+  END IF
+END IF
 !
 CONTAINS
-  SUBROUTINE describe(key,form,width)
+  SUBROUTINE describe(key,form,width,role)
   ! Keep the index local to this call, including parallel library readers.
   CHARACTER(LEN=*), INTENT(IN) :: key   ! Namelist key
   CHARACTER(LEN=*), INTENT(IN) :: form  ! Permitted input shape
   INTEGER, INTENT(IN)          :: width ! Number of values in a complete profile
+  INTEGER, INTENT(IN)          :: role  ! Handling of map requests for this input
   k=k+1
   IF(.NOT.PRESENT(keys)) RETURN
+  IF(PRESENT(links)) THEN
+    links(k)=k
+    IF(role==LOCAL_ONLY) links(k)=0
+    IF(role==THERM_ALB) links(k)=k+1
+    IF(role==EMISSIVITY) links(k)=k-1
+  END IF
   keys(k)=key
   forms(k)=form
   widths(k)=width
   END SUBROUTINE describe
 
-  SUBROUTINE cell_field(key,values)
+  SUBROUTINE map_error(key,reason,component)
+  ! Report the original host coordinate, even when the input has one row.
+  CHARACTER(LEN=*), INTENT(IN)  :: key       ! Input name
+  CHARACTER(LEN=*), INTENT(IN)  :: reason    ! Unresolved request or invalid data
+  INTEGER, OPTIONAL, INTENT(IN) :: component ! Layer or direction for profiles only
+  WRITE(*,'(A,I0,A,I0)',ADVANCE='NO') 'TEB_INTERFACE: '//key//': '//reason//' (block=',host_cell(1),', cell=',i
+  IF(PRESENT(component)) WRITE(*,'(A,I0)',ADVANCE='NO') ', component=',component
+  WRITE(*,'(A)') ')'
+  ERROR STOP 1
+  END SUBROUTINE map_error
+
+  INTEGER FUNCTION first_column(key,width) RESULT(j)
+  ! Check the selected span before subscripting a host-owned array.
+  CHARACTER(LEN=*), INTENT(IN) :: key   ! Field requested at the current index
+  INTEGER, INTENT(IN)          :: width ! Full profile width, one for a cell value
+  IF(.NOT.PRESENT(starts)) CALL map_error(key,'-1 requests a map but TMAPS was not supplied')
+  IF(k>SIZE(starts)) CALL map_error(key,'invalid map index table')
+  j=starts(k)
+  IF(j==0) CALL map_error(key,'requested map is not registered')
+  IF(.NOT.PRESENT(data) .OR. .NOT.PRESENT(counts)) CALL map_error(key,'map storage is not allocated')
+  IF(k>SIZE(counts)) CALL map_error(key,'invalid map width table')
+  IF(counts(k)/=1 .AND. counts(k)/=width) CALL map_error(key,'invalid map width')
+  IF(i<1 .OR. i>SIZE(data,1) .OR. j<1 .OR. j>SIZE(data,2)-counts(k)+1) CALL map_error(key,'invalid map extent')
+  mapped=.TRUE.
+  END FUNCTION first_column
+
+  SUBROUTINE longwave(alb_key,emis_key,emis,alb)
+  ! Only the reader has an albedo buffer. At run time both keys address
+  ! the same stored emissivity, with distinct markers for the two sources.
+  CHARACTER(LEN=*), INTENT(IN)  :: alb_key  ! Thermal albedo key
+  CHARACTER(LEN=*), INTENT(IN)  :: emis_key ! Emissivity key
+  REAL, INTENT(INOUT)           :: emis(:)  ! Dry emissivity or encoded request
+  REAL, OPTIONAL, INTENT(INOUT) :: alb(:)   ! Thermal albedo during the first pass
+  IF(mode==READ_CELLS) THEN
+    CALL cell_field(alb_key,alb,THERM_ALB)
+  ELSE
+    CALL cell_field(alb_key,emis,THERM_ALB)
+  END IF
+  CALL cell_field(emis_key,emis,EMISSIVITY)
+  END SUBROUTINE longwave
+
+  SUBROUTINE cell_field(key,values,policy)
   CHARACTER(LEN=*), INTENT(IN)  :: key       ! Scalar or cell-list key
-  REAL, OPTIONAL, INTENT(INOUT) :: values(:) ! One per cell, thermal buffers only on the first pass
-  CALL describe(key,'cell',1)
+  REAL, INTENT(INOUT)           :: values(:) ! Read cells or resolve one copied value
+  INTEGER, OPTIONAL, INTENT(IN) :: policy    ! Ordinary map unless this field has a special role
+  INTEGER                       :: role      ! Effective map policy
+  INTEGER                       :: j         ! Data column
+  REAL                          :: x         ! Selected host value in namelist units
+  role=CELL_MAP
+  IF(PRESENT(policy)) role=policy
+  CALL describe(key,'cell',1,role)
   IF(mode==READ_CELLS) CALL get_parameter(a,path,key,values)
+  IF(mode/=APPLY_MAPS .OR. role==LOCAL_ONLY) RETURN
+  ! Inactive schemes retain their signed, unused inputs.
+  IF(role==BEM_ONLY .AND. .NOT.bem) RETURN
+  IF(role==COOL_ONLY .AND. .NOT.cooling) RETURN
+  IF(role==HEAT_ONLY .AND. .NOT.heating) RETURN
+  IF(role==IRRIG_ONLY .AND. .NOT.topts%LROAD_IRRIG) RETURN
+  IF(.NOT.IEEE_IS_FINITE(values(1))) CALL map_error(key,'nonfinite input')
+  IF(values(1)/=MERGE(XMAP_TH,XMAP,role==THERM_ALB)) RETURN
+  j=first_column(key,1)
+  x=data(i,j)
+  IF(.NOT.IEEE_IS_FINITE(x)) CALL map_error(key,'nonfinite map value')
+  IF(x==XUNDEF .OR. x==XMAP) CALL map_error(key,'missing or reserved map value')
+  SELECT CASE(role)
+  CASE(FAI_SOURCE)
+    derive_fai=.TRUE.
+  CASE(SOLAR_ALB)
+    IF(x<0. .OR. x>1.) CALL map_error(key,'expected shortwave albedo in [0,1]')
+  CASE(THERM_ALB)
+    IF(x<0. .OR. x>=1.) CALL map_error(key,'expected thermal albedo in [0,1)')
+    x=1.-x
+  CASE(EMISSIVITY)
+    IF(x<=0. .OR. x>1.) CALL map_error(key,'expected emissivity in (0,1]')
+    x=1.-(1.-x)
+  CASE(ROUGHNESS)
+    IF(x<=0.) CALL map_error(key,'expected positive roughness')
+  END SELECT
+  values(1)=x
   END SUBROUTINE cell_field
 
   SUBROUTINE scalar_field(key,value)
   CHARACTER(LEN=*), INTENT(IN) :: key   ! Shared real key
   REAL, INTENT(INOUT)          :: value ! One value for the block
-  CALL describe(key,'scalar',1)
+  CALL describe(key,'scalar',1,LOCAL_ONLY)
   IF(mode==READ_CELLS) CALL get_parameter(a,path,key,value)
   END SUBROUTINE scalar_field
 
@@ -389,7 +543,7 @@ CONTAINS
   CHARACTER(LEN=*), INTENT(IN) :: key       ! Shared integer key
   INTEGER, INTENT(INOUT)       :: values(:) ! UTC offset (h) broadcast over the input cells
   INTEGER                      :: value     ! Scalar namelist value or default
-  CALL describe(key,'integer',1)
+  CALL describe(key,'integer',1,LOCAL_ONLY)
   IF(mode/=READ_CELLS) RETURN
   value=values(1)
   CALL get_parameter(a,path,key,value)
@@ -401,8 +555,23 @@ CONTAINS
   CHARACTER(LEN=*), INTENT(IN) :: key         ! Profile key
   REAL, INTENT(INOUT)          :: values(:,:) ! Cell by layer or direction, retaining omitted defaults
   CHARACTER(LEN=*), INTENT(IN) :: axis        ! Profile coordinate
-  INTEGER                      :: j           ! Assignment index in source order
-  CALL describe(key,axis,SIZE(values,2))
+  INTEGER                      :: j           ! Assignment index or first data column
+  INTEGER                      :: m           ! Layer or direction in this cell
+  REAL                         :: x           ! Single component in physical units
+  CALL describe(key,axis,SIZE(values,2),CELL_MAP)
+  IF(mode==APPLY_MAPS) THEN
+    IF(.NOT.ALL(IEEE_IS_FINITE(values(1,:)))) CALL map_error(key,'nonfinite profile')
+    IF(.NOT.ANY(values(1,:)==XMAP)) RETURN
+    IF(.NOT.ALL(values(1,:)==XMAP)) CALL map_error(key,'a map request must cover the complete profile')
+    j=first_column(key,SIZE(values,2))
+    DO m=1,SIZE(values,2)
+      x=data(i,j+MIN(m,counts(k))-1)
+      IF(.NOT.IEEE_IS_FINITE(x)) CALL map_error(key,'nonfinite map value',m)
+      IF(x<=0. .OR. x==XUNDEF) CALL map_error(key,'expected positive defined map value',m)
+      values(1,m)=x
+    END DO
+    RETURN
+  END IF
   IF(mode/=READ_PROFILES) RETURN
   DO j=1,SIZE(a)
     IF(a(j)%name==key.AND.a(j)%profile_cell==0) CALL set_profile(a(j),values,path)
@@ -414,31 +583,35 @@ CONTAINS
 END SUBROUTINE TEB_INPUT_FIELDS
 
 !-------------------------------------------------------------------------------
-SUBROUTINE check_parameter_values(path,a,o,topts,bopts,tparams,bparams)
+SUBROUTINE check_parameter_values(path,a,o,topts,bopts,tparams,bparams,missing,host_cell)
 ! Check physical values on the input grid. A one-column block uses the same
 ! tests. The assignments supply source locations only, never numeric inputs.
 !
-CHARACTER(LEN=*), INTENT(IN)       :: path     ! Source label
-TYPE(NML_ASSIGNMENT), INTENT(IN)   :: a(:)     ! Parameter locations
-TYPE(NML_ASSIGNMENT), INTENT(IN)   :: o(:)     ! Switch locations for cross-group errors
-TYPE(TEB_OPTIONS_t), INTENT(IN)    :: topts    ! Active surfaces and schemes
-TYPE(BEM_OPTIONS_t), INTENT(IN)    :: bopts    ! Building system switches
-TYPE(TEB_PARAMS_INP_t), INTENT(IN) :: tparams  ! Outdoor cell values
-TYPE(BEM_PARAMS_INP_t), INTENT(IN) :: bparams  ! Corresponding building values
+CHARACTER(LEN=*), INTENT(IN)       :: path         ! Source label
+TYPE(NML_ASSIGNMENT), INTENT(IN)   :: a(:)         ! Parameter locations
+TYPE(NML_ASSIGNMENT), INTENT(IN)   :: o(:)         ! Switch locations for cross-group errors
+TYPE(TEB_OPTIONS_t), INTENT(IN)    :: topts        ! Active surfaces and schemes
+TYPE(BEM_OPTIONS_t), INTENT(IN)    :: bopts        ! Building system switches
+TYPE(TEB_PARAMS_INP_t), INTENT(IN) :: tparams      ! Outdoor cell values
+TYPE(BEM_PARAMS_INP_t), INTENT(IN) :: bparams      ! Corresponding building values
+REAL, OPTIONAL, INTENT(IN)         :: missing      ! Map request on input, omitted for a completed column
+INTEGER, OPTIONAL, INTENT(IN)      :: host_cell(2) ! Block and cell for the completed column only
 !
 CALL check_geometry(path,a,o,tparams%XBLD_HEIGHT,tparams%XCAN_HW_RATIO,tparams%XBLD, &
                     tparams%XGARDEN,tparams%XGREENROOF,tparams%XFRAC_PANEL,bparams%XGR, &
-                    topts%LGARDEN,topts%LGREENROOF,topts%LSOLAR_PANEL,topts%CBEM)
-CALL check_road_and_heat(path,a,tparams%XROAD_DIR,tparams%XH_TRAFFIC_MEAN,tparams%XH_INDUSTRY)
-CALL check_roughness(path,a,tparams%XZ0_ROAD,tparams%XZ0_ROOF,tparams%XZ0_SNOW)
-CALL check_values(path,a,'teb_theat_target',bparams%XTHEAT_TARGET)
-CALL check_values(path,a,'teb_dt_res',tparams%XDT_RES)
-CALL check_values(path,a,'teb_dt_off',tparams%XDT_OFF)
+                    topts%LGARDEN,topts%LGREENROOF,topts%LSOLAR_PANEL,topts%CBEM,missing,host_cell)
+IF(.NOT.PRESENT(host_cell)) THEN
+  CALL check_road_and_heat(path,a,tparams%XROAD_DIR,tparams%XH_TRAFFIC_MEAN,tparams%XH_INDUSTRY,missing=missing)
+  CALL check_roughness(path,a,tparams%XZ0_ROAD,tparams%XZ0_ROOF,tparams%XZ0_SNOW,missing=missing)
+  CALL check_values(path,a,'teb_theat_target',bparams%XTHEAT_TARGET)
+  CALL check_values(path,a,'teb_dt_res',tparams%XDT_RES)
+  CALL check_values(path,a,'teb_dt_off',tparams%XDT_OFF)
+END IF
 CALL check_building(path,a,topts%CBEM,bopts%LBEM_AC,bopts%CCOOL_COIL,bopts%CHEAT_COIL, &
   tparams%XRESIDENTIAL,bparams%XINF,bparams%XV_VENT,bparams%XCOP_RAT, &
-  bparams%XCAP_SYS_RAT_INIT,bparams%XM_SYS_RAT_INIT,bparams%XCAP_SYS_HEAT)
+  bparams%XCAP_SYS_RAT_INIT,bparams%XM_SYS_RAT_INIT,bparams%XCAP_SYS_HEAT,missing,host_cell)
 CALL check_irrigation(path,a,topts%LROAD_IRRIG,tparams%XRD_START_MONTH,tparams%XRD_END_MONTH, &
-  tparams%XRD_START_HOUR,tparams%XRD_END_HOUR,tparams%XRD_24H_IRRIG)
+  tparams%XRD_START_HOUR,tparams%XRD_END_HOUR,tparams%XRD_24H_IRRIG,missing,host_cell)
 END SUBROUTINE check_parameter_values
 
 !-------------------------------------------------------------------------------
@@ -506,7 +679,11 @@ TYPE(TEB_PARAMS_INP_t), INTENT(INOUT) :: tparams  ! Replace only the directional
 INTEGER                               :: k        ! Cell in the supplied block
 !
 DO k=1,SIZE(tparams%XBLD)
-  tparams%XFAI(k,:)=TEB_DEFAULT_FAI(tparams%XCAN_HW_RATIO(k),tparams%XBLD(k),XPI)
+  IF(tparams%XCAN_HW_RATIO(k)==XMAP .OR. tparams%XBLD(k)==XMAP) THEN
+    tparams%XFAI(k,:)=XUNDEF
+  ELSE
+    tparams%XFAI(k,:)=TEB_DEFAULT_FAI(tparams%XCAN_HW_RATIO(k),tparams%XBLD(k),XPI)
+  END IF
 END DO
 END SUBROUTINE set_geometric_fai
 
@@ -524,8 +701,11 @@ REAL                               :: zd(1)    ! Neutral displacement height (m)
 !
 ! Explicit profiles were checked before expansion. Geometric defaults
 ! are isotropic and have no assignment line.
-CALL check_values(path,o(:0),'teb_fai',tparams%XFAI(:,1),'expected finite positive FAI from geometry',0.,open_lo=.TRUE.)
+CALL check_values(path,o(:0),'teb_fai',tparams%XFAI(:,1),'expected finite positive FAI from geometry', &
+                  0.,open_lo=.TRUE.,missing=XMAP)
 DO k=1,SIZE(tparams%XBLD)
+  IF(tparams%XBLD_HEIGHT(k)==XMAP .OR. tparams%XBLD(k)==XMAP) CYCLE
+  IF(tparams%XFAI(k,1)==XMAP .OR. tparams%XFAI(k,1)==XUNDEF) CYCLE
   CALL URB_AERO_PARAMS(topts%TZ0_TOWN,topts%TZD_TOWN,tparams%XBLD_HEIGHT(k:k), &
                        tparams%XBLD(k:k),tparams%XFAI(k:k,:),z0,zd)
   CALL check_town_lengths(path,o,k,tparams%XBLD_HEIGHT(k),z0(1),zd(1))
@@ -578,12 +758,16 @@ END IF
 IF(a%cell_list) THEN
   BLOCK
     REAL :: cells(SIZE(target,1))  ! One value to repeat per cell
-    CALL read_profile_values(a,path,cells,XUNDEF)
+    CALL read_profile_values(a,path,cells,XUNDEF,XMAP)
+    IF(ANY(cells==XUNDEF)) CALL fail(path,a%name,a%line,'reserved XUNDEF in profile')
     target=SPREAD(cells,2,SIZE(target,2))
   END BLOCK
   RETURN
 END IF
-CALL read_profile_values(a,path,profile,XUNDEF)
+CALL read_profile_values(a,path,profile,XUNDEF,XMAP)
+IF(ANY(profile==XUNDEF)) CALL fail(path,a%name,a%line,'reserved XUNDEF in profile')
+IF(ANY(profile==XMAP) .AND. .NOT.ALL(profile==XMAP)) &
+  CALL fail(path,a%name,a%line,'a map request must cover the complete profile')
 IF(cell==0) THEN
   target=SPREAD(profile,1,SIZE(target,1))
 ELSE
