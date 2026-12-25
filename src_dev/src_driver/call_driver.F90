@@ -18,8 +18,7 @@ USE MODD_TEB_IRRIG_n,     ONLY : TEB_IRRIG_t
 USE MODI_URB_AERO_PARAMS, ONLY : URB_AERO_PARAMS
 IMPLICIT NONE
 CONTAINS
-SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IHOUR, IMIN, ISEC, &
-                        FR_URB, ZLON, ZLAT, FORC, EXT, ZCH_GD, ZCD_GD, &
+SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, FR_URB, FORC, EXT, ZCH_GD, ZCD_GD, &
                         DMT, TOPTS, TPARAMS, BOPTS, BPARAMS, TSTATE, &
                         BSTATE, TPN, TIR, PINV_L_TOWN_PREV)
 							
@@ -74,7 +73,8 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IHOUR, IMIN, ISEC, &
 !        Couple canyon UTCI to pedestrian radiation, wind and humidity.
 !      12/2026 -- mvarentsov
 !        Read traffic and occupancy offsets from the current column.
-!        Pass read-only options and use the timestamp in the forcing.
+!        Pass read-only options and derive the traffic clock from the
+!        forcing timestamp. Keep coordinates in the forcing column.
 !        Diagnose speed and direction from the wind components and apply
 !        the calm threshold before the canyon profile and surface exchange.
 !        Recover town humidity using the wind that normalizes PCH_TWN.
@@ -90,7 +90,7 @@ USE MODD_CSTS,     ONLY : XCPD, XSTEFAN, XPI, XDAY,   &
 USE MODD_SURF_ATM, ONLY: XCISMIN, XVMODMIN, LALDTHRES, XRIMAX
 USE MODD_SURF_PAR, ONLY: XUNDEF
 USE MODD_DIAG_MISC_TEB_n, ONLY : DIAG_MISC_TEB_t
-USE MODD_TEB_FORCING_n,  ONLY : TEB_FORCING_t
+USE MODD_TEB_FORCING_n,  ONLY : TEB_FORCING_t, TEB_TIME_HMS
 USE MODD_TEB_EXT_SURF_n, ONLY : TEB_EXT_SURF_t
 USE MODE_THERMOS
 USE MODD_REPROD_OPER, ONLY : CQSAT
@@ -126,12 +126,7 @@ INTEGER, INTENT(IN) :: ntstep              !IN timestep
 INTEGER, INTENT(IN) :: icell               !IN number of cell in the block
 INTEGER, INTENT(IN) :: iblock              !IN number of block
 REAL, INTENT(IN) :: dt                     !IN integration timestep
-INTEGER, INTENT(IN) :: IHOUR               !IN Current hour (UTC)
-INTEGER, INTENT(IN) :: IMIN                !IN Current minute (UTC)
-INTEGER, INTENT(IN) :: ISEC                !IN Current seconds (UTC)
 REAL,DIMENSION(1), INTENT(IN) :: FR_URB    !IN fraction of urban area (need for AHF_TRAFFIC calculation)
-REAL,DIMENSION(1), INTENT(IN) :: ZLON      !IN Longitude (deg)
-REAL,DIMENSION(1), INTENT(IN) :: ZLAT      !IN Latitude (deg)
 TYPE(TEB_FORCING_t), INTENT(IN)   :: FORC  !IN atmospheric forcing of the sub-step
 
 ! Input urban parameters
@@ -169,6 +164,7 @@ REAL,DIMENSION(1)                 :: ZLMO_TOP        !OUT 1/length of Monin-Obuk
 ! Local parameters:
 ! ---------------------------------------------------------------
 INTEGER            :: KSW         = 1        ! number of spectral bands in SW forcing
+INTEGER            :: IHMS(3)                ! UTC hour, minute and whole second for traffic
 INTEGER            :: JLOOP                  ! loop counter 
 TYPE(DIAG_MISC_TEB_t), INTENT(INOUT) :: DMT  ! diagnostics container (owned by the driver)
 TYPE(TEB_t),         INTENT(INOUT) :: TSTATE
@@ -494,7 +490,8 @@ ZPEW_B_COEF_LOWCAN = DMT%XWIND_CANYON(1:1)
 ! -----------------------------------------------------------
 ! Calculation of Daily Cycle of AHF TRAFFIC
 ! -----------------------------------------------------------	
-CALL H_TRAFFIC_NOW(icell, iblock, TPARAMS%XH_TRAFFIC_MEAN(icell:icell), IHOUR, IMIN, ISEC, &
+IHMS = TEB_TIME_HMS(FORC%TTIME)
+CALL H_TRAFFIC_NOW(icell, iblock, TPARAMS%XH_TRAFFIC_MEAN(icell:icell), IHMS(1), IHMS(2), IHMS(3), &
                    TPARAMS%NUTC_HOUR(icell), DMT%XAHF_TRAFFIC_NOW(1:1))
 ZH_TRAFFIC_NOW_CAN = DMT%XAHF_TRAFFIC_NOW(1:1)
 IF (FR_URB(1) >= 0.25) THEN

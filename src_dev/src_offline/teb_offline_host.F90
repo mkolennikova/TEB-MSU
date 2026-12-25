@@ -35,12 +35,15 @@
 !!        latter by saved cell ID without changing the checkpoint layout.
 !!        Own atmospheric inputs in a block and use the density returned
 !!        for each cell in the offline emulators and diagnostic packets.
+!!        Keep one UTC clock and derive the integer fields of the step
+!!        interface, diagnostic packets and checkpoints from it.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t, &
                    TEB_FORCING_INP_t, ALLOC_TEB_FORCING_INP, TEB_FORCING_COPY_COLUMN, &
                    TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, TEB_PARAMS_COPY_COLUMN, &
                    BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, BEM_PARAMS_COPY_COLUMN
+USE MODD_TEB_FORCING_n, ONLY: TEB_TIME_HMS
 USE MODD_TEB_OPTION_n, ONLY: CTEB_TOWN_DYNCORR_DEFAULT, XTEB_USE_EXT
 USE TEB_PARAMS_IO, ONLY: TEB_SET_EMISSIVITY
 USE MODE_THERMOS, ONLY: QSAT
@@ -110,9 +113,6 @@ TYPE TEB_BLOCK
   INTEGER :: iblock
   REAL(teb_real_kind) :: dt
   TYPE(TEB_FORCING_INP_t) :: FORC_IN  ! UTC time and unmodified forcing for this block
-  INTEGER :: teb_hour                 ! Whole UTC hours for the traffic cycle
-  INTEGER :: teb_min                  ! Minutes within the hour
-  INTEGER :: teb_sec                  ! Whole seconds within the minute
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: sa_uc  ! Positive for urban cells
   INTEGER :: ivstart                  ! First host cell in the active window
   INTEGER :: ivend                    ! Last host cell in the active window
@@ -577,9 +577,6 @@ c%ntstep=0
 c%nvec=0
 c%iblock=0
 c%dt=0.
-c%teb_hour=0
-c%teb_min=0
-c%teb_sec=0
 c%sa_uc=0.
 c%FORC_IN%XLON=0.
 c%FORC_IN%XLAT=0.
@@ -836,9 +833,6 @@ d%ntstep=s%ntstep
 d%iblock=s%iblock
 d%dt=s%dt
 CALL TEB_FORCING_COPY_COLUMN(d%FORC_IN,k,s%FORC_IN,j)
-d%teb_hour=s%teb_hour
-d%teb_min=s%teb_min
-d%teb_sec=s%teb_sec
 d%sa_uc(k:k)=s%sa_uc(j:j)
 d%rho(k)=s%rho(j)
 d%prr_gsp(k:k)=s%prr_gsp(j:j)
@@ -1108,11 +1102,14 @@ SUBROUTINE api_step(c,topts,bopts)
 TYPE(TEB_BLOCK),INTENT(INOUT)::c
 TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
 TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
+INTEGER :: ihms(3)  ! UTC hour, minute and whole second for the host interface
+
+ihms=TEB_TIME_HMS(c%FORC_IN%TTIME)
 CALL teb_interface(topts=topts, bopts=bopts, tparams=c%TPARAMS, bparams=c%BPARAMS, ntstep=c%ntstep, &
                    nvec=c%nvec, iblock=c%iblock, dt=c%dt, sa_uc=c%sa_uc, ivstart=c%ivstart, ivend=c%ivend, &
                    teb_year=c%FORC_IN%TTIME%TDATE%YEAR, teb_month=c%FORC_IN%TTIME%TDATE%MONTH, &
                    teb_day=c%FORC_IN%TTIME%TDATE%DAY, teb_hour_seconds=[c%FORC_IN%TTIME%TIME], &
-                   teb_hour=c%teb_hour, teb_min=c%teb_min, teb_sec=c%teb_sec, &
+                   teb_hour=ihms(1), teb_min=ihms(2), teb_sec=ihms(3), &
                    lon_teb=c%FORC_IN%XLON, lat_teb=c%FORC_IN%XLAT, hlev_teb=c%FORC_IN%XZREF, &
                    u=c%FORC_IN%XU, v=c%FORC_IN%XV, t=c%FORC_IN%XTA, qv=c%FORC_IN%XQA, ps=c%FORC_IN%XPS, &
                    prr_con=c%FORC_IN%XRAIN, prs_con=c%FORC_IN%XSNOW, prr_gsp=c%prr_gsp, prs_gsp=c%prs_gsp, &
@@ -1173,7 +1170,9 @@ TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 INTEGER,INTENT(IN)::j
 REAL(teb_real_kind),INTENT(OUT)::values(:)
 INTEGER::k,l
+INTEGER :: ihms(3)  ! UTC hour, minute and whole second in diagnostic field order
 IF(SIZE(values)/=field_count(c)) ERROR STOP 'Invalid diagnostic packet size'
+ihms=TEB_TIME_HMS(c%FORC_IN%TTIME)
 k=0
 CALL add_value(REAL(c%ntstep,teb_real_kind))
 CALL add_value(REAL(c%nvec,teb_real_kind))
@@ -1182,9 +1181,9 @@ CALL add_value(c%dt)
 CALL add_value(REAL(c%FORC_IN%TTIME%TDATE%YEAR,teb_real_kind))
 CALL add_value(REAL(c%FORC_IN%TTIME%TDATE%MONTH,teb_real_kind))
 CALL add_value(REAL(c%FORC_IN%TTIME%TDATE%DAY,teb_real_kind))
-CALL add_value(REAL(c%teb_hour,teb_real_kind))
-CALL add_value(REAL(c%teb_min,teb_real_kind))
-CALL add_value(REAL(c%teb_sec,teb_real_kind))
+CALL add_value(REAL(ihms(1),teb_real_kind))
+CALL add_value(REAL(ihms(2),teb_real_kind))
+CALL add_value(REAL(ihms(3),teb_real_kind))
 CALL add_value(c%FORC_IN%TTIME%TIME)
 CALL add_value(c%sa_uc(j))
 CALL add_value(c%FORC_IN%XLON(j))
@@ -1716,6 +1715,9 @@ INTEGER,INTENT(IN)::unit
 TYPE(TEB_BLOCK),INTENT(IN)::c
 TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
 TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
+INTEGER :: ihms(3)  ! UTC hour, minute and whole second in checkpoint order
+
+ihms=TEB_TIME_HMS(c%FORC_IN%TTIME)
 WRITE(unit) c%ntstep
 WRITE(unit) c%nvec
 WRITE(unit) c%iblock
@@ -1723,9 +1725,7 @@ WRITE(unit) c%dt
 WRITE(unit) c%FORC_IN%TTIME%TDATE%YEAR
 WRITE(unit) c%FORC_IN%TTIME%TDATE%MONTH
 WRITE(unit) c%FORC_IN%TTIME%TDATE%DAY
-WRITE(unit) c%teb_hour
-WRITE(unit) c%teb_min
-WRITE(unit) c%teb_sec
+WRITE(unit) ihms
 WRITE(unit) c%FORC_IN%TTIME%TIME
 WRITE(unit) c%sa_uc
 WRITE(unit) c%FORC_IN%XLON
@@ -1989,6 +1989,7 @@ INTEGER(INT32),INTENT(IN)::version
 TYPE(TEB_OPTIONS_t)::saved_topts
 TYPE(BEM_OPTIONS_t)::saved_bopts
 CHARACTER(LEN=16) :: saved_town_specs(2)
+INTEGER :: saved_hms(3)  ! Consume the three integer slots. TTIME retains the exact seconds.
 INTEGER::rc
 LOGICAL::has_material_profiles
 INTEGER :: layers(4) ! Saved roof, road, wall and floor dimensions in checkpoint order
@@ -2007,11 +2008,7 @@ READ(unit,IOSTAT=rc) c%FORC_IN%TTIME%TDATE%MONTH
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%FORC_IN%TTIME%TDATE%DAY
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_hour
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_min
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_sec
+READ(unit,IOSTAT=rc) saved_hms
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%FORC_IN%TTIME%TIME
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2739,9 +2736,6 @@ END IF
 c%FORC_IN%TTIME%TIME=c%FORC_IN%TTIME%TIME+cfg%dt
 CALL ADD_FORECAST_TO_DATE_SURF(c%FORC_IN%TTIME%TDATE%YEAR,c%FORC_IN%TTIME%TDATE%MONTH, &
                                c%FORC_IN%TTIME%TDATE%DAY,c%FORC_IN%TTIME%TIME)
-c%teb_hour=INT(c%FORC_IN%TTIME%TIME/3600.)
-c%teb_min=INT(MOD(c%FORC_IN%TTIME%TIME,3600.)/60.)
-c%teb_sec=INT(MOD(c%FORC_IN%TTIME%TIME,60.))
 c%FORC_IN%XRAIN=0.
 c%FORC_IN%XSNOW=0.
 c%prr_gsp=0.

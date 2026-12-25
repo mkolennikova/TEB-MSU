@@ -42,6 +42,7 @@
 !!        Support shared input templates and maps on the host grid.
 !!        Expose forcing block storage and return the density used by TEB
 !!        for each active cell through an optional diagnostic.
+!!        Validate one UTC timestamp per active block and export its setter.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -63,7 +64,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TE
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BEM_PARAMS_INP, &
                               BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN
 USE MODD_TEB_FORCING_n, ONLY : TEB_FORCING_INP_t, ALLOC_TEB_FORCING_INP, DEALLOC_TEB_FORCING_INP, &
-                               TEB_FORCING_COPY_COLUMN
+                               TEB_FORCING_COPY_COLUMN, DATE_TIME, TEB_SET_TIME
 USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options, TEB_LOG_OPTIONS_t, TEB_LOG_SELECT
 USE TEB_PARAMS_IO, ONLY : teb_read_config, teb_parse_config, TEB_APPLY_INPUT_MAPS
 USE TEB_MAPS, ONLY : TEB_MAPS_t
@@ -83,6 +84,7 @@ PUBLIC :: TEB_OPTIONS_t, BEM_OPTIONS_t, TEB_TOWN_LENGTH_RULE_t, teb_read_options
 PUBLIC :: teb_read_config, teb_parse_config, TEB_MAPS_t
 
 PUBLIC :: TEB_FORCING_INP_t, ALLOC_TEB_FORCING_INP, DEALLOC_TEB_FORCING_INP, TEB_FORCING_COPY_COLUMN
+PUBLIC :: DATE_TIME, TEB_SET_TIME
 PUBLIC :: TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TEB_PARAMS_INP, TEB_PARAMS_SET_DEFAULTS, TEB_PARAMS_COPY_COLUMN
 PUBLIC :: BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BEM_PARAMS_INP, BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN
 
@@ -137,18 +139,17 @@ INTEGER, INTENT(IN) :: ivend    ! last index of the active window
 INTEGER, INTENT(IN) :: iblock   !IN number of block
 REAL, INTENT(IN) :: dt          !IN integration timestep
 
-INTEGER, INTENT(IN) :: &
-  teb_year           , &                                                                                   ! current year
-  teb_month          , &                                                                                   ! current month
-  teb_day            , &                                                                                   ! current day
-  teb_hour           , &                                                                                   ! current hour
-  teb_min            , &                                                                                   ! current minutes
-  teb_sec
+INTEGER, INTENT(IN) :: teb_year   ! Gregorian year of the block timestamp (UTC)
+INTEGER, INTENT(IN) :: teb_month  ! Calendar month (1 to 12)
+INTEGER, INTENT(IN) :: teb_day    ! Day of the month
+INTEGER, INTENT(IN) :: teb_hour   ! UTC hour (0 to 23)
+INTEGER, INTENT(IN) :: teb_min    ! Minute within the hour (0 to 59)
+INTEGER, INTENT(IN) :: teb_sec    ! Whole seconds within the minute (0 to 59)
 
-REAL,DIMENSION(1), INTENT(IN) :: teb_hour_seconds
-REAL ,DIMENSION(nvec), INTENT(IN) :: lon_teb
-REAL ,DIMENSION(nvec), INTENT(IN) :: lat_teb
-REAL ,DIMENSION(nvec), INTENT(IN) :: hlev_teb
+REAL, DIMENSION(1),    INTENT(IN) :: teb_hour_seconds  ! Seconds since midnight UTC, including fractions
+REAL, DIMENSION(nvec), INTENT(IN) :: lon_teb           ! Longitude of each host cell (degrees east)
+REAL, DIMENSION(nvec), INTENT(IN) :: lat_teb           ! Latitude of each host cell (degrees north)
+REAL, DIMENSION(nvec), INTENT(IN) :: hlev_teb          ! Air and wind forcing height above the surface (m)
 REAL ,DIMENSION(nvec), INTENT(IN) :: sa_uc  !IN total impervious surface-area index
 
 REAL ,DIMENSION(nvec), INTENT(IN) :: u         !IN zonal wind speed
@@ -291,6 +292,7 @@ REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_ch_garden_atm               
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: ahf_traffic_now                   ! W/m2; town
 ! Returned only at active host indices. Omitting it leaves physics and logging unchanged.
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_rhoa                          ! Air density at hlev_teb (kg/m3)
+TYPE(DATE_TIME) :: TTIME  ! UTC timestamp shared by the active cells of this block
 INTEGER :: i        ! Host row of maps, forcing and state
 INTEGER :: nparams  ! Shared template (1) or one input row per host cell
 INTEGER :: isrc     ! Parameter row for the active host cell
@@ -346,6 +348,7 @@ END IF
 LWRITE_LOG = TEB_LOG_AT_CADENCE(ntstep)
 IF (ivend < ivstart) RETURN
 IF (.NOT. ANY(sa_uc(ivstart:ivend) > 0.)) RETURN
+CALL TEB_SET_TIME(TTIME, teb_year, teb_month, teb_day, teb_hour, teb_min, teb_sec, teb_hour_seconds)
 CALL INI_CSTS
 CALL TEB_HOST_ENSURE(1, TOPTS%NROOF_LAYER, TOPTS%NROAD_LAYER, TOPTS%NWALL_LAYER, TOPTS%NFLOOR_LAYER)
 DO i = ivstart, ivend
@@ -394,7 +397,7 @@ DO i = ivstart, ivend
   CALL TEB_COMPUTE_DERIVED(TOPTS, TCOL, BCOL, [iblock,i])
   CALL WINDOW_DATA(1, BSTATE, BCOL)
 
-  CALL TEB_FILL_FORCING (1, 1, teb_year, teb_month, teb_day, teb_hour_seconds(1), lon_teb(i:i), lat_teb(i:i), &
+  CALL TEB_FILL_FORCING (1, 1, TTIME, lon_teb(i:i), lat_teb(i:i), &
                          u(i:i), v(i:i), t(i:i), qv(i:i), ps(i:i), prr_con(i:i), prs_con(i:i), prr_gsp(i:i), prs_gsp(i:i), &
                          prg_gsp(i:i), lwd_s(i:i), swdir_s(i:i), swdifd_s(i:i), hlev_teb(i:i))
   CALL TEB_BIND_STATE (1, 1, teb_ti_bld(i:i), teb_twin2(i:i), teb_qi_bld(i:i), teb_cap_sys_rat(i:i), &
@@ -414,8 +417,7 @@ DO i = ivstart, ivend
     teb_troad_before(i:i,:) = TSTATE%XT_ROAD(1:1,:)
   ZINV_L_TOWN_PREV = 0.
   IF (LTOWN_DYNCORR .AND. ntstep /= 0) ZINV_L_TOWN_PREV(1) = teb_inv_l_town_prev(i)
-  CALL CALL_DRIVER (ntstep, 1, iblock, dt, teb_hour, teb_min, teb_sec, &
-                    sa_uc(i), lon_teb(i), lat_teb(i), FORC, EXT, &
+  CALL CALL_DRIVER (ntstep, 1, iblock, dt, sa_uc(i), FORC, EXT, &
                     teb_tch_gd(i), teb_tcm_gd(i), &
                     DMT, TOPTS, TCOL, BOPTS, BCOL, TSTATE, BSTATE, TPN, TIR, &
                     PINV_L_TOWN_PREV=ZINV_L_TOWN_PREV)
@@ -537,8 +539,8 @@ DO i = ivstart, ivend
     ahf_traffic_now(i:i) = DMT%XAHF_TRAFFIC_NOW(1:1)
 
   IF (LWRITE_LOG) THEN
-    CALL TEB_LOG_EMIT (iblock, DMT, TOPTS, TSTATE, BSTATE, FORC, teb_year, teb_month, teb_day, &
-                       teb_hour_seconds, t(i:i), qv(i:i), ps(i:i), u(i:i), v(i:i), prr_con(i:i), &
+    CALL TEB_LOG_EMIT (iblock, DMT, TOPTS, TSTATE, BSTATE, FORC, &
+                       t(i:i), qv(i:i), ps(i:i), u(i:i), v(i:i), prr_con(i:i), &
                        prs_con(i:i), prr_gsp(i:i), prs_gsp(i:i), prg_gsp(i:i), lwd_s(i:i), swdir_s(i:i), swdifd_s(i:i), &
                        KHOST_CELL=i)
   END IF

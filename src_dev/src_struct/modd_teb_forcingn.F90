@@ -25,19 +25,30 @@
 !!        Create the explicit atmospheric-forcing container for each physical
 !!        sub-step.
 !!      12/2026 -- mvarentsov
-!!        Carry the UTC timestamp with the forcing.
+!!        Validate a single UTC timestamp for the block and derive the
+!!        whole-second clock used by traffic and the offline host.
 !!        Retain the wind components and diagnose speed in CALL_DRIVER.
 !!        Separate host inputs from the independently owned working column
 !!        and copy one cell at a time, including missing values.
 !!------------------------------------------------------------------------------
-USE MODD_TYPE_DATE_SURF, ONLY : DATE_TIME
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY : IEEE_IS_FINITE
+USE MODD_TYPE_DATE_SURF, ONLY : DATE, DATE_TIME
 USE MODD_SURF_PAR,       ONLY : XUNDEF
+USE TEB_NAMELIST_IO,     ONLY : days_in_month
 IMPLICIT NONE
 PRIVATE
 !
 PUBLIC :: TEB_FORCING_INP_t, ALLOC_TEB_FORCING_INP, DEALLOC_TEB_FORCING_INP
 PUBLIC :: TEB_FORCING_COPY_COLUMN
 PUBLIC :: TEB_FORCING_t, ALLOC_TEB_FORCING, DEALLOC_TEB_FORCING
+PUBLIC :: DATE_TIME, TEB_SET_TIME, TEB_TIME_HMS
+!
+!* Set one UTC timestamp from a DATE_TIME or the seven host arguments.
+!* Both forms preserve fractional seconds, without advancing the clock
+!* or applying a local offset. Invalid or inconsistent inputs stop the run.
+INTERFACE TEB_SET_TIME
+  MODULE PROCEDURE TEB_SET_TIME_FROM_STAMP, TEB_SET_TIME_FROM_PARTS
+END INTERFACE TEB_SET_TIME
 !
 !* Arrays use the host cell as the first index. The second shortwave
 !* index is the single spectral band. The host keeps the incident beams
@@ -168,5 +179,53 @@ TYPE(TEB_FORCING_t), INTENT(INOUT) :: YTEB_FORCING  ! Physics workspace, empty o
 !
 YTEB_FORCING = TEB_FORCING_t()
 END SUBROUTINE DEALLOC_TEB_FORCING
+!
+!------------------------------------------------------------------------------
+!*      4.   SET AND DECODE THE BLOCK CLOCK
+!------------------------------------------------------------------------------
+SUBROUTINE TEB_SET_TIME_FROM_STAMP(TTIME, STAMP)
+!! Check the Gregorian date before indexing the table of month lengths.
+TYPE(DATE_TIME), INTENT(OUT) :: TTIME  ! Validated block time (UTC)
+TYPE(DATE_TIME), INTENT(IN)  :: STAMP  ! Supplied date and seconds since midnight UTC
+!
+IF (STAMP%TDATE%YEAR < 1) ERROR STOP 'TEB_SET_TIME: teb_year must be positive'
+IF (STAMP%TDATE%MONTH < 1 .OR. STAMP%TDATE%MONTH > 12) &
+  ERROR STOP 'TEB_SET_TIME: teb_month must be in 1..12'
+IF (STAMP%TDATE%DAY < 1 .OR. STAMP%TDATE%DAY > days_in_month(STAMP%TDATE%YEAR, STAMP%TDATE%MONTH)) &
+  ERROR STOP 'TEB_SET_TIME: invalid teb_day for teb_year and teb_month'
+IF (.NOT. IEEE_IS_FINITE(STAMP%TIME)) ERROR STOP 'TEB_SET_TIME: teb_hour_seconds must be finite'
+IF (STAMP%TIME < 0. .OR. STAMP%TIME >= 86400.) &
+  ERROR STOP 'TEB_SET_TIME: teb_hour_seconds must be in [0, 86400)'
+TTIME = STAMP
+END SUBROUTINE TEB_SET_TIME_FROM_STAMP
+!
+SUBROUTINE TEB_SET_TIME_FROM_PARTS(TTIME, TEB_YEAR, TEB_MONTH, TEB_DAY, TEB_HOUR, TEB_MIN, TEB_SEC, TEB_HOUR_SECONDS)
+!! The integer clock must agree with the whole seconds of the supplied time.
+TYPE(DATE_TIME), INTENT(OUT) :: TTIME                ! Validated block time (UTC)
+INTEGER,         INTENT(IN)  :: TEB_YEAR             ! Gregorian year
+INTEGER,         INTENT(IN)  :: TEB_MONTH            ! Month (1 to 12)
+INTEGER,         INTENT(IN)  :: TEB_DAY              ! Day of the month
+INTEGER,         INTENT(IN)  :: TEB_HOUR             ! UTC hour (0 to 23)
+INTEGER,         INTENT(IN)  :: TEB_MIN              ! Minute within the hour (0 to 59)
+INTEGER,         INTENT(IN)  :: TEB_SEC              ! Whole seconds within the minute (0 to 59)
+REAL,            INTENT(IN)  :: TEB_HOUR_SECONDS(1)  ! Seconds since midnight UTC, including fractions
+!
+CALL TEB_SET_TIME_FROM_STAMP(TTIME, DATE_TIME(DATE(TEB_YEAR, TEB_MONTH, TEB_DAY), TEB_HOUR_SECONDS(1)))
+IF (TEB_HOUR < 0 .OR. TEB_HOUR > 23) ERROR STOP 'TEB_SET_TIME: teb_hour must be in 0..23'
+IF (TEB_MIN < 0 .OR. TEB_MIN > 59) ERROR STOP 'TEB_SET_TIME: teb_min must be in 0..59'
+IF (TEB_SEC < 0 .OR. TEB_SEC > 59) ERROR STOP 'TEB_SET_TIME: teb_sec must be in 0..59'
+IF (INT(TTIME%TIME) /= 3600*TEB_HOUR + 60*TEB_MIN + TEB_SEC) &
+  ERROR STOP 'TEB_SET_TIME: teb_hour, teb_min and teb_sec disagree with teb_hour_seconds'
+END SUBROUTINE TEB_SET_TIME_FROM_PARTS
+!
+PURE FUNCTION TEB_TIME_HMS(TTIME) RESULT(IHMS)
+!! Decode the integer clock without rounding the time used by the physics.
+TYPE(DATE_TIME), INTENT(IN) :: TTIME    ! Block timestamp (UTC)
+INTEGER                     :: IHMS(3)  ! Hour, minute and whole second, in that order
+!
+IHMS(1) = INT(TTIME%TIME / 3600.)
+IHMS(2) = INT(MOD(TTIME%TIME, 3600.) / 60.)
+IHMS(3) = INT(MOD(TTIME%TIME, 60.))
+END FUNCTION TEB_TIME_HMS
 !
 END MODULE MODD_TEB_FORCING_n

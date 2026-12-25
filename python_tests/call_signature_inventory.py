@@ -7,8 +7,8 @@ and, on top of them, a short list of individual variables. The contract is:
 
     CALL_DRIVER may take, besides the containers,
 
-      * ``transient``  - inputs that are not stored anywhere: the clock and the
-        per-cell indices/coordinates;
+      * ``transient``  - step number and duration, cell and block indices,
+        and the urban fraction;
       * ``host-export`` - the garden conductances that TEB writes and the host
         reads (the opposite of the external-surface inputs, which live in EXT);
       * ``host-state``  - the inverse Obukhov length carried by the host between
@@ -23,7 +23,7 @@ Usage
 -----
     python python_tests/call_signature_inventory.py
     python python_tests/call_signature_inventory.py --strict
-    python python_tests/call_signature_inventory.py --expect 24
+    python python_tests/call_signature_inventory.py --expect 19
 
 A markdown report is written into ``<out-root>/call_signature.md`` (ignored by
 git). ``--expect N`` additionally fails if the signature length differs from N.
@@ -48,12 +48,8 @@ HOST_FILE = DEV / 'src_offline' / 'teb_offline_host.F90'
 CONTAINERS = ['DMT', 'TOPTS', 'TPARAMS', 'BOPTS', 'BPARAMS', 'TSTATE', 'BSTATE',
               'TPN', 'TIR', 'FORC', 'EXT']
 
-#: integration and traffic-clock inputs, per-cell indices and coordinates
-TRANSIENT = [
-    'ntstep', 'icell', 'iblock', 'dt',
-    'IHOUR', 'IMIN', 'ISEC',
-    'FR_URB', 'ZLON', 'ZLAT',
-]
+#: The timestamp and coordinates reach the driver through FORC.
+TRANSIENT = ['ntstep', 'icell', 'iblock', 'dt', 'FR_URB']
 
 #: the garden conductances TEB writes and the host reads back (TEB -> host);
 #: the external-surface inputs moved into the EXT container
@@ -190,7 +186,7 @@ def main() -> int:
           'arguments other than the optional `TMAPS` input.', '',
           '| class | count | meaning |', '| --- | --- | --- |',
           '| `container` | %d | the model containers (DMT/TOPTS/TPARAMS/BOPTS/BPARAMS/TSTATE/BSTATE/TPN/TIR/FORC/EXT) |' % counts['container'],
-          '| `transient` | %d | clock and per-cell indices (not stored) |' % counts['transient'],
+          '| `transient` | %d | step number and duration, indices and urban fraction |' % counts['transient'],
           '| `host-export` | %d | garden conductances TEB writes and the host reads |' % counts['host-export'],
           '| `host-state` | %d | inverse Obukhov length carried between substeps |' % counts['host-state'],
           '| `deferred` | %d | duplicates knowingly kept (see below) |' % counts['deferred'],

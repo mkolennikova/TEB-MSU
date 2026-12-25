@@ -313,7 +313,7 @@ single-element sections and path syntax.
 | `forcing_path` | Character | 1–512 characters | Required | — | Quoted directory of the ASCII forcing files, including its trailing separator. |
 | `lon_teb` | Real | ° east, [-360, 360] | `1.3` | — | Longitude. |
 | `lat_teb` | Real | ° north, [-90, 90] | `43.484` | — | Latitude. |
-| `hlev_teb` | Real | m, > 0 | `28` | — | Atmospheric forcing reference height above roof level. |
+| `hlev_teb` | Real | m, > 0 | `28` | — | Reference height above roof level shared by temperature, humidity and wind. |
 | `teb_year` | Integer | >= 1 | Required | — | UTC start year. CSV timestamps reserve four digits for the year. |
 | `teb_month` | Integer | 1–12 | Required | — | UTC start month. |
 | `teb_day` | Integer | 1 to last day of month | Required | — | UTC start day. |
@@ -321,6 +321,11 @@ single-element sections and path syntax.
 | `teb_min` | Integer | 0–59 | Required | — | UTC start minute. |
 | `nsteps` | Integer | >= 2 | Required | — | Number of forcing records. See [time sampling](#31-files-and-time-sampling). |
 | `forc_step` | Real | s, > 0 | Required | — | Forcing interval in seconds, a positive integer multiple of `dt`. |
+
+In the `src_dev` library the [forcing block](TEB_MSU_containers.md#510-forc--substep-forcing-teb_forcing_t-24-work)
+can carry different coordinates and reference heights for each cell.
+Its UTC timestamp is shared by the block. The step arguments `teb_sec` and
+`teb_hour_seconds` are supplied by the host and have no namelist keys.
 
 In both offline drivers (`src_dev` and `src_ctrl`), `Forc_DIR.txt` gives the
 meteorological direction the wind blows **from**, in degrees clockwise from
@@ -1150,6 +1155,12 @@ interval end `t0 + k*forc_step` in UTC (`YYYY-MM-DD hh:mm:ss`). A complete
 file-forcing run writes `nsteps-1` data rows starting at `t0 + forc_step`.
 Main diagnostics are sampled after the model call, emulator diagnostics
 after the external-surface update, and runoff is averaged over substeps.
+
+In `src_dev` the first substep ends at `t0 + dt` and uses atmospheric
+fields interpolated at `t0`. The block clock keeps fractional seconds.
+Traffic and all three CSV streams drop the fractional part when computing
+whole seconds. When the offline calendar advances the date within one
+microsecond before midnight, the new day starts at exactly zero seconds.
 
 In `src_dev` a restart writes a separate segment and preserves timestamps, cell IDs and
 partly accumulated runoff. Join segments with one CSV header.

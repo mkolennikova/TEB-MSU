@@ -49,7 +49,8 @@
 !!        Reuse the BEM floor count for cold-start cooling capacity.
 !!        Load panel and irrigation inputs from the active TEB column.
 !!        Check neutral town lengths at the original host coordinates.
-!!        Use the inherited forcing coordinates and one common input height.
+!!        Use the block timestamp, inherited coordinates and a common height
+!!        for air and wind forcing in each column.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
@@ -70,7 +71,7 @@ USE MODI_DEALLOC_TEB_STRUCT, ONLY : DEALLOC_TEB_STRUCT
 USE MODI_DIAG_MISC_TEB_UTIL, ONLY : DIAG_MISC_TEB_ALLOC, DIAG_MISC_TEB_DEALLOC
 USE MODI_URB_AERO_PARAMS,   ONLY : URB_AERO_PARAMS
 USE MODI_BEM_MORPHO,        ONLY : BEM_MORPHO
-USE MODD_TEB_FORCING_n,   ONLY : TEB_FORCING_t, ALLOC_TEB_FORCING, DEALLOC_TEB_FORCING
+USE MODD_TEB_FORCING_n,   ONLY : TEB_FORCING_t, ALLOC_TEB_FORCING, DEALLOC_TEB_FORCING, DATE_TIME
 USE MODI_SUNPOS,          ONLY : SUNPOS
 USE MODI_CIRCUMSOLAR_RAD, ONLY : CIRCUMSOLAR_RAD
 USE MODD_CSTS,            ONLY : XRD, XRV, XCPD, XP00, XG, XPI
@@ -170,7 +171,7 @@ END SUBROUTINE TEB_COMPUTE_DERIVED
 !------------------------------------------------------------------------------
 !*      1.3  FILL THE FORCING CONTAINER OF THE SUB-STEP
 !------------------------------------------------------------------------------
-SUBROUTINE TEB_FILL_FORCING (KSTART, KEND, KYEAR, KMONTH, KDAY, PZTIME, &
+SUBROUTINE TEB_FILL_FORCING (KSTART, KEND, TTIME, &
                              PLON, PLAT, PU, PV, PTA, PQA, PPS, &
                              PRAIN_CONV, PSNOW_CONV, PRAIN_LSP, PSNOW_LSP, PGRAUPEL, &
                              PLW, PDIR_SW, PDIF_SW, PZREF)
@@ -182,9 +183,9 @@ SUBROUTINE TEB_FILL_FORCING (KSTART, KEND, KYEAR, KMONTH, KDAY, PZTIME, &
 !!    (CIRCUMSOLAR_RAD). CALL_DRIVER diagnoses the wind from the components.
 !!
 INTEGER,            INTENT(IN) :: KSTART, KEND           ! window of the block
-INTEGER,            INTENT(IN) :: KYEAR, KMONTH, KDAY    ! date (UTC)
-REAL,               INTENT(IN) :: PZTIME                 ! time of the day  (s)
-REAL, DIMENSION(:), INTENT(IN) :: PLON, PLAT             ! coordinates      (deg)
+TYPE(DATE_TIME),    INTENT(IN) :: TTIME                  ! block date and seconds since midnight UTC
+REAL, DIMENSION(:), INTENT(IN) :: PLON                   ! longitude (degrees east)
+REAL, DIMENSION(:), INTENT(IN) :: PLAT                   ! latitude (degrees north)
 REAL, DIMENSION(:), INTENT(IN) :: PU, PV                 ! wind             (m/s)
 REAL, DIMENSION(:), INTENT(IN) :: PTA, PQA, PPS          ! T, qv, pressure
 REAL, DIMENSION(:), INTENT(IN) :: PRAIN_CONV, PSNOW_CONV, PRAIN_LSP, PSNOW_LSP, PGRAUPEL
@@ -194,10 +195,7 @@ REAL, DIMENSION(:), INTENT(IN) :: PZREF                  ! height of air and win
 REAL, DIMENSION(SIZE(PTA)) :: ZF1_O_B  ! circumsolar partition coefficient (-)
 REAL, DIMENSION(SIZE(PTA)) :: ZCOEF    ! horizon correction of the direct beam (-)
 !
-FORC%TTIME%TDATE%YEAR  = KYEAR
-FORC%TTIME%TDATE%MONTH = KMONTH
-FORC%TTIME%TDATE%DAY   = KDAY
-FORC%TTIME%TIME        = PZTIME
+FORC%TTIME = TTIME
 !
 !* the offline host provides no orography: SURFEX initialises it to XUNDEF and
 !* the historical fallback of the pressure therefore keeps its behaviour
@@ -240,7 +238,8 @@ FORC%XEXNS(KSTART:KEND) = (FORC%XPS(KSTART:KEND)/XP00)**(XRD/XCPD)
 FORC%XEXNA(KSTART:KEND) = (FORC%XPA(KSTART:KEND)/XP00)**(XRD/XCPD)
 !
 !* sun position
-CALL SUNPOS(KYEAR, KMONTH, KDAY, PZTIME, FORC%XLON(KSTART:KEND), FORC%XLAT(KSTART:KEND), &
+CALL SUNPOS(FORC%TTIME%TDATE%YEAR, FORC%TTIME%TDATE%MONTH, FORC%TTIME%TDATE%DAY, FORC%TTIME%TIME, &
+            FORC%XLON(KSTART:KEND), FORC%XLAT(KSTART:KEND), &
             FORC%XTSUN(KSTART:KEND), FORC%XZENITH(KSTART:KEND), FORC%XAZIM(KSTART:KEND))
 !
 !* coherence between the zenith angle and the radiation: when the sun is close to

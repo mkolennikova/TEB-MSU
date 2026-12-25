@@ -29,7 +29,7 @@ Previously all five kinds used flat arguments: physics signatures grew to hundre
 **Solution.**
 
 * State, parameters, options, diagnostics, substep forcing and external surfaces use eleven aggregates: `TOPTS, TPARAMS, TSTATE, BOPTS, BPARAMS, BSTATE, TPN, TIR, DMT, FORC, EXT`.
-* Time, cell indices, coordinates and two garden conductances (`teb_tch_gd`/`teb_tcm_gd`, returned by TEB to the host) remain flat arguments: the callee needs them directly and they change each step/cell.
+* The public step takes separate time and location arguments. Within the library, `FORC` carries the block timestamp and the active cell's coordinates and forcing height. Step number, step duration, indices, urban fraction and the two garden conductances remain separate arguments of `CALL_DRIVER`.
 * Procedures have module interfaces checked by the compiler at every call.
 
 ---
@@ -601,6 +601,7 @@ run_teb_offline
   → teb_interface (src_api/sfc_teb.F90)   four required inputs, optional host maps
       → block/layer validation; ivstart:ivend mask, sa_uc>0
       → TEB_LOG_AT_CADENCE(ntstep)   one decision for all blocks of the step
+      → TEB_SET_TIME         one UTC timestamp if the block has active cells
       → INI_CSTS             physical constants
       → TEB_HOST_ENSURE(1,…) allocate workspace on demand
       → loop over urban columns i:
@@ -617,7 +618,7 @@ run_teb_offline
           → TEB_INIT_STATE       cold start, only at ntstep == 0
             or load              previous u*, roof CD and 1/L for ZIL2008, ntstep > 0
           → road snapshot        OPTIONAL teb_troad_before, after cold start
-          → CALL_DRIVER (24 arguments), icell=1   src_driver/call_driver.F90
+          → CALL_DRIVER (19 arguments), icell=1   src_driver/call_driver.F90
               → TEB_GARDEN (27 arguments)          src_teb/teb_garden.F90
                   reads TOPTS, BOPTS, TPARAMS, BPARAMS, FORC and EXT
                   passes state and diagnostics to the physics
@@ -924,7 +925,7 @@ into the reusable workspace and prepares it for physics.
 | Extension | `XUREF`, `XZS`, `XCO2` | Wind reference height, orography and CO₂ concentration |
 | Extension | `XEXNS`, `XEXNA`, `XTSUN`, `XZENITH`, `XAZIM` | Surface and level Exner functions, solar time and sun angles |
 
-**Storage and copying.** `sfc_teb` exports the input type and three procedures.
+**Storage and copying.** `sfc_teb` exports the input type and its storage procedures.
 `ALLOC_TEB_FORCING_INP(block,nvec)` replaces any prior allocation. The arrays
 are allocatable with one entry per cell, or shape `(nvec,1)` for each
 shortwave component. The level density and pressure start at `teb_undef`.
@@ -933,6 +934,50 @@ copies cell `j` into allocated slot `k` and replaces the shared timestamp
 of `dst`. The blocks must be independent. Serial execution and permutations
 use this operation. `DEALLOC_TEB_FORCING_INP(block)` releases the arrays
 and resets the clock. `teb_finalize` releases the separate physics workspace.
+
+**Block time.** The public module `sfc_teb` also exports `DATE_TIME` and
+`TEB_SET_TIME`. A host can supply a complete UTC timestamp or the same
+seven arguments used by `teb_interface`. These calls set the same instant.
+
+```fortran
+USE sfc_teb, ONLY: TEB_FORCING_INP_t, DATE_TIME, TEB_SET_TIME
+TYPE(TEB_FORCING_INP_t) :: forc_in
+TYPE(DATE_TIME) :: stamp
+
+stamp%TDATE%YEAR  = 2004
+stamp%TDATE%MONTH = 2
+stamp%TDATE%DAY   = 29
+stamp%TIME        = 3723.25
+CALL TEB_SET_TIME(forc_in%TTIME, stamp)
+CALL TEB_SET_TIME(forc_in%TTIME, 2004, 2, 29, 1, 2, 3, [3723.25])
+```
+
+The setter requires a valid Gregorian date with a positive year.
+`TTIME%TIME` and `teb_hour_seconds(1)` are finite seconds since midnight
+UTC in `[0, 86400)`. The one-element real array retains the fractional
+part. For the seven-argument input, `teb_hour` must be in 0–23 and
+`teb_min` and `teb_sec` in 0–59. Their combined seconds must equal
+`INT(teb_hour_seconds(1))`. Inconsistent inputs trigger `ERROR STOP` with
+the offending field names. The setter applies no time shift.
+
+The offline host advances `FORC_IN%TTIME` once per substep. It derives
+the integer fields for the public call, diagnostic dump and checkpoint
+from that clock. The checkpoint retains its three integer slots in the
+same order. On restart the real seconds field restores the precise time.
+`teb_interface` validates the timestamp once before processing the first
+active cell. Empty windows and fully masked blocks skip this check.
+`TEB_FILL_FORCING` copies the timestamp into `FORC%TTIME` for solar
+geometry, physics and CSV output. `CALL_DRIVER` decodes whole UTC hours,
+minutes and seconds for `H_TRAFFIC_NOW`, which applies the cell's
+`TPARAMS%NUTC_HOUR` offset. The block clock retains fractional seconds.
+
+**Location and height.** The offline [forcing namelist](TEB_MSU_variables_description.md#13-tebforcing)
+supplies one location and height for the run. A library caller can pass
+distinct `lon_teb(i)`, `lat_teb(i)` and `hlev_teb(i)` for each cell, even
+with a single shared parameter row. The active host index `i` selects
+all three fields. Each load sets both `FORC%XZREF(1)` and `FORC%XUREF(1)`
+to that cell's height in metres. The physics retains separate air and wind
+reference fields.
 
 **Air density output.** Remove the former `rho=` input from calls to
 `teb_interface`. Use the optional keyword `teb_rhoa=` with a separate
@@ -1007,10 +1052,10 @@ logging while the data come from workspace slot 1.
 | Procedure | File | Arguments |
 | --- | --- | --- |
 | `teb_interface` | `src_api/sfc_teb.F90` | **143** (94 required + 45 OPTIONAL OUT + 3 OPTIONAL IN + 1 OPTIONAL INOUT). The final `tmaps` supplies requested spatial inputs. Each ratio array is required for the corresponding `EXT` ratio rule. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
-| `CALL_DRIVER` | `src_driver/call_driver.F90` | **24** = 10 transient + 2 host-export + 1 host-state + 11 containers |
+| `CALL_DRIVER` | `src_driver/call_driver.F90` | **19** = 5 transient + 2 host-export + 1 host-state + 11 containers |
 | `TEB_GARDEN` | `src_teb/teb_garden.F90` | **27** = 2 indices + 11 containers + 5 flags/strings + 4 coupling coefficients + 1 `KSW` + 2 (`PH_TRAFFIC`, `PTSTEP`) + 2 conductances (`PCH_GD`, `PCD_GD`) |
 
-`CALL_DRIVER` belongs to `MODI_CALL_DRIVER`, with signatures checked by the compiler on every call. Its eleven container arguments are `DMT, TOPTS, TPARAMS, BOPTS, BPARAMS, TSTATE, BSTATE, TPN, TIR, FORC, EXT`. The ten transient arguments carry the step number, integration step, the integer hour, minute and second for traffic, the cell and block indices, the coordinates and the urban fraction. The two host exports are garden conductances `ZCH_GD` (OUT) and `ZCD_GD` (INOUT). `PINV_L_TOWN_PREV` passes the active column's `1/L` history.
+`CALL_DRIVER` belongs to `MODI_CALL_DRIVER`, with signatures checked by the compiler on every call. Its eleven container arguments are `DMT, TOPTS, TPARAMS, BOPTS, BPARAMS, TSTATE, BSTATE, TPN, TIR, FORC, EXT`. The five transient arguments are `ntstep`, `icell`, `iblock`, `dt` and `FR_URB`. The two host exports are garden conductances `ZCH_GD` (OUT) and `ZCD_GD` (INOUT). `PINV_L_TOWN_PREV` passes the active column's `1/L` history.
 
 Five `TEB_GARDEN` flags/strings (`OGREENROOF_EXT`, `HIMPLICIT_WIND`, `PBEM_AC`, `HSNOW_ROOF`, `HSNOW_ROAD`) are call options/parameters not moved into containers; `CALL_DRIVER` passes them as actual arguments. `KSW` (spectral-band count) remains an argument, bounding the loop over the single `PDIR_SW`/`PSCA_SW` band.
 
@@ -1020,11 +1065,11 @@ Five `TEB_GARDEN` flags/strings (`OGREENROOF_EXT`, `HIMPLICIT_WIND`, `PBEM_AC`, 
 
 | Bench | Check |
 | --- | --- |
-| `python_tests/check_offline_block.py` | A standalone client checks all 74 input fields from the file and text configuration readers, coverage and order of the 59 keys, profile widths, repeated reads and error locations. A second host checks map registration and compares mapped and explicit trajectories. The suite also covers permutations, masks, state and restart. |
+| `python_tests/check_offline_block.py` | A standalone client checks all 74 input fields from the file and text configuration readers, coverage and order of the 59 keys, profile widths, repeated reads and error locations. A second host checks map registration and compares mapped and explicit trajectories. The suite also covers permutations, masks, state, restart, fractional seconds and CSV timestamps across midnight. |
 | `python_tests/check_diag_container.py` | Four matching lists (`DMT`, `NULLIFY`, `ALLOCATE`, `DEALLOCATE`) of 247 fields, including `TEB_CBS_BRANCH_t` components for both instances (`CAN`, `ATM`) |
 | `python_tests/check_diag_producers.py` | Producer for each flat/two-level `DMT` field (`CAN%…`/`ATM%…`): direct assignment or `INTENT(OUT/INOUT)` dummy (legacy `!OUT`); `= XUNDEF` is not a producer; `XIRRIG_GARDEN` is `reserved` |
 | `python_tests/container_fields_inventory.py` | Classifies 241 fields across ten containers. Checks parameter and forcing inheritance, arrays, scalar humidities, the block clock and complete copies of every input row. The CSV columns `type` and `declared_in` identify the full container type and the declaring type. `--strict` rejects unused fields outside the reserved category. `--enforce-param` checks assignments by declaring type, including the outputs of `URB_AERO_PARAMS`. It also requires a writer for each `TPARAMS` and `BPARAMS` field. |
-| `python_tests/call_signature_inventory.py` | Checks the four required input containers, the optional `teb_rhoa` result and the omission of the final optional `tmaps` in the offline call. Classifies `CALL_DRIVER` arguments as `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 24`) |
+| `python_tests/call_signature_inventory.py` | Checks the four required input containers, the optional `teb_rhoa` result and the omission of the final optional `tmaps` in the offline call. Classifies `CALL_DRIVER` arguments as `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 19`) |
 | `python_tests/container_ab_compare.py` | Two binaries on `tests/CAPITOUL`: bitwise field-by-field CSV comparison, header, row count and SHA-256 |
 | `python_tests/container_ab_matrix.py` | Same across configurations; `--set`: `base` — 13 namelist configurations (BEM, garden/roof modes, panels, CBS); `ext` — 13 container-coverage configurations (3/50 m forcing heights, roof `EXT_NEU`, both external surfaces, CBS at `urb_h_bld` 10/40 and `urb_h2w` 0.1/0.3/0.5/0.75, external garden + CBS); `opt` — 3; `all` — 29. Physics compared by column name, `RUNOFF_*` and `EMU_*` against separate candidate files; summaries `summary_matrix.csv` / `summary_matrix_<set>.csv` |
 | `python_tests/bem_option_sensitivity.py` | BEM option sensitivity and A/B. Each option uses two namelists (off/on) and four runs (ref/new × off/on). Checks bitwise candidate/reference equality for the same namelist and a material off/on response in observed columns (`max_rel > 1e-6`, excluding 1 ulp artifacts). Covers shading (`teb_lshade`), air conditioning (`teb_lbem_ac`) and ventilation (`teb_ctype_natvent` set to `AUTO` or `MECH`). Writes `bem_sensitivity/summary_bem_sensitivity.csv`. |
@@ -1034,7 +1079,7 @@ python python_tests/check_diag_container.py
 python python_tests/check_diag_producers.py
 python -B python_tests/container_fields_inventory.py --strict --enforce-param `
     --out-root W:/Work_TEB/TEB-Ru/container-inventory
-python -B python_tests/call_signature_inventory.py --strict --expect 24 `
+python -B python_tests/call_signature_inventory.py --strict --expect 19 `
     --out-root W:/Work_TEB/TEB-Ru/container-inventory
 python python_tests/container_ab_compare.py --ref-exe build/TEB_offline_dev_ref.exe `
     --new-exe build/TEB_offline_dev.exe

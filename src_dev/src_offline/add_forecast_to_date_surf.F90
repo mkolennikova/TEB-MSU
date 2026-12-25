@@ -30,17 +30,13 @@ END MODULE MODI_ADD_FORECAST_TO_DATE_SURF
 !!    PURPOSE
 !!    -------
 !!
-!!                                WARNING
-!!
-!!      -----> Only correct for dates between 19900301 and 21000228   <-----
-!!
-!!  The correct test should be:
-!! IF( ((MOD(KYEAR,4)==0).AND.(MOD(KYEAR,100)/=0)) .OR. (MOD(KYEAR,400)==0))THEN
+!!      Advance the Gregorian date and retain the seconds since midnight.
 !!
 !!**  METHOD
 !!    ------
 !!
-!!      A recursive method is used, adding one day ofter the other.
+!!      Advance one day at a time. Values within one microsecond before
+!!      midnight belong to the next day under the offline rollover rule.
 !!
 !!    EXTERNAL
 !!    --------
@@ -65,6 +61,8 @@ END MODULE MODI_ADD_FORECAST_TO_DATE_SURF
 !!      11/2026 -- mvarentsov
 !!        Move offline-only forcing/calendar support to src_offline when
 !!        separating the common TEB library from its offline host.
+!!      12/2026 -- mvarentsov
+!!        Set the clock to midnight for a day carried within the tolerance.
 !-------------------------------------------------------------------------------
 !
 !*       0.    DECLARATIONS
@@ -96,7 +94,8 @@ DO
 !*       2.    Adding one day
 !              --------------
 !
-  PSEC=PSEC-86400.
+  ! Only a carry just before midnight can leave a negative remainder.
+  PSEC=MAX(0.,PSEC-86400.)
 !
 !*       2.1   Number of days in a month
 !              -------------------------

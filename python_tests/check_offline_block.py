@@ -5,7 +5,7 @@ All generated files belong to --out-root (outside the checkout). Uses the Python
 standard library and GNU Fortran/Make. --exe skips the regular build. The
 configuration and memory checks need its matching objects and compiler. Includes the
 full nvec=1,2,7,16,31 matrix, sensitivity, per-cell roughness, FAI and layer
-profiles, masks, restart, road watering and file forcing.
+profiles, masks, restart, the block clock, road watering and file forcing.
 No reference outputs or model sources are modified.
 """
 from __future__ import annotations
@@ -14,6 +14,7 @@ import argparse
 from array import array
 import csv
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 import hashlib
 import json
 import math
@@ -145,7 +146,9 @@ class Dump:
     def check_forcing(self):
         """Check the returned density against each cell's original forcing, even without CSV."""
         rho = self.field('teb_rhoa')
-        inputs = [self.field(k) for k in ('t', 'qv', 'ps', 'hlev_teb', 'swdir_s', 'swdifd_s')]
+        inputs = [self.field(k) for k in ('t', 'qv', 'ps', 'hlev_teb', 'swdir_s', 'swdifd_s',
+                                          'lon_teb', 'lat_teb', 'teb_year', 'teb_month', 'teb_day',
+                                          'teb_hour', 'teb_min', 'teb_sec', 'teb_hour_seconds')]
         rd, rv, g = 287.05, 6.0221367e23 * 1.380658e-23 / 18.0153e-3, 9.80665
         for before, after in zip(self.before, self.after):
             if before.meta[:5] != after.meta[:5] or before.data[rho] != 1.e20:
@@ -747,7 +750,9 @@ WRITE(*,*) 'MAP_PROBE_OK'
 """
         source = host[:pos] + host[pos:start].replace('TYPE(TEB_BLOCK)', setup + 'TYPE(TEB_BLOCK)', 1)
         src, obj, exe = (out / ('mapped' + ext) for ext in ('.F90', '.o', '.exe'))
-        src.write_text(source + before + call + after + host[end:], encoding='utf-8')
+        # api_step has already decoded the UTC clock. Give the probe its
+        # own declaration scope after the adapter's executable statements.
+        src.write_text(source + 'BLOCK\n' + before + call + after + 'END BLOCK\n' + host[end:], encoding='utf-8')
         objects = [p for p in sorted(Path(paths['OFFLINE_OBJDIR']).glob('*.o'))
                    if p.stem not in ('teb_offline_host', 'run_teb_offline')]
         command([paths['FC'], '-O0', '-g', '-fdefault-real-8', '-fcheck=all', '-ffpe-trap=invalid,zero',
@@ -2025,6 +2030,40 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         self.record('file_forcing_wind', cardinal=4, north_crossing=True)
         self.calm(case, values)
 
+    def forcing_clock(self):
+        """The block, its checkpoint and all CSV streams share one UTC timestamp."""
+        cfg = dict(nvec=2, nsteps=6, profile='COMBINED_EXT', year=2004, month=2, day=28,
+                   hour=23, minute=59, dt=20.25, model_log=True, permute_step=2)
+        start = datetime(2004, 2, 28, 23, 59)
+        times = [start + timedelta(seconds=(i + 1) * cfg['dt']) for i in range(cfg['nsteps'])]
+        full = self.run(**cfg)
+        checkpoint = self.work / 'checks' / 'clock.bin'
+        self.run(**cfg, stop_after=2, checkpoint_file=str(checkpoint))
+        resumed = self.run(**cfg, restart_file=str(checkpoint))
+        self.comparisons += compare_reference(resumed, dict.fromkeys(full.cells, full))
+        for run in (full, resumed):
+            fields = [run.field('teb_' + k) for k in ('year', 'month', 'day', 'hour', 'min', 'sec', 'hour_seconds')]
+            for row in run.after:
+                stamp = times[row.meta[0]]
+                seconds = (stamp - datetime.combine(stamp.date(), datetime.min.time())).total_seconds()
+                if [row.data[k] for k in fields] != [*stamp.timetuple()[:6], seconds]:
+                    raise AssertionError(f'Invalid block clock at {row.meta}')
+            expected = [s.strftime('%Y-%m-%d %H:%M:%S') for s in times[run.first:run.last+1]]
+            for cell in run.cells:
+                for kind in ('output', 'emu', 'runoff'):
+                    path = run.directory / f'TEB_{kind}_b1_c{cell}.csv'
+                    with path.open(encoding='utf-8') as stream:
+                        if [r['time'] for r in csv.DictReader(stream, delimiter=';')] != expected:
+                            raise AssertionError(f'Incorrect UTC timestamps in {path}')
+
+        # The day already advances within 1 us of midnight. A negative
+        # remainder here would lose a whole second on the following step.
+        dt = 60. - 5.e-7
+        carry = self.run(year=2003, month=12, day=31, hour=23, minute=59, nsteps=2, dt=dt)
+        if [r.data[carry.field('teb_hour_seconds')] for r in carry.after] != [0., dt]:
+            raise AssertionError('Incorrect time after midnight carry')
+        self.record('forcing_clock', leap_day=True, fractional_restart=True, midnight_carry=True)
+
     def road_watering(self):
         """Recover step depths from the dry, snow-free road water balance."""
         def check(run, cell, count, amount, steps, dt=300.):
@@ -2207,6 +2246,7 @@ def main():
         suite.heterogeneous()
         suite.masks()
         suite.restart()
+        suite.forcing_clock()
         suite.negative()
         suite.road_watering()
         suite.files()

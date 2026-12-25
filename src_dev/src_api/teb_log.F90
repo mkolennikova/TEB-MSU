@@ -18,6 +18,7 @@
 !!        Use the shared solar and forcing output for all hosts.
 !!        Open the host's resolved pairs once per run in TEB_LOG_INIT.
 !!        Write air density and water vapour density using the physics column.
+!!        Use the forcing timestamp for each emitted CSV sample.
 !!------------------------------------------------------------------------------
 !     ###################
       MODULE TEB_LOG
@@ -454,8 +455,8 @@ CALL CSV_ADD(ROW, 'ZZ0H_GREENROOF_ATM', DMT%XZZ0H_GREENROOF_ATM(KICELL))
 !
 END SUBROUTINE TEB_LOG_DIAGNOSTICS
 !
-SUBROUTINE TEB_LOG_EMIT (KIBLOCK, DMT, TOPTS, TSTATE, BSTATE, FORC, teb_year, teb_month, teb_day, &
-                         teb_hour_seconds, t, qv, ps, u, v, prr_con, prs_con, prr_gsp, prs_gsp, &
+SUBROUTINE TEB_LOG_EMIT (KIBLOCK, DMT, TOPTS, TSTATE, BSTATE, FORC, &
+                         t, qv, ps, u, v, prr_con, prs_con, prr_gsp, prs_gsp, &
                          prg_gsp, lwd_s, swdir_s, swdifd_s, KHOST_CELL)
 ! Write one complete sample per matching file. Each file acquires its
 ! own column count when the first sample reaches the output cadence.
@@ -467,11 +468,7 @@ TYPE(DIAG_MISC_TEB_t), INTENT(INOUT) :: DMT           ! Diagnostics for the acti
 TYPE(TEB_OPTIONS_t), INTENT(IN)      :: TOPTS         ! BEM and solar panel selections
 TYPE(TEB_t), INTENT(INOUT)           :: TSTATE        ! Surface and canyon state
 TYPE(BEM_t), INTENT(INOUT)           :: BSTATE        ! Building state
-TYPE(TEB_FORCING_t), INTENT(IN)      :: FORC          ! Forcing at the output time
-INTEGER, INTENT(IN)                  :: teb_year      ! UTC year of the output sample
-INTEGER, INTENT(IN)                  :: teb_month     ! Calendar month (1 to 12)
-INTEGER, INTENT(IN)                  :: teb_day       ! Day of the month
-REAL, INTENT(IN)                     :: teb_hour_seconds(:)  ! Seconds since midnight UTC at index 1
+TYPE(TEB_FORCING_t), INTENT(IN)      :: FORC          ! Working column and UTC timestamp for this sample
 ! Forcing for this column is at index 1. The offline drivers pass all
 ! rain and snow through PRR_CON and PRS_CON. The three grid-scale inputs
 ! remain in the public interface and do not enter these CSV fields.
@@ -512,7 +509,8 @@ DO J = 1, SIZE(TEB_LOG_BLOCK)
   END IF
   !
   !* 2. Append solar geometry and forcing after the model diagnostics.
-  CALL CSV_BEGIN(ROW, CSV_TIMESTAMP(teb_year, teb_month, teb_day, teb_hour_seconds(1)), NTEB_LOG_COLS(J))
+  CALL CSV_BEGIN(ROW, CSV_TIMESTAMP(FORC%TTIME%TDATE%YEAR, FORC%TTIME%TDATE%MONTH, &
+                                    FORC%TTIME%TDATE%DAY, FORC%TTIME%TIME), NTEB_LOG_COLS(J))
   CALL TEB_LOG_DIAGNOSTICS(DMT, TOPTS, TSTATE, BSTATE, FORC, KDATA_CELL, ROW)
   CALL CSV_ADD_SOLAR(ROW, FORC%XZENITH(1), FORC%XAZIM(1), XPI)
   CALL CSV_ADD_FORCING(ROW, t(1), qv(1), u(1), v(1), ps(1), FORC%XRHOA(KDATA_CELL), prr_con(1), prs_con(1), &

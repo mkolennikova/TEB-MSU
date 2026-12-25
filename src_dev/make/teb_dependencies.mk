@@ -214,7 +214,8 @@ $(OBJDIR)/modd_teb_ext_surfn.o: src_struct/modd_teb_ext_surfn.F90
 
 $(OBJDIR)/modd_teb_forcingn.o: src_struct/modd_teb_forcingn.F90 \
     $(OBJDIR)/modd_surf_par.o \
-    $(OBJDIR)/modd_type_date_surf.o
+    $(OBJDIR)/modd_type_date_surf.o \
+    $(OBJDIR)/teb_namelist_io.o
 
 $(OBJDIR)/modd_teb_irrign.o: src_struct/modd_teb_irrign.F90 \
     $(OBJDIR)/hook.o
@@ -1081,6 +1082,7 @@ OFFLINE_MODULES := \
 $(OFFLINE_OBJDIR)/teb_offline_host.o: src_offline/teb_offline_host.F90 \
     $(OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/sfc_teb.o \
+    $(OBJDIR)/modd_teb_forcingn.o \
     $(OBJDIR)/modd_teb_optionn.o \
     $(OBJDIR)/modd_csts.o $(OBJDIR)/teb_params_io.o \
     $(OBJDIR)/mode_thermos.o $(OBJDIR)/modi_garden.o \
