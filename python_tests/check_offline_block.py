@@ -146,7 +146,9 @@ class Dump:
     def check_forcing(self):
         """Check the returned density against each cell's original forcing, even without CSV."""
         rho = self.field('teb_rhoa')
+        level_rho, level_p = self.field('xrhoa'), self.field('xpa')
         inputs = [self.field(k) for k in ('t', 'qv', 'ps', 'hlev_teb', 'swdir_s', 'swdifd_s',
+                                          'xrhoa', 'xpa', 'u', 'v', 'xrain', 'xsnow', 'lwd_s',
                                           'lon_teb', 'lat_teb', 'teb_year', 'teb_month', 'teb_day',
                                           'teb_hour', 'teb_min', 'teb_sec', 'teb_hour_seconds')]
         rd, rv, g = 287.05, 6.0221367e23 * 1.380658e-23 / 18.0153e-3, 9.80665
@@ -159,7 +161,10 @@ class Dump:
                     raise AssertionError(f'Inactive density in output dump at {after.meta}')
                 continue
             t, qv, ps, z = (before.data[i] for i in inputs[:4])
-            expected = ps / (t * rd * (1. + (rv / rd - 1.) * qv) + z * g)
+            rt = t * rd * (1. + (rv / rd - 1.) * qv)
+            expected, pa = before.data[level_rho], before.data[level_p]
+            if expected == 1.e20:
+                expected = ps / (rt + z * g) if pa == 1.e20 else pa / rt
             if not math.isclose(after.data[rho], expected, rel_tol=1.e-14):
                 raise AssertionError(f'Wrong density at {after.meta}: {after.data[rho]} != {expected}')
 
@@ -493,6 +498,7 @@ class Suite:
         platform = Path(paths['PLATFORM_OBJDIR']) / 'wrap_setlocale.o'
         platform_args = [platform, '-static-libgfortran', '-Wl,--wrap=setlocale'] if paths['WRAP_LOCALE'] == '1' else []
         self.config_readers(paths, platform_args)
+        self.forcing_probe(paths, platform_args)
         self.map_probe(paths, platform_args)
         self.memory_probe(paths, platform_args)
 
@@ -631,6 +637,133 @@ END PROGRAM config_readers
         self.runs += 1 + len(failures)
         self.record('config_readers', fields=len(checks), keys=len(rows), rejected=len(failures))
 
+    def compile_adapter(self, paths, platform_args, out, name, source):
+        """Relink the actual offline driver with a test-only host adapter."""
+        src, obj, exe = (out / (name + ext) for ext in ('.F90', '.o', '.exe'))
+        src.write_text(source, encoding='utf-8')
+        objects = [p for p in sorted(Path(paths['OFFLINE_OBJDIR']).glob('*.o'))
+                   if p.stem not in ('teb_offline_host', 'run_teb_offline')]
+        command([paths['FC'], '-O0', '-g', '-fdefault-real-8', '-fcheck=all', '-ffpe-trap=invalid,zero',
+                 '-ffree-line-length-none', '-J' + str(out), '-I' + paths['MODDIR'],
+                 '-I' + paths['OFFLINE_MODDIR'], '-c', src, '-o', obj], out, out / 'build.log', self.env)
+        command([paths['FC'], Path(paths['BLOCK_OBJDIR']) / 'run_teb_offline_block.o', *objects,
+                 obj, paths['LIB'], *platform_args, '-o', exe], out, out / 'link.log', self.env)
+        return exe
+
+    def forcing_probe(self, paths, platform_args):
+        """Exercise the public block API with independent density and pressure per cell."""
+        out = self.work / 'checks' / 'forcing_probe'
+        out.mkdir()
+        host = (ROOT / 'src_dev/src_offline/teb_offline_host.F90').read_text(encoding='utf-8')
+        # Prepare the test host before the dump and before a possible serial copy.
+        pos = host.index("IF(cfg%scenario=='UNIFORM'", host.index('SUBROUTINE modify('))
+        fixture = """
+DO j=1,c%nvec
+  c%FORC_IN%XZREF(j)=23.+ids(j)
+  c%FORC_IN%XLAT(j)=35.+ids(j)
+  c%FORC_IN%XLON(j)=-5.+ids(j)
+  c%FORC_IN%XQA(j)=.004+.0001*ids(j)
+  c%FORC_IN%XRAIN(j)=1.e-5*ids(j)
+  c%FORC_IN%XSNOW(j)=1.e-6*ids(j)
+  IF(BTEST(ids(j)-1,0)) c%FORC_IN%XRHOA(j)=1.+.01*ids(j)
+  IF(BTEST(ids(j)-1,1)) c%FORC_IN%XPA(j)=96000.+100.*ids(j)
+  IF(.NOT.active(c,j)) c%FORC_IN%XRHOA(j)=-2.
+END DO
+"""
+        host = host[:pos] + fixture + host[pos:]
+        start = host.index('CALL teb_interface(', host.index('SUBROUTINE api_step('))
+        end = host.index('END SUBROUTINE', start)
+        call = host[start:end]
+        setup = """
+BLOCK
+  USE TEB_HOST, ONLY: FORC
+  USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_VALUE, IEEE_QUIET_NAN, IEEE_POSITIVE_INF
+  CHARACTER(LEN=24) :: fault
+  INTEGER :: j
+  REAL :: pa, seconds
+  seconds=c%FORC_IN%TTIME%TIME
+  CALL GET_ENVIRONMENT_VARIABLE('TEB_TEST_FORCING',fault)
+  SELECT CASE(fault)
+  CASE('missing')
+    DEALLOCATE(c%FORC_IN%XU)
+  CASE('length')
+    DEALLOCATE(c%FORC_IN%XPA)
+    ALLOCATE(c%FORC_IN%XPA(1))
+  CASE('bands')
+    DEALLOCATE(c%FORC_IN%XDIR_SW)
+    ALLOCATE(c%FORC_IN%XDIR_SW(c%nvec,2))
+  CASE('clock')
+    c%FORC_IN%TTIME%TIME=86400.
+  CASE('density')
+    c%FORC_IN%XRHOA(2)=0.
+  CASE('nan')
+    c%FORC_IN%XRHOA(2)=IEEE_VALUE(0.,IEEE_QUIET_NAN)
+  CASE('pressure')
+    c%FORC_IN%XPA(2)=-1.
+  CASE('infinite')
+    c%FORC_IN%XPA(2)=IEEE_VALUE(0.,IEEE_POSITIVE_INF)
+  CASE('derived')
+    c%FORC_IN%XRHOA(2)=1000.
+  CASE('surface')
+    c%FORC_IN%XPS(2)=XUNDEF
+  END SELECT
+"""
+        # In serial mode this also observes the working pressure for every host row.
+        check = """
+  IF(fault=='clock') c%FORC_IN%TTIME%TIME=seconds
+  DO j=c%ivend,c%ivstart,-1
+    IF(.NOT.active(c,j)) CYCLE
+    pa=c%FORC_IN%XPA(j)
+    IF(pa==XUNDEF) pa=c%FORC_IN%XPS(j)-c%rho(j)*9.80665*c%FORC_IN%XZREF(j)
+    IF(ABS(FORC%XPA(1)-pa)>1.e-9) ERROR STOP 'Wrong level pressure'
+    IF(FORC%XUREF(1)/=c%FORC_IN%XZREF(j).OR.FORC%XZREF(1)/=FORC%XUREF(1)) ERROR STOP 'Wrong height'
+    IF(FORC%XLAT(1)/=c%FORC_IN%XLAT(j).OR.FORC%XLON(1)/=c%FORC_IN%XLON(j)) ERROR STOP 'Wrong location'
+    IF(FORC%XRAIN(1)/=c%FORC_IN%XRAIN(j).OR.FORC%XSNOW(1)/=c%FORC_IN%XSNOW(j)) ERROR STOP 'Wrong precipitation'
+    EXIT
+  END DO
+END BLOCK
+"""
+        exe = self.compile_adapter(paths, platform_args, out, 'forcing',
+                                   host[:start] + setup + call + check + host[end:])
+        suite = Suite(out, exe, self.ordinary, dict(self.env, TEB_TEST_FORCING=''), self.quick)
+        cfg = dict(nvec=4, nsteps=5, profile='COMBINED_EXT', permute_step=2)
+        block = suite.run(**cfg, model_log=True)
+        serial = suite.run(**cfg, layout='SERIAL')
+        self.comparisons += compare_reference(block, dict.fromkeys(block.cells, serial))
+        for cell in block.cells:
+            rows = self.surface_rows(block, cell)
+            for step, row in enumerate(rows):
+                rec = block.by_key[step, 1, cell]
+                for key, field in [('RAIN', 'xrain'), ('SNOW', 'xsnow'), ('RHOA', 'teb_rhoa'),
+                                   ('QV', 'qv'), ('DIR_SW', 'swdir_s'), ('SCA_SW', 'swdifd_s')]:
+                    if float(row['Forc_' + key]) != rec.data[block.field(field)]:
+                        raise AssertionError(f'Wrong {key} at {rec.meta}')
+        mixed = suite.run(nvec=7, nsteps=3, ivstart=2, ivend=6, mask_stride=4)
+        inactive_preserved(mixed)
+        suite.env['TEB_TEST_FORCING'] = 'clock'
+        suite.run(nvec=2, nsteps=2, ivstart=2, ivend=1)
+        suite.run(nvec=2, nsteps=2, mask_stride=1)
+        self.runs += suite.runs
+        errors = {'missing': 'missing TFORC%XU', 'length': 'dimensions for TFORC%XPA',
+                  'bands': 'dimensions for TFORC%XDIR_SW', 'clock': 'teb_hour_seconds',
+                  'density': 'XRHOA', 'nan': 'XRHOA', 'pressure': 'XPA', 'infinite': 'XPA',
+                  'surface': 'XPS', 'derived': 'XPA'}
+        for fault, expected in errors.items():
+            if expected.startswith('X'):
+                expected = f'invalid TFORC%{expected} at cell=2'
+            case = out / fault
+            case.mkdir()
+            write_physics(case / 'parameters.nml', cfg)
+            write_nml(case / 'block.nml', 'block_test', dict(cfg, param_nml='parameters.nml'))
+            with (case / 'run.log').open('wb') as stream:
+                result = subprocess.run([exe, '-config', 'block.nml', '-output', './'], cwd=case,
+                                        env=dict(self.env, TEB_TEST_FORCING=fault),
+                                        stdout=stream, stderr=subprocess.STDOUT)
+            self.runs += 1
+            if not result.returncode or expected not in (case / 'run.log').read_text(errors='replace'):
+                raise AssertionError(f'Expected {expected} in {case}')
+        self.record('forcing_block_api', combinations=4, rejected=len(errors))
+
     def map_probe(self, paths, platform_args):
         """Use a second host, linked to the production library, with the same forcing and state."""
         out = self.work / 'checks' / 'maps'
@@ -749,17 +882,8 @@ IF(ALLOCATED(maps%XDATA).OR.ALLOCATED(maps%NSTART).OR.ALLOCATED(maps%NCOUNT).OR.
 WRITE(*,*) 'MAP_PROBE_OK'
 """
         source = host[:pos] + host[pos:start].replace('TYPE(TEB_BLOCK)', setup + 'TYPE(TEB_BLOCK)', 1)
-        src, obj, exe = (out / ('mapped' + ext) for ext in ('.F90', '.o', '.exe'))
-        # api_step has already decoded the UTC clock. Give the probe its
-        # own declaration scope after the adapter's executable statements.
-        src.write_text(source + 'BLOCK\n' + before + call + after + 'END BLOCK\n' + host[end:], encoding='utf-8')
-        objects = [p for p in sorted(Path(paths['OFFLINE_OBJDIR']).glob('*.o'))
-                   if p.stem not in ('teb_offline_host', 'run_teb_offline')]
-        command([paths['FC'], '-O0', '-g', '-fdefault-real-8', '-fcheck=all', '-ffpe-trap=invalid,zero',
-                 '-ffree-line-length-none', '-J' + str(out), '-I' + paths['MODDIR'],
-                 '-I' + paths['OFFLINE_MODDIR'], '-c', src, '-o', obj], out, out / 'build.log', self.env)
-        command([paths['FC'], Path(paths['BLOCK_OBJDIR']) / 'run_teb_offline_block.o', *objects,
-                 obj, paths['LIB'], *platform_args, '-o', exe], out, out / 'link.log', self.env)
+        source += 'BLOCK\n' + before + call + after + 'END BLOCK\n' + host[end:]
+        exe = self.compile_adapter(paths, platform_args, out, 'mapped', source)
 
         # A single template must work with permutation, multiple blocks, EXT,
         # unequal layer counts and an unprocessed row inside the active window.
@@ -952,7 +1076,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         first = self.run(**cfg, stop_after=24, checkpoint_file=str(checkpoint))
         with checkpoint.open('rb') as stream:
             header = struct.unpack('<4i', stream.read(16))
-        if header != (1413825074, 9, len(continuous.schema), 64) or 'teb_lgreenroof_ext' in continuous.names:
+        if header != (1413825074, 10, len(continuous.schema), 64) or 'teb_lgreenroof_ext' in continuous.names:
             raise AssertionError(f'Unexpected checkpoint or obsolete greenroof flag: {header}')
         resumed = self.run(**cfg, restart_file=str(checkpoint))
         for part in (first, resumed):
@@ -1137,7 +1261,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             records = [r for r in block.before if r.meta[0] == step]
             first = records[0]
             for record in records[1:]:
-                for name in ('t', 'qv', 'u', 'v', 'ps', 'lwd_s', 'swdir_s', 'swdifd_s'):
+                for name in ('t', 'qv', 'u', 'v', 'ps', 'xrain', 'xsnow', 'lwd_s', 'swdir_s', 'swdifd_s'):
                     index = block.field(name)
                     if record.data[index] != first.data[index]:
                         raise AssertionError(f'Common forcing differs across cells: {name}')
@@ -1512,7 +1636,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             serial = self.run(nvec=7, profile='BEM', layout='SERIAL', parameters=params)
             self.comparisons += compare_reference(block, dict.fromkeys(range(1, 8), scalar))
             self.comparisons += compare_reference(serial, dict.fromkeys(range(1, 8), scalar))
-            expected = 202 + 2*counts[0] + 3*counts[1] + 3*counts[2]
+            expected = 201 + 2*counts[0] + 3*counts[1] + 3*counts[2]
             if len(block.schema) != expected:
                 raise AssertionError('The diagnostic schema truncated material layers')
             for suffix, count in zip(('rf', 'rd', 'wl'), counts):
@@ -2080,6 +2204,17 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         section_file.write_text(sections, encoding='utf-8')
         cfg = dict(forcing_source='FILE', nsteps=0, profile='BEM', nvec=2, nblocks=2)
         bare = self.run(**cfg, forcing_nml=str(forcing))
+        # The input file already contains kg/kg. Reversing a conversion to
+        # kg/m3 would change the last bit at some of these CAPITOUL substeps.
+        with (case / 'input' / 'Forc_QA.txt').open(encoding='ascii') as stream:
+            humidity = [float(next(stream)) for _ in range(values['nsteps'])]
+        cadence = int(values['forc_step'] / float(BASE_PARAMETERS['dt']))
+        for rec in bare.before:
+            k, j = divmod(rec.meta[0], cadence)
+            expected = humidity[k] + j * ((humidity[k + 1] - humidity[k]) / cadence)
+            if rec.data[bare.field('qv')] != expected:
+                raise AssertionError(f'Specific humidity changed after interpolation at {rec.meta}')
+        self.record('direct_specific_humidity', cadence=cadence)
         indexed = self.run(**cfg, forcing_nml=str(section_file))
         if (indexed.directory / 'records.bin').read_bytes() != (bare.directory / 'records.bin').read_bytes():
             raise AssertionError('Singleton coordinate sections changed the block results')

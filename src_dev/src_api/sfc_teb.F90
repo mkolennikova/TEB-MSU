@@ -43,6 +43,9 @@
 !!        Expose forcing block storage and return the density used by TEB
 !!        for each active cell through an optional diagnostic.
 !!        Validate one UTC timestamp per active block and export its setter.
+!!        Accept one read-only TFORC block for location, time, atmospheric
+!!        inputs and total precipitation. Validate its shape independently
+!!        of the parameter template and select each active host row.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -64,7 +67,7 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TE
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BEM_PARAMS_INP, &
                               BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN
 USE MODD_TEB_FORCING_n, ONLY : TEB_FORCING_INP_t, ALLOC_TEB_FORCING_INP, DEALLOC_TEB_FORCING_INP, &
-                               TEB_FORCING_COPY_COLUMN, DATE_TIME, TEB_SET_TIME
+                               TEB_FORCING_COPY_COLUMN, DATE_TIME, TEB_SET_TIME, TEB_CHECK_TIME
 USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options, TEB_LOG_OPTIONS_t, TEB_LOG_SELECT
 USE TEB_PARAMS_IO, ONLY : teb_read_config, teb_parse_config, TEB_APPLY_INPUT_MAPS
 USE TEB_MAPS, ONLY : TEB_MAPS_t
@@ -102,10 +105,7 @@ END SUBROUTINE teb_finalize
 !------------------------------------------------------------------------------
 
 !> Advance active cells using the caller's resolved options and parameter blocks.
-SUBROUTINE teb_interface (topts, bopts, tparams, bparams, ntstep, nvec, iblock, dt, teb_year, teb_month, &
-                          teb_day, teb_hour, teb_min, teb_sec, teb_hour_seconds, sa_uc, lon_teb, lat_teb, &
-                          hlev_teb, ivstart, ivend, u, v, t, qv, ps, prr_con, prs_con, prr_gsp, prs_gsp, &
-                          prg_gsp, lwd_s, swdir_s, swdifd_s, &
+SUBROUTINE teb_interface (topts, bopts, tparams, bparams, tforc, ntstep, nvec, iblock, dt, sa_uc, ivstart, ivend, &
                           teb_ti_bld, teb_troof, teb_troad, teb_twalla, &
                           teb_twallb, teb_tfloor, teb_tmass, teb_qi_bld, teb_tcanyon, teb_qcanyon, &
                           teb_ws_roof, teb_ws_road, teb_wsnow_roof, teb_wsnow_road, teb_tsnow_roof, &
@@ -131,6 +131,7 @@ TYPE(TEB_OPTIONS_t),    INTENT(IN) :: TOPTS    ! TEB schemes shared by the block
 TYPE(BEM_OPTIONS_t),    INTENT(IN) :: BOPTS    ! BEM schemes shared by the block
 TYPE(TEB_PARAMS_INP_t), INTENT(IN) :: TPARAMS  ! Outdoor inputs (cell, layer or direction)
 TYPE(BEM_PARAMS_INP_t), INTENT(IN) :: BPARAMS  ! Building inputs (cell, layer)
+TYPE(TEB_FORCING_INP_t), INTENT(IN) :: TFORC   ! UTC stamp and atmospheric forcing for all host cells
 TYPE(TEB_MAPS_t), OPTIONAL, INTENT(IN) :: TMAPS ! Host maps. Omission requires no active map requests
 INTEGER, INTENT(IN) :: ntstep
 INTEGER, INTENT(IN) :: nvec     ! array dimensions
@@ -139,32 +140,7 @@ INTEGER, INTENT(IN) :: ivend    ! last index of the active window
 INTEGER, INTENT(IN) :: iblock   !IN number of block
 REAL, INTENT(IN) :: dt          !IN integration timestep
 
-INTEGER, INTENT(IN) :: teb_year   ! Gregorian year of the block timestamp (UTC)
-INTEGER, INTENT(IN) :: teb_month  ! Calendar month (1 to 12)
-INTEGER, INTENT(IN) :: teb_day    ! Day of the month
-INTEGER, INTENT(IN) :: teb_hour   ! UTC hour (0 to 23)
-INTEGER, INTENT(IN) :: teb_min    ! Minute within the hour (0 to 59)
-INTEGER, INTENT(IN) :: teb_sec    ! Whole seconds within the minute (0 to 59)
-
-REAL, DIMENSION(1),    INTENT(IN) :: teb_hour_seconds  ! Seconds since midnight UTC, including fractions
-REAL, DIMENSION(nvec), INTENT(IN) :: lon_teb           ! Longitude of each host cell (degrees east)
-REAL, DIMENSION(nvec), INTENT(IN) :: lat_teb           ! Latitude of each host cell (degrees north)
-REAL, DIMENSION(nvec), INTENT(IN) :: hlev_teb          ! Air and wind forcing height above the surface (m)
-REAL ,DIMENSION(nvec), INTENT(IN) :: sa_uc  !IN total impervious surface-area index
-
-REAL ,DIMENSION(nvec), INTENT(IN) :: u         !IN zonal wind speed
-REAL ,DIMENSION(nvec), INTENT(IN) :: v         !IN meridional wind speed
-REAL ,DIMENSION(nvec), INTENT(IN) :: t         !IN temperature                            (  K  )
-REAL ,DIMENSION(nvec), INTENT(IN) :: qv        !IN specific water vapor content           (kg/kg)
-REAL ,DIMENSION(nvec), INTENT(IN) :: ps        !IN surface pressure                       ( Pa  )
-REAL ,DIMENSION(nvec), INTENT(IN) :: prr_con   !IN precipitation rate of rain, convective       (kg/m2*s)
-REAL ,DIMENSION(nvec), INTENT(IN) :: prs_con   !IN precipitation rate of snow, convective       (kg/m2*s)
-REAL ,DIMENSION(nvec), INTENT(IN) :: prr_gsp   !IN precipitation rate of rain, grid-scale       (kg/m2*s)
-REAL ,DIMENSION(nvec), INTENT(IN) :: prs_gsp   !IN precipitation rate of snow, grid-scale       (kg/m2*s)
-REAL ,DIMENSION(nvec), INTENT(IN) :: prg_gsp   !IN precipitation rate of graupel, grid-scale    (kg/m2*s)
-REAL ,DIMENSION(nvec), INTENT(IN) :: lwd_s     !IN downward comp. of long  wave rad. flux
-REAL ,DIMENSION(nvec), INTENT(IN) :: swdir_s   !IN direct comp. of solar radiative flux at surface
-REAL ,DIMENSION(nvec), INTENT(IN) :: swdifd_s  !IN diffuse downward comp. of short wave rad. flux
+REAL, DIMENSION(nvec), INTENT(IN) :: sa_uc  ! Urban area fraction, positive for active cells
 
 REAL ,DIMENSION(nvec), INTENT(INOUT) :: teb_ti_bld  !INOUT indoor air temperature (K)
 
@@ -291,8 +267,7 @@ REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_cd_garden_atm               
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_ch_garden_atm                 ! -; none
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: ahf_traffic_now                   ! W/m2; town
 ! Returned only at active host indices. Omitting it leaves physics and logging unchanged.
-REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_rhoa                          ! Air density at hlev_teb (kg/m3)
-TYPE(DATE_TIME) :: TTIME  ! UTC timestamp shared by the active cells of this block
+REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_rhoa                          ! Air density at XZREF (kg/m3)
 INTEGER :: i        ! Host row of maps, forcing and state
 INTEGER :: nparams  ! Shared template (1) or one input row per host cell
 INTEGER :: isrc     ! Parameter row for the active host cell
@@ -311,8 +286,8 @@ IF (.NOT.ALLOCATED(TPARAMS%XBLD)) ERROR STOP 'TEB_INTERFACE: missing TPARAMS%XBL
 nparams=SIZE(TPARAMS%XBLD)
 IF (nparams/=1 .AND. nparams/=nvec) ERROR STOP 'TEB_INTERFACE: expected 1 or nvec parameter rows'
 IF (PRESENT(TMAPS)) CALL TMAPS%CHECK(nvec,TOPTS)
-CALL CHECK_INPUT_SHAPES(TPARAMS, BPARAMS, nparams, TOPTS%NROOF_LAYER, TOPTS%NROAD_LAYER, &
-                        TOPTS%NWALL_LAYER, TOPTS%NFLOOR_LAYER)
+CALL CHECK_INPUT_SHAPES(TPARAMS, BPARAMS, TFORC, nparams, nvec, TOPTS%NROOF_LAYER, &
+                        TOPTS%NROAD_LAYER, TOPTS%NWALL_LAYER, TOPTS%NFLOOR_LAYER)
 IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_ROAD)) &
   ERROR STOP 'Invalid teb_ctype_exch_rd: expected MASC95 or DELAGE'
 IF (.NOT. TEB_EXCH_VALID(TOPTS%CEXCH_ROOF)) &
@@ -348,7 +323,7 @@ END IF
 LWRITE_LOG = TEB_LOG_AT_CADENCE(ntstep)
 IF (ivend < ivstart) RETURN
 IF (.NOT. ANY(sa_uc(ivstart:ivend) > 0.)) RETURN
-CALL TEB_SET_TIME(TTIME, teb_year, teb_month, teb_day, teb_hour, teb_min, teb_sec, teb_hour_seconds)
+CALL TEB_CHECK_TIME(TFORC%TTIME)
 CALL INI_CSTS
 CALL TEB_HOST_ENSURE(1, TOPTS%NROOF_LAYER, TOPTS%NROAD_LAYER, TOPTS%NWALL_LAYER, TOPTS%NFLOOR_LAYER)
 DO i = ivstart, ivend
@@ -397,9 +372,7 @@ DO i = ivstart, ivend
   CALL TEB_COMPUTE_DERIVED(TOPTS, TCOL, BCOL, [iblock,i])
   CALL WINDOW_DATA(1, BSTATE, BCOL)
 
-  CALL TEB_FILL_FORCING (1, 1, TTIME, lon_teb(i:i), lat_teb(i:i), &
-                         u(i:i), v(i:i), t(i:i), qv(i:i), ps(i:i), prr_con(i:i), prs_con(i:i), prr_gsp(i:i), prs_gsp(i:i), &
-                         prg_gsp(i:i), lwd_s(i:i), swdir_s(i:i), swdifd_s(i:i), hlev_teb(i:i))
+  CALL TEB_FILL_FORCING(TFORC, i)
   CALL TEB_BIND_STATE (1, 1, teb_ti_bld(i:i), teb_twin2(i:i), teb_qi_bld(i:i), teb_cap_sys_rat(i:i), &
                        teb_m_sys_rat(i:i), teb_twin1(i:i), teb_shad_day(i:i), teb_natvent_night(i:i), &
                        teb_ws_roof(i:i), teb_troof(i:i,:), teb_troad(i:i,:), teb_twalla(i:i,:), teb_twallb(i:i,:), &
@@ -539,10 +512,7 @@ DO i = ivstart, ivend
     ahf_traffic_now(i:i) = DMT%XAHF_TRAFFIC_NOW(1:1)
 
   IF (LWRITE_LOG) THEN
-    CALL TEB_LOG_EMIT (iblock, DMT, TOPTS, TSTATE, BSTATE, FORC, &
-                       t(i:i), qv(i:i), ps(i:i), u(i:i), v(i:i), prr_con(i:i), &
-                       prs_con(i:i), prr_gsp(i:i), prs_gsp(i:i), prg_gsp(i:i), lwd_s(i:i), swdir_s(i:i), swdifd_s(i:i), &
-                       KHOST_CELL=i)
+    CALL TEB_LOG_EMIT(iblock, DMT, TOPTS, TSTATE, BSTATE, TFORC, FORC, i)
   END IF
 END DO
 
@@ -585,17 +555,39 @@ END SUBROUTINE CHECK_VEG_Z0H
 !* Check the block layout once, even if no cell in the window is urban.
 !* The host may leave values outside the active window undefined.
 !------------------------------------------------------------------------------
-SUBROUTINE CHECK_INPUT_SHAPES(TPARAMS, BPARAMS, KNVEC, KROOF, KROAD, KWALL, KFLOOR)
+SUBROUTINE CHECK_INPUT_SHAPES(TPARAMS, BPARAMS, TFORC, KPARAMS, KNVEC, KROOF, KROAD, KWALL, KFLOOR)
 TYPE(TEB_PARAMS_INP_t), INTENT(IN) :: TPARAMS  ! Outdoor input block
 TYPE(BEM_PARAMS_INP_t), INTENT(IN) :: BPARAMS  ! Building input block
-INTEGER, INTENT(IN)                :: KNVEC    ! Expected input row count (1 or host block length)
+TYPE(TEB_FORCING_INP_t), INTENT(IN) :: TFORC   ! One meteorological input row per host cell
+INTEGER, INTENT(IN)                :: KPARAMS  ! Shared parameter row (1) or full block (KNVEC)
+INTEGER, INTENT(IN)                :: KNVEC    ! Host block length
 INTEGER, INTENT(IN)                :: KROOF    ! Roof layers
 INTEGER, INTENT(IN)                :: KROAD    ! Road layers
 INTEGER, INTENT(IN)                :: KWALL    ! Wall layers
 INTEGER, INTENT(IN)                :: KFLOOR   ! Floor and internal mass layers
+INTEGER                            :: NROWS    ! Required first dimension for the group being checked
 !
 IF (MIN(KROOF,KROAD,KWALL) < 1) ERROR STOP 'TEB_INTERFACE: layer counts must be positive'
 !
+! Forcing is always indexed by the host cell, even with a shared parameter row.
+NROWS = KNVEC
+CALL CHECK_VECTOR(TFORC%XLON, 'TFORC%XLON')
+CALL CHECK_VECTOR(TFORC%XLAT, 'TFORC%XLAT')
+CALL CHECK_VECTOR(TFORC%XZREF, 'TFORC%XZREF')
+CALL CHECK_VECTOR(TFORC%XU, 'TFORC%XU')
+CALL CHECK_VECTOR(TFORC%XV, 'TFORC%XV')
+CALL CHECK_VECTOR(TFORC%XTA, 'TFORC%XTA')
+CALL CHECK_VECTOR(TFORC%XQA, 'TFORC%XQA')
+CALL CHECK_VECTOR(TFORC%XPS, 'TFORC%XPS')
+CALL CHECK_VECTOR(TFORC%XRHOA, 'TFORC%XRHOA')
+CALL CHECK_VECTOR(TFORC%XPA, 'TFORC%XPA')
+CALL CHECK_VECTOR(TFORC%XRAIN, 'TFORC%XRAIN')
+CALL CHECK_VECTOR(TFORC%XSNOW, 'TFORC%XSNOW')
+CALL CHECK_VECTOR(TFORC%XLW, 'TFORC%XLW')
+CALL CHECK_PROFILE(TFORC%XDIR_SW, 1, 'TFORC%XDIR_SW')
+CALL CHECK_PROFILE(TFORC%XSCA_SW, 1, 'TFORC%XSCA_SW')
+!
+NROWS = KPARAMS
 CALL CHECK_VECTOR(TPARAMS%XROAD_DIR, 'TPARAMS%XROAD_DIR')
 CALL CHECK_VECTOR(TPARAMS%XGARDEN, 'TPARAMS%XGARDEN')
 CALL CHECK_VECTOR(TPARAMS%XGREENROOF, 'TPARAMS%XGREENROOF')
@@ -641,7 +633,7 @@ CALL CHECK_VECTOR(TPARAMS%XLE_TRAFFIC, 'TPARAMS%XLE_TRAFFIC')
 CALL CHECK_VECTOR(TPARAMS%XH_INDUSTRY, 'TPARAMS%XH_INDUSTRY')
 CALL CHECK_VECTOR(TPARAMS%XLE_INDUSTRY, 'TPARAMS%XLE_INDUSTRY')
 IF (.NOT. ALLOCATED(TPARAMS%NUTC_HOUR)) ERROR STOP 'TEB_INTERFACE: missing TPARAMS%NUTC_HOUR'
-IF (LBOUND(TPARAMS%NUTC_HOUR,1) /= 1 .OR. SIZE(TPARAMS%NUTC_HOUR) /= KNVEC) &
+IF (LBOUND(TPARAMS%NUTC_HOUR,1) /= 1 .OR. SIZE(TPARAMS%NUTC_HOUR) /= KPARAMS) &
   ERROR STOP 'TEB_INTERFACE: invalid dimensions for TPARAMS%NUTC_HOUR'
 CALL CHECK_VECTOR(TPARAMS%XROUGH_DOE_ROOF, 'TPARAMS%XROUGH_DOE_ROOF')
 CALL CHECK_VECTOR(TPARAMS%XROUGH_DOE_WALL, 'TPARAMS%XROUGH_DOE_WALL')
@@ -678,17 +670,17 @@ CONTAINS
   CHARACTER(LEN=*), INTENT(IN)  :: HNAME      ! Field name for diagnostics
   !
   IF (.NOT. ALLOCATED(PFIELD)) ERROR STOP 'TEB_INTERFACE: missing '//HNAME
-  IF (LBOUND(PFIELD,1) /= 1 .OR. SIZE(PFIELD) /= KNVEC) &
+  IF (LBOUND(PFIELD,1) /= 1 .OR. SIZE(PFIELD) /= NROWS) &
     ERROR STOP 'TEB_INTERFACE: invalid dimensions for '//HNAME
   END SUBROUTINE CHECK_VECTOR
 
   SUBROUTINE CHECK_PROFILE(PFIELD, KCOUNT, HNAME)
-  REAL, ALLOCATABLE, INTENT(IN) :: PFIELD(:,:)  ! Values by cell and layer or direction
-  INTEGER, INTENT(IN)           :: KCOUNT       ! Number of layers or directions
+  REAL, ALLOCATABLE, INTENT(IN) :: PFIELD(:,:)  ! By cell and layer, direction or band
+  INTEGER, INTENT(IN)           :: KCOUNT       ! Number of layers, directions or bands
   CHARACTER(LEN=*), INTENT(IN)  :: HNAME        ! Field name for diagnostics
   !
   IF (.NOT. ALLOCATED(PFIELD)) ERROR STOP 'TEB_INTERFACE: missing '//HNAME
-  IF (ANY(LBOUND(PFIELD) /= 1) .OR. SIZE(PFIELD,1) /= KNVEC .OR. SIZE(PFIELD,2) /= KCOUNT) &
+  IF (ANY(LBOUND(PFIELD) /= 1) .OR. SIZE(PFIELD,1) /= NROWS .OR. SIZE(PFIELD,2) /= KCOUNT) &
     ERROR STOP 'TEB_INTERFACE: invalid dimensions for '//HNAME
   END SUBROUTINE CHECK_PROFILE
 END SUBROUTINE CHECK_INPUT_SHAPES

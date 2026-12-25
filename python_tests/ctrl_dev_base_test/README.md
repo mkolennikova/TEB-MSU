@@ -193,9 +193,15 @@ HVAC and solar production fields. Both files must end with the same three
 solar angles and fourteen forcing columns in the
 [documented order](../../docs/TEB_MSU_variables_description.md#31-files-and-time-sampling).
 
-Time and all 14 forcing fields, including speed `Forc_WIND` and
-meteorological direction `Forc_DIR`, must match exactly as text. The
-predefined model diagnostics and solar angles are compared with tolerance
+Time and 13 of the 14 forcing fields must match exactly as text, including
+`Forc_WIND`, `Forc_DIR`, `Forc_RHOA` and `Forc_QA`. For `Forc_QV`, the test
+replays the control driver's humidity conversion in every row. With
+`q = dev.Forc_QV` and `rho = dev.Forc_RHOA`, the product `q * rho` must
+equal the CSV vapor density `Forc_QA` and `(q * rho) / rho` must equal
+the control `Forc_QV` exactly. The report counts rows where this step
+changes the last bits. No tolerance is used for forcing fields.
+
+The predefined model diagnostics and solar angles are compared with tolerance
 `abs(dev-ctrl) <= 1e-10 + 1e-10 * max(abs(dev), abs(ctrl))`.
 Nonfinite values, a missing required column, an incorrect row count or mismatched
 forcing cause failure. Differences in numeric text within tolerance are shown

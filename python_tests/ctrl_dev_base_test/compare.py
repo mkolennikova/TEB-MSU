@@ -769,7 +769,7 @@ def compare_outputs(dev_csv: Path, ctrl_csv: Path, expected_rows: int,
     result = {"rows": 0, "expected_rows": expected_rows, "status": "pass",
               "columns": stats, "dev_csv": str(dev_csv), "ctrl_csv": str(ctrl_csv),
               "excluded_ctrl_columns": excluded,
-              "rain_rows": 0, "snow_rows": 0,
+              "rain_rows": 0, "snow_rows": 0, "qv_roundtrip_rows": 0,
               "road_snow_rows": 0, "roof_snow_rows": 0}
     with dev_csv.open("r", encoding="utf-8", newline="") as dstream, \
          ctrl_csv.open("r", encoding="utf-8", newline="") as cstream:
@@ -797,7 +797,16 @@ def compare_outputs(dev_csv: Path, ctrl_csv: Path, expected_rows: int,
             if drow["time"] != crow["time"]:
                 raise ValueError(f"time differs at row {row_number}: {drow['time']} / {crow['time']}")
             for key in FORCING_COLUMNS:
-                if drow[key] != crow[key]:
+                # Only ctrl converts specific humidity to kg/m3 and back. Both
+                # CSVs must still report exactly the same density and vapour mass.
+                if key == "Forc_QV":
+                    qv, rho = float(drow[key]), float(drow["Forc_RHOA"])
+                    if not math.isfinite(rho) or rho <= 0. or qv * rho != float(drow["Forc_QA"]):
+                        raise ValueError(f"inconsistent forcing humidity or density at row {row_number}")
+                    if float(crow[key]) != (qv * rho) / rho:
+                        raise ValueError(f"unexpected humidity conversion at row {row_number}: {drow[key]} / {crow[key]}")
+                    result["qv_roundtrip_rows"] += qv != float(crow[key])
+                elif drow[key] != crow[key]:
                     raise ValueError(f"forcing {key} differs at row {row_number}: {drow[key]} / {crow[key]}")
                 if not math.isfinite(float(drow[key])):
                     raise ValueError(f"nonfinite forcing {key} at row {row_number}")
@@ -880,6 +889,8 @@ def report_markdown(report: dict) -> str:
              f"- Source forcing directory: `{report['source_forcing_dir'] or 'from source namelist'}`.",
              f"- Replacement wind file: `{report['replacement_wind'] or 'none'}`.",
              "- src_dev: `-DTEB_UPSTREAM_CONS_BUGS`; src_ctrl: no `TEB_UPSTREAM_CONS`.",
+             "- Forcing must match exactly. For specific humidity the exact relation is "
+             "`qv_ctrl = (qv_dev * rho) / rho` with the same density in both trees.",
              f"- Numeric threshold: `abs(dev-ctrl) <= {ATOL:g} + {RTOL:g} * max(abs(dev),abs(ctrl))`.",
              "- With DEF, both models are compared for `H_WASTE`. CTRL's three HVAC diagnostics are checked for zeros.",
              "", "## Summary", "",
@@ -913,6 +924,7 @@ def report_markdown(report: dict) -> str:
                 lines.extend(["", f"Resolved material values matching upstream in {stage}: {counts}."])
             lines.extend(["", f"### {stage}: {item['status']} ({item['rows']}/{item['expected_rows']} rows)",
                       "", f"Forcing rows with rain: {item['rain_rows']}; with snow: {item['snow_rows']}.",
+                      f"Specific humidity changed by the control conversion in {item['qv_roundtrip_rows']} rows.",
                       f"Dev rows with road snow: {item['road_snow_rows']}; with roof snow: {item['roof_snow_rows']}.",
                       "Excluded ctrl columns: " + ", ".join(
                           f"`{key}` ({reason})" for key, reason in item["excluded_ctrl_columns"].items()) + ".",

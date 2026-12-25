@@ -19,6 +19,8 @@
 !!        Open the host's resolved pairs once per run in TEB_LOG_INIT.
 !!        Write air density and water vapour density using the physics column.
 !!        Use the forcing timestamp for each emitted CSV sample.
+!!        Log original incident radiation and total precipitation from the
+!!        host row and resolved density from the physics column.
 !!------------------------------------------------------------------------------
 !     ###################
       MODULE TEB_LOG
@@ -38,7 +40,7 @@
 !!    TEB_LOG_SET_VERBOSE and is printed once per run (see section 0.1).
 !
 USE MODD_DIAG_MISC_TEB_n, ONLY : DIAG_MISC_TEB_t
-USE MODD_TEB_FORCING_n, ONLY : TEB_FORCING_t
+USE MODD_TEB_FORCING_n, ONLY : TEB_FORCING_INP_t, TEB_FORCING_t
 USE MODD_CSTS,      ONLY : XPI
 USE MODD_SURF_PAR,       ONLY : XUNDEF
 USE MODD_TEB_n,          ONLY : TEB_t
@@ -455,66 +457,47 @@ CALL CSV_ADD(ROW, 'ZZ0H_GREENROOF_ATM', DMT%XZZ0H_GREENROOF_ATM(KICELL))
 !
 END SUBROUTINE TEB_LOG_DIAGNOSTICS
 !
-SUBROUTINE TEB_LOG_EMIT (KIBLOCK, DMT, TOPTS, TSTATE, BSTATE, FORC, &
-                         t, qv, ps, u, v, prr_con, prs_con, prr_gsp, prs_gsp, &
-                         prg_gsp, lwd_s, swdir_s, swdifd_s, KHOST_CELL)
+SUBROUTINE TEB_LOG_EMIT(KIBLOCK, DMT, TOPTS, TSTATE, BSTATE, TFORC, FORC, KHOST_CELL)
 ! Write one complete sample per matching file. Each file acquires its
 ! own column count when the first sample reaches the output cadence.
 !
 !* 0.1 Arguments
 INTEGER, INTENT(IN)                  :: KIBLOCK       ! Host block number
-INTEGER, OPTIONAL, INTENT(IN)        :: KHOST_CELL    ! Host position, omitted for a full window
+INTEGER, INTENT(IN)                  :: KHOST_CELL    ! Current position in the host forcing block
 TYPE(DIAG_MISC_TEB_t), INTENT(INOUT) :: DMT           ! Diagnostics for the active window
 TYPE(TEB_OPTIONS_t), INTENT(IN)      :: TOPTS         ! BEM and solar panel selections
 TYPE(TEB_t), INTENT(INOUT)           :: TSTATE        ! Surface and canyon state
 TYPE(BEM_t), INTENT(INOUT)           :: BSTATE        ! Building state
 TYPE(TEB_FORCING_t), INTENT(IN)      :: FORC          ! Working column and UTC timestamp for this sample
-! Forcing for this column is at index 1. The offline drivers pass all
-! rain and snow through PRR_CON and PRS_CON. The three grid-scale inputs
-! remain in the public interface and do not enter these CSV fields.
-REAL, INTENT(IN)                     :: t(:)          ! Air temperature (K)
-REAL, INTENT(IN)                     :: qv(:)         ! Specific humidity (kg/kg)
-REAL, INTENT(IN)                     :: ps(:)         ! Surface pressure (Pa)
-REAL, INTENT(IN)                     :: u(:)          ! Zonal wind (m/s)
-REAL, INTENT(IN)                     :: v(:)          ! Meridional wind (m/s)
-REAL, INTENT(IN)                     :: prr_con(:)    ! Convective rain rate (kg/m2/s)
-REAL, INTENT(IN)                     :: prs_con(:)    ! Convective snow rate (kg/m2/s)
-REAL, INTENT(IN)                     :: prr_gsp(:)    ! Grid-scale rain rate (kg/m2/s)
-REAL, INTENT(IN)                     :: prs_gsp(:)    ! Grid-scale snow rate (kg/m2/s)
-REAL, INTENT(IN)                     :: prg_gsp(:)    ! Grid-scale graupel rate (kg/m2/s)
-REAL, INTENT(IN)                     :: lwd_s(:)      ! Downward longwave radiation (W/m2)
-REAL, INTENT(IN)                     :: swdir_s(:)    ! Direct shortwave radiation (W/m2)
-REAL, INTENT(IN)                     :: swdifd_s(:)   ! Diffuse shortwave radiation (W/m2)
+TYPE(TEB_FORCING_INP_t), INTENT(IN)  :: TFORC         ! Raw forcing in current host order
 !
 !* 0.2 Local variables
 TYPE(CSV_ROW_t) :: ROW          ! Scratch space reused across selected files
 INTEGER         :: J            ! File slot in the block and point filter
-INTEGER         :: KDATA_CELL   ! Index in the active model window
 INTEGER         :: KFILE_CELL   ! Stable cell ID after any host permutation
 !
 !* 1. Match the host cell to a file before accessing the model arrays.
 IF (.NOT. ALLOCATED(TEB_LOG_UNITS)) RETURN
+! Only file selection uses the persistent cell ID. TFORC retains host order.
+KFILE_CELL = KHOST_CELL
+IF (ALLOCATED(TEB_LOG_POINT_IDS) .AND. NTEB_LOG_ID_BLOCK == KIBLOCK) THEN
+  IF (KHOST_CELL < 1 .OR. KHOST_CELL > SIZE(TEB_LOG_POINT_IDS)) &
+    ERROR STOP 'TEB_LOG: host cell outside ID map'
+  KFILE_CELL = TEB_LOG_POINT_IDS(KHOST_CELL)
+END IF
 DO J = 1, SIZE(TEB_LOG_BLOCK)
   IF (TEB_LOG_BLOCK(J) /= KIBLOCK .OR. TEB_LOG_UNITS(J) == -1) CYCLE
-  KDATA_CELL = TEB_LOG_POINT(J)
-  IF (PRESENT(KHOST_CELL)) THEN
-    KFILE_CELL = KHOST_CELL
-    IF (ALLOCATED(TEB_LOG_POINT_IDS) .AND. NTEB_LOG_ID_BLOCK == KIBLOCK) THEN
-      IF (KHOST_CELL < 1 .OR. KHOST_CELL > SIZE(TEB_LOG_POINT_IDS)) &
-        ERROR STOP 'TEB_LOG: host cell outside ID map'
-      KFILE_CELL = TEB_LOG_POINT_IDS(KHOST_CELL)
-    END IF
-    IF (TEB_LOG_POINT(J) /= KFILE_CELL) CYCLE
-    KDATA_CELL = 1
-  END IF
+  IF (TEB_LOG_POINT(J) /= KFILE_CELL) CYCLE
   !
   !* 2. Append solar geometry and forcing after the model diagnostics.
   CALL CSV_BEGIN(ROW, CSV_TIMESTAMP(FORC%TTIME%TDATE%YEAR, FORC%TTIME%TDATE%MONTH, &
                                     FORC%TTIME%TDATE%DAY, FORC%TTIME%TIME), NTEB_LOG_COLS(J))
-  CALL TEB_LOG_DIAGNOSTICS(DMT, TOPTS, TSTATE, BSTATE, FORC, KDATA_CELL, ROW)
+  CALL TEB_LOG_DIAGNOSTICS(DMT, TOPTS, TSTATE, BSTATE, FORC, 1, ROW)
   CALL CSV_ADD_SOLAR(ROW, FORC%XZENITH(1), FORC%XAZIM(1), XPI)
-  CALL CSV_ADD_FORCING(ROW, t(1), qv(1), u(1), v(1), ps(1), FORC%XRHOA(KDATA_CELL), prr_con(1), prs_con(1), &
-                       lwd_s(1), swdir_s(1), swdifd_s(1), XPI, XUNDEF)
+  CALL CSV_ADD_FORCING(ROW, TFORC%XTA(KHOST_CELL), TFORC%XQA(KHOST_CELL), TFORC%XU(KHOST_CELL), &
+                       TFORC%XV(KHOST_CELL), TFORC%XPS(KHOST_CELL), FORC%XRHOA(1), &
+                       TFORC%XRAIN(KHOST_CELL), TFORC%XSNOW(KHOST_CELL), TFORC%XLW(KHOST_CELL), &
+                       TFORC%XDIR_SW(KHOST_CELL,1), TFORC%XSCA_SW(KHOST_CELL,1), XPI, XUNDEF)
   !
   !* 3. The file slot is already known, including its header state.
   CALL CSV_WRITE(TEB_LOG_UNITS(J), ROW, NTEB_LOG_COLS(J))

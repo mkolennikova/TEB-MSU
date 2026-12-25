@@ -51,6 +51,8 @@
 !!        Check neutral town lengths at the original host coordinates.
 !!        Use the block timestamp, inherited coordinates and a common height
 !!        for air and wind forcing in each column.
+!!        Copy host forcing and derive only missing level density and
+!!        pressure. Keep total precipitation and input humidity in SI units.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
@@ -71,7 +73,8 @@ USE MODI_DEALLOC_TEB_STRUCT, ONLY : DEALLOC_TEB_STRUCT
 USE MODI_DIAG_MISC_TEB_UTIL, ONLY : DIAG_MISC_TEB_ALLOC, DIAG_MISC_TEB_DEALLOC
 USE MODI_URB_AERO_PARAMS,   ONLY : URB_AERO_PARAMS
 USE MODI_BEM_MORPHO,        ONLY : BEM_MORPHO
-USE MODD_TEB_FORCING_n,   ONLY : TEB_FORCING_t, ALLOC_TEB_FORCING, DEALLOC_TEB_FORCING, DATE_TIME
+USE MODD_TEB_FORCING_n,   ONLY : TEB_FORCING_INP_t, TEB_FORCING_t, TEB_FORCING_COPY_COLUMN, &
+                                 ALLOC_TEB_FORCING, DEALLOC_TEB_FORCING
 USE MODI_SUNPOS,          ONLY : SUNPOS
 USE MODI_CIRCUMSOLAR_RAD, ONLY : CIRCUMSOLAR_RAD
 USE MODD_CSTS,            ONLY : XRD, XRV, XCPD, XP00, XG, XPI
@@ -171,92 +174,89 @@ END SUBROUTINE TEB_COMPUTE_DERIVED
 !------------------------------------------------------------------------------
 !*      1.3  FILL THE FORCING CONTAINER OF THE SUB-STEP
 !------------------------------------------------------------------------------
-SUBROUTINE TEB_FILL_FORCING (KSTART, KEND, TTIME, &
-                             PLON, PLAT, PU, PV, PTA, PQA, PPS, &
-                             PRAIN_CONV, PSNOW_CONV, PRAIN_LSP, PSNOW_LSP, PGRAUPEL, &
-                             PLW, PDIR_SW, PDIF_SW, PZREF)
-!!****  *TEB_FILL_FORCING* - fill the forcing container of one sub-step
+SUBROUTINE TEB_FILL_FORCING(TFORC, KCELL)
+!!****  *TEB_FILL_FORCING* - prepare the current cell in the physics workspace
 !!
-!!    Copy the atmospheric inputs for KSTART:KEND, including both wind
-!!    components. Derive pressure, Exner functions, density, solar time,
-!!    sun position (SUNPOS) and the direct/diffuse partition of radiation
-!!    (CIRCUMSOLAR_RAD). CALL_DRIVER diagnoses the wind from the components.
-!!
-INTEGER,            INTENT(IN) :: KSTART, KEND           ! window of the block
-TYPE(DATE_TIME),    INTENT(IN) :: TTIME                  ! block date and seconds since midnight UTC
-REAL, DIMENSION(:), INTENT(IN) :: PLON                   ! longitude (degrees east)
-REAL, DIMENSION(:), INTENT(IN) :: PLAT                   ! latitude (degrees north)
-REAL, DIMENSION(:), INTENT(IN) :: PU, PV                 ! wind             (m/s)
-REAL, DIMENSION(:), INTENT(IN) :: PTA, PQA, PPS          ! T, qv, pressure
-REAL, DIMENSION(:), INTENT(IN) :: PRAIN_CONV, PSNOW_CONV, PRAIN_LSP, PSNOW_LSP, PGRAUPEL
-REAL, DIMENSION(:), INTENT(IN) :: PLW, PDIR_SW, PDIF_SW  ! radiation        (W/m2)
-REAL, DIMENSION(:), INTENT(IN) :: PZREF                  ! height of air and wind forcing (m)
+!!    PURPOSE
+!!    -------
+!!    Copy one active host row, resolve density and level pressure, then
+!!    calculate Exner functions, solar geometry and incident beam partition.
+!!    Pressure at the surface is required. At the forcing level each XUNDEF
+!!    requests a calculation for this cell. Supplied values are retained.
+!!    Reject invalid inputs before using them in the thermodynamic relations.
 !
-REAL, DIMENSION(SIZE(PTA)) :: ZF1_O_B  ! circumsolar partition coefficient (-)
-REAL, DIMENSION(SIZE(PTA)) :: ZCOEF    ! horizon correction of the direct beam (-)
+USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY : IEEE_IS_FINITE
 !
-FORC%TTIME = TTIME
+!* 0.1 Arguments
+TYPE(TEB_FORCING_INP_t), INTENT(IN) :: TFORC  ! UTC time and meteorological inputs in host order
+INTEGER,                 INTENT(IN) :: KCELL  ! Active host cell (1-based)
 !
-!* the offline host provides no orography: SURFEX initialises it to XUNDEF and
-!* the historical fallback of the pressure therefore keeps its behaviour
-FORC%XZS(KSTART:KEND) = XUNDEF
+!* 0.2 Local variables
+REAL :: ZRT        ! Moist air gas constant times air temperature (m2/s2)
+REAL :: ZF1_O_B(1) ! Circumsolar fraction of diffuse shortwave radiation (-)
+REAL :: ZCOEF     ! Fraction of the direct beam retained above the horizon (-)
 !
-!* raw forcing, then the density and the pressure of the forcing level (these
-!* two do not use the fallback below: the order is the one of the former block)
-FORC%XTA  (KSTART:KEND) = PTA(KSTART:KEND)
-FORC%XPS  (KSTART:KEND) = PPS(KSTART:KEND)
-FORC%XZREF(KSTART:KEND) = PZREF(KSTART:KEND)
-FORC%XUREF(KSTART:KEND) = FORC%XZREF(KSTART:KEND)
-FORC%XLON (KSTART:KEND) = PLON(KSTART:KEND)
-FORC%XLAT (KSTART:KEND) = PLAT(KSTART:KEND)
-FORC%XQA  (KSTART:KEND) = PQA(KSTART:KEND)
-FORC%XRHOA(KSTART:KEND) = FORC%XPS(KSTART:KEND)                                         &
-  / ( FORC%XTA(KSTART:KEND)*XRD*(1.+((XRV/XRD)-1.)*FORC%XQA(KSTART:KEND))             &
-      + FORC%XZREF(KSTART:KEND)*XG )
+!* 1. The workspace has one column. A new copy also resets missing values
+!     so a supplied pressure or density cannot leak into the next cell.
+CALL TEB_FORCING_COPY_COLUMN(FORC%TEB_FORCING_INP_t, 1, TFORC, KCELL)
+FORC%XUREF(1) = FORC%XZREF(1)
+FORC%XZS(1)   = XUNDEF
+FORC%XCO2(1)  = 0.
 !
-!* precipitation, pressure, wind and radiation of the forcing level
-FORC%XSNOW(KSTART:KEND) = PSNOW_CONV(KSTART:KEND) + PSNOW_LSP(KSTART:KEND) + PGRAUPEL(KSTART:KEND)
-FORC%XRAIN(KSTART:KEND) = PRAIN_CONV(KSTART:KEND) + PRAIN_LSP(KSTART:KEND)
-FORC%XPA  (KSTART:KEND) = FORC%XPS(KSTART:KEND) - FORC%XRHOA(KSTART:KEND)*XG*FORC%XZREF(KSTART:KEND)
-FORC%XCO2 (KSTART:KEND) = 0.
-FORC%XU   (KSTART:KEND) = PU(KSTART:KEND)
-FORC%XV   (KSTART:KEND) = PV(KSTART:KEND)
-FORC%XLW  (KSTART:KEND) = PLW(KSTART:KEND)
-FORC%XDIR_SW(KSTART:KEND,1) = PDIR_SW(KSTART:KEND)
-FORC%XSCA_SW(KSTART:KEND,1) = PDIF_SW(KSTART:KEND)
+CALL CHECK_POSITIVE(FORC%XPS(1),   'XPS')
+CALL CHECK_POSITIVE(FORC%XTA(1),   'XTA')
+CALL CHECK_POSITIVE(FORC%XZREF(1), 'XZREF')
+IF (.NOT. IEEE_IS_FINITE(FORC%XQA(1))) CALL INVALID_FIELD('XQA')
+IF (FORC%XQA(1) < 0. .OR. FORC%XQA(1) > 1.) CALL INVALID_FIELD('XQA')
 !
-!* missing-value fallbacks (the same conditions as in CALL_DRIVER: they act on
-!* the whole window when any point carries XUNDEF)
-IF (MINVAL(FORC%XPS(KSTART:KEND)) == XUNDEF) THEN
-  FORC%XPS(KSTART:KEND) = 101325.*(1.-0.0065*FORC%XZS(KSTART:KEND)/288.15)**5.31
+!* 2. With both fields missing, solve the ideal gas and hydrostatic
+!     equations together. Retain the operation order of the offline path.
+IF (.NOT. IEEE_IS_FINITE(FORC%XRHOA(1))) CALL INVALID_FIELD('XRHOA')
+IF (.NOT. IEEE_IS_FINITE(FORC%XPA(1)))   CALL INVALID_FIELD('XPA')
+IF (FORC%XPA(1) /= XUNDEF) CALL CHECK_POSITIVE(FORC%XPA(1), 'XPA')
+IF (FORC%XRHOA(1) == XUNDEF) THEN
+  ZRT = FORC%XTA(1)*XRD*(1.+((XRV/XRD)-1.)*FORC%XQA(1))
+  IF (FORC%XPA(1) == XUNDEF) THEN
+    FORC%XRHOA(1) = FORC%XPS(1) / (ZRT + FORC%XZREF(1)*XG)
+  ELSE
+    FORC%XRHOA(1) = FORC%XPA(1) / ZRT
+  END IF
 END IF
-IF (MINVAL(FORC%XDIR_SW(KSTART:KEND,1)) == XUNDEF) FORC%XDIR_SW(KSTART:KEND,1) = 0.
-IF (MINVAL(FORC%XSCA_SW(KSTART:KEND,1)) == XUNDEF) FORC%XSCA_SW(KSTART:KEND,1) = 0.
+CALL CHECK_POSITIVE(FORC%XRHOA(1), 'XRHOA')
+IF (FORC%XPA(1) == XUNDEF) THEN
+  FORC%XPA(1) = FORC%XPS(1) - FORC%XRHOA(1)*XG*FORC%XZREF(1)
+  CALL CHECK_POSITIVE(FORC%XPA(1), 'XPA')
+END IF
+FORC%XEXNS(1) = (FORC%XPS(1)/XP00)**(XRD/XCPD)
+FORC%XEXNA(1) = (FORC%XPA(1)/XP00)**(XRD/XCPD)
 !
-!* Exner functions at the surface and the forcing level
-FORC%XEXNS(KSTART:KEND) = (FORC%XPS(KSTART:KEND)/XP00)**(XRD/XCPD)
-FORC%XEXNA(KSTART:KEND) = (FORC%XPA(KSTART:KEND)/XP00)**(XRD/XCPD)
-!
-!* sun position
+!* 3. Repartition only the working beams. The host retains the incident
+!     direct and diffuse fluxes for CSV and external surface emulators.
+IF (FORC%XDIR_SW(1,1) == XUNDEF) FORC%XDIR_SW(1,1) = 0.
+IF (FORC%XSCA_SW(1,1) == XUNDEF) FORC%XSCA_SW(1,1) = 0.
 CALL SUNPOS(FORC%TTIME%TDATE%YEAR, FORC%TTIME%TDATE%MONTH, FORC%TTIME%TDATE%DAY, FORC%TTIME%TIME, &
-            FORC%XLON(KSTART:KEND), FORC%XLAT(KSTART:KEND), &
-            FORC%XTSUN(KSTART:KEND), FORC%XZENITH(KSTART:KEND), FORC%XAZIM(KSTART:KEND))
+            FORC%XLON, FORC%XLAT, FORC%XTSUN, FORC%XZENITH, FORC%XAZIM)
+ZCOEF = MAX(MIN((XPI/2. - FORC%XZENITH(1) - 0.05) / 0.05, 1.), 0.)
+FORC%XSCA_SW(1,1) = FORC%XSCA_SW(1,1) + FORC%XDIR_SW(1,1) * (1. - ZCOEF)
+FORC%XDIR_SW(1,1) = FORC%XDIR_SW(1,1) * ZCOEF
+CALL CIRCUMSOLAR_RAD(FORC%XDIR_SW(:,1), FORC%XSCA_SW(:,1), FORC%XZENITH, ZF1_O_B)
+FORC%XDIR_SW(1,1) = FORC%XDIR_SW(1,1) + FORC%XSCA_SW(1,1) * ZF1_O_B(1)
+FORC%XSCA_SW(1,1) = FORC%XSCA_SW(1,1) * (1. - ZF1_O_B(1))
 !
-!* coherence between the zenith angle and the radiation: when the sun is close to
-!* the horizon the direct beam is transferred to the scattered one
-ZCOEF(KSTART:KEND) = (XPI/2. - FORC%XZENITH(KSTART:KEND) - 0.05) / 0.05
-ZCOEF(KSTART:KEND) = MAX(MIN(ZCOEF(KSTART:KEND),1.),0.)
-FORC%XSCA_SW(KSTART:KEND,1) = FORC%XSCA_SW(KSTART:KEND,1)                               &
-  + FORC%XDIR_SW(KSTART:KEND,1) * (1. - ZCOEF(KSTART:KEND))
-FORC%XDIR_SW(KSTART:KEND,1) = FORC%XDIR_SW(KSTART:KEND,1) * ZCOEF(KSTART:KEND)
+CONTAINS
+  SUBROUTINE CHECK_POSITIVE(PVALUE, HFIELD)
+  REAL,             INTENT(IN) :: PVALUE  ! Required pressure, density, temperature or height
+  CHARACTER(LEN=*), INTENT(IN) :: HFIELD  ! Forcing component name
+  IF (.NOT. IEEE_IS_FINITE(PVALUE)) CALL INVALID_FIELD(HFIELD)
+  IF (PVALUE <= 0. .OR. PVALUE >= XUNDEF) CALL INVALID_FIELD(HFIELD)
+  END SUBROUTINE CHECK_POSITIVE
 !
-!* directional contribution of the scattered radiation (circumsolar model)
-CALL CIRCUMSOLAR_RAD(FORC%XDIR_SW(KSTART:KEND,1), FORC%XSCA_SW(KSTART:KEND,1), &
-                     FORC%XZENITH(KSTART:KEND), ZF1_O_B(KSTART:KEND))
-FORC%XDIR_SW(KSTART:KEND,1) = FORC%XDIR_SW(KSTART:KEND,1)                               &
-  + FORC%XSCA_SW(KSTART:KEND,1) * ZF1_O_B(KSTART:KEND)
-FORC%XSCA_SW(KSTART:KEND,1) = FORC%XSCA_SW(KSTART:KEND,1) * (1. - ZF1_O_B(KSTART:KEND))
-!
+  SUBROUTINE INVALID_FIELD(HFIELD)
+  CHARACTER(LEN=*), INTENT(IN) :: HFIELD  ! Report the host cell even for a derived quantity
+  CHARACTER(LEN=16)            :: YCELL   ! Decimal host index
+  WRITE(YCELL,'(I0)') KCELL
+  ERROR STOP 'TEB_INTERFACE: invalid TFORC%'//HFIELD//' at cell='//TRIM(YCELL)
+  END SUBROUTINE INVALID_FIELD
 END SUBROUTINE TEB_FILL_FORCING
 !
 !

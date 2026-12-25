@@ -39,6 +39,9 @@
 !!        interface, diagnostic packets and checkpoints from it.
 !!        Omit the redundant external greenroof flag from diagnostic
 !!        packets and version 9 checkpoints. Read older packets in order.
+!!        Pass the forcing block directly as TFORC. Store total precipitation
+!!        and separate level inputs in version 10 and the test dump.
+!!        Keep interpolated humidity in kg/kg through the public API.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t, &
@@ -55,7 +58,7 @@ USE MODI_OL_ALLOC_ATM, ONLY: OL_ALLOC_ATM
 USE MODI_OL_READ_ATM, ONLY: OL_READ_ATM
 USE MODI_OL_TIME_INTERP_ATM, ONLY: OL_TIME_INTERP_ATM
 USE MODI_ADD_FORECAST_TO_DATE_SURF, ONLY: ADD_FORECAST_TO_DATE_SURF
-USE MODD_FORC_ATM, ONLY: XZREF,XUREF,XTA,XQA,XRHOA,XPS,XU,XV,XLW,XDIR_SW,XSCA_SW,XRAIN,XSNOW
+USE MODD_FORC_ATM, ONLY: XTA,XQA,XPS,XU,XV,XLW,XDIR_SW,XSCA_SW,XRAIN,XSNOW
 USE TEB_NAMELIST_IO, ONLY: FORCING_NAMELIST, read_forcing_namelist, forcing_cadence
 USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: INT32
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
@@ -119,10 +122,6 @@ TYPE TEB_BLOCK
   INTEGER :: ivstart                  ! First host cell in the active window
   INTEGER :: ivend                    ! Last host cell in the active window
   REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: rho   ! Returned air density at XZREF (kg/m3)
-  ! Offline totals are passed through the convective slots. Other components are zero.
-  REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: prr_gsp  ! Grid-scale rain (kg/m2/s)
-  REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: prs_gsp  ! Grid-scale snow (kg/m2/s)
-  REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: prg_gsp  ! Graupel (kg/m2/s)
   TYPE(TEB_PARAMS_INP_t) :: TPARAMS  ! Outdoor inputs by cell, direction and layer
   TYPE(BEM_PARAMS_INP_t) :: BPARAMS  ! Indoor inputs by cell and layer
   ! Preserve the resolved thermal albedos for metadata and binary packets.
@@ -467,9 +466,6 @@ CALL ALLOC_BEM_PARAMS_INP(c%BPARAMS,knvec,topts%NFLOOR_LAYER)
 CALL ALLOC_TEB_FORCING_INP(c%FORC_IN,knvec)
 ALLOCATE(c%sa_uc(knvec))
 ALLOCATE(c%rho(knvec))
-ALLOCATE(c%prr_gsp(knvec))
-ALLOCATE(c%prs_gsp(knvec))
-ALLOCATE(c%prg_gsp(knvec))
 ALLOCATE(c%teb_z0_gd(knvec),c%teb_alb_gd(knvec),c%teb_emis_gd(knvec))
 ALLOCATE(c%teb_z0_gr(knvec),c%teb_alb_gr(knvec),c%teb_emis_gr(knvec))
 ALLOCATE(c%teb_z0_o_z0h_gd(knvec),c%teb_z0_o_z0h_gr(knvec))
@@ -593,9 +589,6 @@ c%FORC_IN%XPS=0.
 c%rho=XUNDEF
 c%FORC_IN%XRAIN=0.
 c%FORC_IN%XSNOW=0.
-c%prr_gsp=0.
-c%prs_gsp=0.
-c%prg_gsp=0.
 c%FORC_IN%XLW=0.
 c%FORC_IN%XDIR_SW(:,1)=0.
 c%FORC_IN%XSCA_SW(:,1)=0.
@@ -837,9 +830,6 @@ d%dt=s%dt
 CALL TEB_FORCING_COPY_COLUMN(d%FORC_IN,k,s%FORC_IN,j)
 d%sa_uc(k:k)=s%sa_uc(j:j)
 d%rho(k)=s%rho(j)
-d%prr_gsp(k:k)=s%prr_gsp(j:j)
-d%prs_gsp(k:k)=s%prs_gsp(j:j)
-d%prg_gsp(k:k)=s%prg_gsp(j:j)
 d%urb_alb_rd_th(k:k)=s%urb_alb_rd_th(j:j)
 d%urb_alb_rf_th(k:k)=s%urb_alb_rf_th(j:j)
 d%urb_alb_wl_th(k:k)=s%urb_alb_wl_th(j:j)
@@ -1104,19 +1094,10 @@ SUBROUTINE api_step(c,topts,bopts)
 TYPE(TEB_BLOCK),INTENT(INOUT)::c
 TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
 TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
-INTEGER :: ihms(3)  ! UTC hour, minute and whole second for the host interface
-
-ihms=TEB_TIME_HMS(c%FORC_IN%TTIME)
-CALL teb_interface(topts=topts, bopts=bopts, tparams=c%TPARAMS, bparams=c%BPARAMS, ntstep=c%ntstep, &
-                   nvec=c%nvec, iblock=c%iblock, dt=c%dt, sa_uc=c%sa_uc, ivstart=c%ivstart, ivend=c%ivend, &
-                   teb_year=c%FORC_IN%TTIME%TDATE%YEAR, teb_month=c%FORC_IN%TTIME%TDATE%MONTH, &
-                   teb_day=c%FORC_IN%TTIME%TDATE%DAY, teb_hour_seconds=[c%FORC_IN%TTIME%TIME], &
-                   teb_hour=ihms(1), teb_min=ihms(2), teb_sec=ihms(3), &
-                   lon_teb=c%FORC_IN%XLON, lat_teb=c%FORC_IN%XLAT, hlev_teb=c%FORC_IN%XZREF, &
-                   u=c%FORC_IN%XU, v=c%FORC_IN%XV, t=c%FORC_IN%XTA, qv=c%FORC_IN%XQA, ps=c%FORC_IN%XPS, &
-                   prr_con=c%FORC_IN%XRAIN, prs_con=c%FORC_IN%XSNOW, prr_gsp=c%prr_gsp, prs_gsp=c%prs_gsp, &
-                   prg_gsp=c%prg_gsp, lwd_s=c%FORC_IN%XLW, swdir_s=c%FORC_IN%XDIR_SW(:,1), &
-                   swdifd_s=c%FORC_IN%XSCA_SW(:,1), teb_rhoa=c%rho, &
+!
+CALL teb_interface(topts=topts, bopts=bopts, tparams=c%TPARAMS, bparams=c%BPARAMS, tforc=c%FORC_IN, &
+                   ntstep=c%ntstep, nvec=c%nvec, iblock=c%iblock, dt=c%dt, sa_uc=c%sa_uc, &
+                   ivstart=c%ivstart, ivend=c%ivend, teb_rhoa=c%rho, &
                    teb_ti_bld=c%teb_ti_bld, teb_troof=c%teb_troof, teb_troad=c%teb_troad, &
                    teb_twalla=c%teb_twalla, teb_twallb=c%teb_twallb, teb_tfloor=c%teb_tfloor, &
                    teb_tmass=c%teb_tmass, teb_qi_bld=c%teb_qi_bld, teb_tcanyon=c%teb_tcanyon, &
@@ -1162,7 +1143,7 @@ END SUBROUTINE
 PURE INTEGER FUNCTION field_count(c) RESULT(n)
 TYPE(TEB_BLOCK),INTENT(IN)::c
 ! Scalar/fixed-size fields plus temperatures, saved road state and depths.
-n=202+2*SIZE(c%teb_troof,2)+3*SIZE(c%teb_troad,2)+3*SIZE(c%teb_twalla,2)
+n=201+2*SIZE(c%teb_troof,2)+3*SIZE(c%teb_troad,2)+3*SIZE(c%teb_twalla,2)
 END FUNCTION field_count
 
 SUBROUTINE pack(c,j,values,topts,bopts)
@@ -1201,9 +1182,8 @@ CALL add_value(c%FORC_IN%XPS(j))
 CALL add_value(c%rho(j))
 CALL add_value(c%FORC_IN%XRAIN(j))
 CALL add_value(c%FORC_IN%XSNOW(j))
-CALL add_value(c%prr_gsp(j))
-CALL add_value(c%prs_gsp(j))
-CALL add_value(c%prg_gsp(j))
+CALL add_value(c%FORC_IN%XRHOA(j))
+CALL add_value(c%FORC_IN%XPA(j))
 CALL add_value(c%FORC_IN%XLW(j))
 CALL add_value(c%FORC_IN%XDIR_SW(j,1))
 CALL add_value(c%FORC_IN%XSCA_SW(j,1))
@@ -1441,11 +1421,10 @@ WRITE(unit,'(A)') 't;IN;REAL'
 WRITE(unit,'(A)') 'qv;IN;REAL'
 WRITE(unit,'(A)') 'ps;IN;REAL'
 WRITE(unit,'(A)') 'teb_rhoa;OUT;REAL'
-WRITE(unit,'(A)') 'prr_con;IN;REAL'
-WRITE(unit,'(A)') 'prs_con;IN;REAL'
-WRITE(unit,'(A)') 'prr_gsp;IN;REAL'
-WRITE(unit,'(A)') 'prs_gsp;IN;REAL'
-WRITE(unit,'(A)') 'prg_gsp;IN;REAL'
+WRITE(unit,'(A)') 'xrain;IN;REAL'
+WRITE(unit,'(A)') 'xsnow;IN;REAL'
+WRITE(unit,'(A)') 'xrhoa;IN;REAL'
+WRITE(unit,'(A)') 'xpa;IN;REAL'
 WRITE(unit,'(A)') 'lwd_s;IN;REAL'
 WRITE(unit,'(A)') 'swdir_s;IN;REAL'
 WRITE(unit,'(A)') 'swdifd_s;IN;REAL'
@@ -1741,9 +1720,8 @@ WRITE(unit) c%FORC_IN%XPS
 WRITE(unit) c%rho
 WRITE(unit) c%FORC_IN%XRAIN
 WRITE(unit) c%FORC_IN%XSNOW
-WRITE(unit) c%prr_gsp
-WRITE(unit) c%prs_gsp
-WRITE(unit) c%prg_gsp
+WRITE(unit) c%FORC_IN%XRHOA
+WRITE(unit) c%FORC_IN%XPA
 WRITE(unit) c%FORC_IN%XLW
 WRITE(unit) c%FORC_IN%XDIR_SW(:,1)
 WRITE(unit) c%FORC_IN%XSCA_SW(:,1)
@@ -1992,6 +1970,8 @@ INTEGER :: saved_hms(3)  ! Consume the three integer slots. TTIME retains the ex
 INTEGER::rc
 LOGICAL::has_material_profiles
 LOGICAL :: legacy_external_roof  ! Discard the redundant flag in versions 4-8
+INTEGER :: j                     ! Scalar slot in the three old grid-scale arrays
+REAL(teb_real_kind) :: unused_rate ! Unused grid-scale precipitation (kg/m2/s) in versions 4-9
 INTEGER :: layers(4) ! Saved roof, road, wall and floor dimensions in checkpoint order
 has_material_profiles=version>=6
 READ(unit,IOSTAT=rc) c%ntstep
@@ -2040,11 +2020,14 @@ READ(unit,IOSTAT=rc) c%FORC_IN%XRAIN
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%FORC_IN%XSNOW
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%prr_gsp
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%prs_gsp
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%prg_gsp
+IF (version>=10) THEN
+  READ(unit,IOSTAT=rc) c%FORC_IN%XRHOA, c%FORC_IN%XPA
+ELSE
+  ! The old offline host already stored the totals in the first two arrays.
+  READ(unit,IOSTAT=rc) (unused_rate,j=1,3*c%nvec)
+  c%FORC_IN%XRHOA=XUNDEF
+  c%FORC_IN%XPA=XUNDEF
+END IF
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%FORC_IN%XLW
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2699,9 +2682,6 @@ cfg%minute=input%minute
 ALLOCATE(table(10,cfg%nsteps))
 CALL OPEN_CLOSE_BIN_ASC_FORC('OPEN ','ASCII ',1,'R',input%path)
 CALL OL_ALLOC_ATM(1,1,1)
-! Set the host-owned heights before the first interpolation, as in ordinary offline.
-XZREF=input%height
-XUREF=input%height
 step=0
 outer: DO k=1,input%nsteps-1
   CALL OL_READ_ATM('ASCII ','ASCII ',k,input%path,zta,zqa,zwind,zdir_sw,zsca_sw,zlw,zsnow,zrain, &
@@ -2709,7 +2689,7 @@ outer: DO k=1,input%nsteps-1
   DO sub=1,cadence
     CALL OL_TIME_INTERP_ATM(sub,cadence,zta,zqa,zwind,zdir_sw,zsca_sw,zlw,zsnow,zrain,zps,zdir)
     step=step+1
-    table(:,step)=[XTA(1),XQA(1)/XRHOA(1),XU(1),XV(1),XPS(1), &
+    table(:,step)=[XTA(1),XQA(1),XU(1),XV(1),XPS(1), &
       XRAIN(1),XSNOW(1),XLW(1),XDIR_SW(1,1),XSCA_SW(1,1)]
     IF(step==cfg%nsteps) EXIT outer
   END DO
@@ -2740,9 +2720,6 @@ CALL ADD_FORECAST_TO_DATE_SURF(c%FORC_IN%TTIME%TDATE%YEAR,c%FORC_IN%TTIME%TDATE%
                                c%FORC_IN%TTIME%TDATE%DAY,c%FORC_IN%TTIME%TIME)
 c%FORC_IN%XRAIN=0.
 c%FORC_IN%XSNOW=0.
-c%prr_gsp=0.
-c%prs_gsp=0.
-c%prg_gsp=0.
 IF(cfg%forcing_source=='FILE') THEN
   c%FORC_IN%XTA=table(1,step+1)
   c%FORC_IN%XQA=table(2,step+1)
@@ -2898,8 +2875,8 @@ TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 INTEGER::unit,b,rc
 OPEN(NEWUNIT=unit,FILE=TRIM(path),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='REPLACE',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot create checkpoint'
-WRITE(unit) INT([1413825074,9,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%FORC_IN%XTA)],INT32)
-! Keep the v4-v8 configuration order, including the former BLOCK_CONFIG%model_log.
+WRITE(unit) INT([1413825074,10,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%FORC_IN%XTA)],INT32)
+! Keep the v4-v9 configuration order, including the former BLOCK_CONFIG%model_log.
 WRITE(unit) &
   cfg%nvec,cfg%nblocks,cfg%nsteps,cfg%source_nvec,cfg%sample_column,cfg%ivstart,cfg%ivend,cfg%mask_stride, &
   cfg%perturb_column,cfg%from_step,cfg%permute_step,cfg%stop_after,cfg%dt,cfg%factor,cfg%delta, &
@@ -2931,8 +2908,9 @@ IF(rc/=0) ERROR STOP 'Cannot open checkpoint'
 READ(unit,IOSTAT=rc) header
 IF(rc/=0) ERROR STOP 'Invalid checkpoint header'
 ! Three nominal lengths entered the packet in v7 and stability history in v5.
-IF (header(2)<4 .OR. header(2)>9) ERROR STOP 'Checkpoint format mismatch'
+IF (header(2)<4 .OR. header(2)>10) ERROR STOP 'Checkpoint format mismatch'
 saved_field_count=field_count(blocks(1))
+IF (header(2)<10) saved_field_count=saved_field_count+1 ! Three unused rates replaced by two level inputs
 IF (header(2)<9) saved_field_count=saved_field_count+1  ! Old external greenroof flag
 IF (header(2)<7) saved_field_count=saved_field_count-3
 IF (header(2)==4) THEN

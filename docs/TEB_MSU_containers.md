@@ -29,7 +29,7 @@ Previously all five kinds used flat arguments: physics signatures grew to hundre
 **Solution.**
 
 * State, parameters, options, diagnostics, substep forcing and external surfaces use eleven aggregates: `TOPTS, TPARAMS, TSTATE, BOPTS, BPARAMS, BSTATE, TPN, TIR, DMT, FORC, EXT`.
-* The public step takes separate time and location arguments. Within the library, `FORC` carries the block timestamp and the active cell's coordinates and forcing height. Step number, step duration, indices, urban fraction and the two garden conductances remain separate arguments of `CALL_DRIVER`.
+* The public step takes time, location and atmospheric inputs in the read-only block `TFORC`. Within the library, `FORC` carries the block timestamp and the active cell's coordinates and forcing height. Step number, step duration, indices, urban fraction and the two garden conductances remain separate arguments of `CALL_DRIVER`.
 * Procedures have module interfaces checked by the compiler at every call.
 
 ---
@@ -78,13 +78,15 @@ It recreates work containers when dimensions change between calls. The
 host retains prognostic state and loads it before each column calculation.
 The floor and internal mass share a fixed count of five.
 
-**Public parameter blocks.** In `src_dev` the first four arguments of
-`teb_interface` are `topts, bopts, tparams, bparams`, all required with
-`INTENT(IN)`. Share the options across blocks. Supply both input objects
+**Public input blocks.** The first five arguments of `teb_interface` are
+`topts, bopts, tparams, bparams, tforc`, all required with `INTENT(IN)`.
+The host fills the [forcing block](#510-forc--substep-forcing-teb_forcing_t-24-work)
+on each substep. It always has `nvec` rows, even with a shared parameter
+template. Share the options across blocks. Supply both parameter objects
 with the same number of rows `nparams`. Use `nparams=nvec` for a full
 block in forcing and state order, or `nparams=1` for a template shared by
 all cells. Optional `tmaps` always follows the full host grid.
-The configuration readers below allocate and fill these objects. For
+The configuration readers below allocate and fill the parameter objects. For
 manual setup, given `nvec` and initialized `topts`, allocate the inputs
 before time integration.
 
@@ -114,7 +116,7 @@ is `KFLOOR_LAYER`, which defaults to five and must equal five.
 | `TPARAMS%XFAI` | `(nparams,8)` | Eight frontal area indices per cell, in [direction order](TEB_MSU_variables_description.md#24-cbs-and-canopy-wind) |
 | `XHC_*`, `XTC_*`, `XD_*` | `(nparams,nlayer)` | Heat capacity, conductivity and thickness for `ROOF`, `ROAD` and `WALL` in `TPARAMS` and `FLOOR` in `BPARAMS` |
 | `TPARAMS%XPROXY_PHU_GDN`, `TPARAMS%XPROXY_PHU_GRF` | scalar | Garden and green roof relative humidity shared by the block |
-| All other input fields | `(nparams)` | One value per input row, including the integer `TPARAMS%NUTC_HOUR` |
+| All other parameter fields | `(nparams)` | One value per input row, including the integer `TPARAMS%NUTC_HOUR` |
 
 **Migrating a coupled caller.** Replace the individual parameter arguments
 with these two input objects and rebuild the caller and library together.
@@ -157,7 +159,7 @@ TYPE(BEM_PARAMS_INP_t) :: bparams
 TYPE(TEB_LOG_OPTIONS_t) :: logopts
 
 CALL teb_read_config('parameters.nml', nvec, topts, bopts, tparams, bparams, logopts)
-! The first four inputs of teb_interface are now ready for this block.
+! The host also supplies TFORC at each step.
 ```
 
 For in-memory text, call
@@ -319,7 +321,7 @@ The reader records the interval's source line for `forcing_cadence`,
 which also needs `dt` from the model options. In `src_dev` the offline
 driver copies one longitude, latitude and height to all columns of all
 blocks. Hosts calling `teb_interface` directly may supply distinct
-`lon_teb`, `lat_teb` and `hlev_teb` arrays of length `nvec`.
+`TFORC%XLON`, `TFORC%XLAT` and `TFORC%XZREF` arrays of length `nvec`.
 
 **Thermal roughness inputs.** The library resolves the five
 [namelist selectors](TEB_MSU_variables_description.md#23-urban-aerodynamics)
@@ -366,7 +368,7 @@ Layer procedures:
 | `TEB_PARAMS_COPY_COLUMN`, `BEM_PARAMS_COPY_COLUMN` | Copy one complete input row from a host block to the parent component of the corresponding workspace object. |
 | `TEB_FILL_PANEL_IRRIG(TCOL)` | Copy the panel fraction and five watering inputs from the active column to `TPN` and `TIR`. |
 | `TEB_COMPUTE_DERIVED(TOPTS, TPARAMS, BPARAMS, KHOST)` | Derive outdoor geometry and neutral town lengths, check the lengths at `KHOST=[iblock,i]` and call `BEM_MORPHO` for building geometry and indoor view factors. |
-| `TEB_FILL_FORCING(KSTART, KEND, …)` | Load the UTC timestamp and atmospheric inputs and compute derived quantities in `FORC`. |
+| `TEB_FILL_FORCING(TFORC, i)` | Copy the host timestamp and row `i` into the working column, resolve level density and pressure, and prepare solar geometry and radiation. |
 | `TEB_FILL_EXT(KSTART, KEND, PDT, …)` | Load garden and greenroof state, fluxes and external ratios into `EXT`. Convert runoff to a rate (`/PDT`). |
 | `TEB_BIND_STATE(KSTART, KEND, …)` | Copy host state into the `TSTATE`/`BSTATE` window |
 | `TEB_INIT_STATE(KSTART, KEND)` | Cold-start state at the first model step (`ntstep == 0`), called by `teb_interface` before `CALL_DRIVER` |
@@ -489,12 +491,16 @@ and runoff accumulators belong to each host column. Diagnostic permutations
 pass the logger a mapping from current positions to persistent cell IDs.
 Without that mapping the logger uses ordinary API indexing.
 
-**Offline checkpoints.** The writer uses version 9. The reader accepts
-versions 4–9 and restores input rows in saved block order. Version 9 omits
-the redundant external greenroof flag. The reader skips that slot in
-versions 4–8 and derives the external mode from the current options.
-The test dump also omits `teb_lgreenroof_ext`. Use the matching
-`fields.csv` to decode `records.bin`. The packet stores
+**Offline checkpoints.** The writer uses version 10. The reader accepts
+versions 4–10 and restores input rows in saved block order. Version 10
+stores `XRAIN` and `XSNOW` as totals followed by the two level inputs
+`XRHOA` and `XPA`. The separate density output retains its own slot.
+In versions 4–9 the first two rates already hold the totals. The reader
+discards three unused grid-scale fields and marks both level inputs
+as missing. It also skips the obsolete external greenroof flag in
+versions 4–8. The test dump has `xrain`, `xsnow`, `xrhoa` and `xpa` inputs
+and the `teb_rhoa` output. Use the matching `fields.csv` to decode
+`records.bin`. The packet stores
 the original longwave albedos for the roof, road and wall. The four
 dimension slots are checked against the allocated arrays. The old
 `model_log` slot carries `LOGOPTS%LWRITE_OUTPUT` at its original offset.
@@ -602,10 +608,10 @@ run_teb_offline
   → offline host              emulator initialization and block copies
   → host CSV initialization   LOGOPTS → TEB_LOG_SELECT → TEB_LOG_INIT
   → first forcing at step 0   BPARAMS cold-start inputs → host indoor state
-  → teb_interface (src_api/sfc_teb.F90)   four required inputs, optional host maps
+  → teb_interface (src_api/sfc_teb.F90)   five required input containers, optional host maps
       → block/layer validation; ivstart:ivend mask, sa_uc>0
       → TEB_LOG_AT_CADENCE(ntstep)   one decision for all blocks of the step
-      → TEB_SET_TIME         one UTC timestamp if the block has active cells
+      → TEB_CHECK_TIME       validate TFORC%TTIME if the block has active cells
       → INI_CSTS             physical constants
       → TEB_HOST_ENSURE(1,…) allocate workspace on demand
       → loop over urban columns i:
@@ -617,7 +623,7 @@ run_teb_offline
           → TEB_FILL_PANEL_IRRIG TCOL → TPN and TIR
           → TEB_COMPUTE_DERIVED  outdoor geometry, neutral lengths, BEM_MORPHO
           → WINDOW_DATA          BSTATE ← window properties
-          → TEB_FILL_FORCING     FORC ← UTC timestamp and forcing of column i
+          → TEB_FILL_FORCING     FORC ← TFORC timestamp and row i, then derived fields
           → TEB_BIND_STATE       TSTATE/BSTATE ← state of column i
           → TEB_INIT_STATE       cold start, only at ntstep == 0
             or load              previous u*, roof CD and 1/L for ZIL2008, ntstep > 0
@@ -629,7 +635,7 @@ run_teb_offline
           → export u*/CD/1/L    values for the next host substep
           → TEB_UNBIND_STATE     state of column i ← TSTATE/BSTATE
           → OPTIONAL OUT         current results into host position i, including teb_rhoa
-          → TEB_LOG_EMIT         KHOST_CELL=i, data from work position 1
+          → TEB_LOG_EMIT         TFORC row i, FORC and diagnostics at work position 1
   → teb_finalize             close logs and TEB_HOST_FINAL (run end)
 ```
 
@@ -803,9 +809,9 @@ the local traffic cycle. The forcing and model clock stay in UTC.
 
 `XZ0_ROAD`, `XZ0_ROOF` and `XZ0_SNOW` hold the nominal momentum roughness lengths from `urb_z0_rd`, `urb_z0_rf` and `urb_z0_snow`. `URBAN_DRAG` computes the [local road roughness](TEB_MSU_variables_description.md#23-urban-aerodynamics) as `ZZ0_ROAD = MIN(TPARAMS%XZ0_ROAD, 0.1*PZ_LOWCAN)`. Both road exchange paths use this value. The input remains unchanged. `URBAN_SNOW_EVOL` uses the same `XZ0_SNOW` for snow on the road and roof.
 
-Offline checkpoint formats 8 and 9 store the full thickness arrays in block order. Formats 4–7 contain a shared thickness vector for each surface, expanded over all cells on read. Finish runs with the original executable when an old namelist needs [migration](TEB_MSU_variables_description.md#21-input-rules).
+Offline checkpoint formats 8–10 store the full thickness arrays in block order. Formats 4–7 contain a shared thickness vector for each surface, expanded over all cells on read. Finish runs with the original executable when an old namelist needs [migration](TEB_MSU_variables_description.md#21-input-rules).
 
-Formats 7 and 8 store all three roughness arrays in block order. Formats 4–6 restore them from the matching parameter file using the saved column IDs. Formats 6–8 store the complete heat capacity and conductivity profiles. Formats 4 and 5 restore the saved material scalars uniformly across layers.
+Formats 7–10 store all three roughness arrays in block order. Formats 4–6 restore them from the matching parameter file using the saved column IDs. Formats 6–8 store the complete heat capacity and conductivity profiles. Formats 4 and 5 restore the saved material scalars uniformly across layers.
 
 ### 5.4 `TSTATE` — TEB state (`TEB_t`, 10 state + 1 reserved)
 
@@ -920,28 +926,57 @@ photovoltaic calculation is independent of that accumulator.
 
 ### 5.10 `FORC` — substep forcing (`TEB_FORCING_t`, 24 work)
 
-The offline host owns a `TEB_FORCING_INP_t` block called `FORC_IN` in
-each `TEB_BLOCK`. The physics workspace owns a separate `TEB_FORCING_t`
-column that extends this type. The step interface still takes the individual
-date, time, location and meteorological arguments. The offline adapter selects
-these from the block. `TEB_FILL_FORCING` loads each active cell directly
-into the reusable workspace and prepares it for physics.
+The fifth argument of `teb_interface` is `TYPE(TEB_FORCING_INP_t), INTENT(IN) :: TFORC`.
+It replaces 23 individual arguments. The offline adapter passes
+`tforc=c%FORC_IN`. The physics workspace holds one `TEB_FORCING_t` column
+named `FORC` that extends the input type. `TEB_FILL_FORCING(TFORC,i)` uses
+`TEB_FORCING_COPY_COLUMN(FORC%TEB_FORCING_INP_t,1,TFORC,i)`. The host keeps
+its original state, including any missing inputs and the two incident beams.
 
 | Owner | Fields | Contents |
 | --- | --- | --- |
 | Input parent | `TTIME` | One UTC date and time in seconds since midnight per block |
 | Input parent | `XLON`, `XLAT`, `XZREF` | Longitude and latitude in degrees and common air and wind reference height in m |
 | Input parent | `XU`, `XV`, `XTA`, `XQA`, `XPS` | Wind components, temperature, specific humidity and surface pressure |
-| Input parent | `XRAIN`, `XSNOW`, `XLW`, `XDIR_SW`, `XSCA_SW` | Offline precipitation rates and incident radiation |
-| Input parent | `XRHOA`, `XPA` | Level density and pressure. Both are absent in offline input and computed in the workspace |
+| Input parent | `XRAIN`, `XSNOW`, `XLW`, `XDIR_SW`, `XSCA_SW` | Total rain and solid precipitation rates (kg/m²/s) and incident radiation (W/m²) |
+| Input parent | `XRHOA`, `XPA` | Density (kg/m³) and pressure (Pa) at `XZREF`. Each may be `teb_undef` |
 | Extension | `XUREF`, `XZS`, `XCO2` | Wind reference height, orography and CO₂ concentration |
 | Extension | `XEXNS`, `XEXNA`, `XTSUN`, `XZENITH`, `XAZIM` | Surface and level Exner functions, solar time and sun angles |
+
+**Migrating a step call.** Allocate once with `ALLOC_TEB_FORCING_INP`.
+Before each step fill the clock and all cells in the active window.
+Keep `ntstep`, `nvec`, `iblock`, `dt`, `sa_uc`, `ivstart` and `ivend` as
+separate arguments. The following assignments map the former arguments
+to the allocated host block. Both precipitation inputs are rates, including
+any grid-scale contributions. Graupel belongs to the solid total.
+
+```fortran
+CALL TEB_SET_TIME(tforc%TTIME, teb_year, teb_month, teb_day, teb_hour, teb_min, teb_sec, teb_hour_seconds)
+tforc%XLON(:)      = lon_teb
+tforc%XLAT(:)      = lat_teb
+tforc%XZREF(:)     = hlev_teb
+tforc%XU(:)        = u
+tforc%XV(:)        = v
+tforc%XTA(:)       = t
+tforc%XQA(:)       = qv
+tforc%XPS(:)       = ps
+tforc%XRHOA(:)     = teb_undef
+tforc%XPA(:)       = teb_undef
+tforc%XRAIN(:)     = prr_con + prr_gsp
+tforc%XSNOW(:)     = prs_con + prs_gsp + prg_gsp
+tforc%XLW(:)       = lwd_s
+tforc%XDIR_SW(:,1) = swdir_s
+tforc%XSCA_SW(:,1) = swdifd_s
+```
 
 **Storage and copying.** `sfc_teb` exports the input type and its storage procedures.
 `ALLOC_TEB_FORCING_INP(block,nvec)` replaces any prior allocation. The arrays
 are allocatable with one entry per cell, or shape `(nvec,1)` for each
-shortwave component. The level density and pressure start at `teb_undef`.
-The caller fills the remaining inputs. `TEB_FORCING_COPY_COLUMN(dst,k,src,j)`
+shortwave component. All arrays must be allocated with lower bounds of one,
+including both level inputs. The library checks their shapes once per call.
+The level density and pressure start at `teb_undef`. When reusing a block,
+reset a previously supplied value to `teb_undef` to request calculation
+on the next step. The caller fills the remaining inputs. `TEB_FORCING_COPY_COLUMN(dst,k,src,j)`
 copies cell `j` into allocated slot `k` and replaces the shared timestamp
 of `dst`. The blocks must be independent. Serial execution and permutations
 use this operation. `DEALLOC_TEB_FORCING_INP(block)` releases the arrays
@@ -949,7 +984,7 @@ and resets the clock. `teb_finalize` releases the separate physics workspace.
 
 **Block time.** The public module `sfc_teb` also exports `DATE_TIME` and
 `TEB_SET_TIME`. A host can supply a complete UTC timestamp or the same
-seven arguments used by `teb_interface`. These calls set the same instant.
+seven arguments formerly passed to `teb_interface`. These calls set the same instant.
 
 ```fortran
 USE sfc_teb, ONLY: TEB_FORCING_INP_t, DATE_TIME, TEB_SET_TIME
@@ -972,9 +1007,8 @@ part. For the seven-argument input, `teb_hour` must be in 0–23 and
 `INT(teb_hour_seconds(1))`. Inconsistent inputs trigger `ERROR STOP` with
 the offending field names. The setter applies no time shift.
 
-The offline host advances `FORC_IN%TTIME` once per substep. It derives
-the integer fields for the public call, diagnostic dump and checkpoint
-from that clock. The checkpoint retains its three integer slots in the
+The offline host advances `FORC_IN%TTIME` once per substep. Only the
+diagnostic dump and checkpoint require separate integer clock fields. The checkpoint retains its three integer slots in the
 same order. On restart the real seconds field restores the precise time.
 `teb_interface` validates the timestamp once before processing the first
 active cell. Empty windows and fully masked blocks skip this check.
@@ -985,28 +1019,46 @@ minutes and seconds for `H_TRAFFIC_NOW`, which applies the cell's
 
 **Location and height.** The offline [forcing namelist](TEB_MSU_variables_description.md#13-tebforcing)
 supplies one location and height for the run. A library caller can pass
-distinct `lon_teb(i)`, `lat_teb(i)` and `hlev_teb(i)` for each cell, even
+distinct `TFORC%XLON(i)`, `TFORC%XLAT(i)` and `TFORC%XZREF(i)` for each cell, even
 with a single shared parameter row. The active host index `i` selects
 all three fields. Each load sets both `FORC%XZREF(1)` and `FORC%XUREF(1)`
 to that cell's height in metres. The physics retains separate air and wind
 reference fields.
 
-**Air density output.** Remove the former `rho=` input from calls to
-`teb_interface`. Use the optional keyword `teb_rhoa=` with a separate
-`REAL(teb_real_kind)` vector of size `nvec` to receive density at `XZREF`
-in kg/m³. The model returns `FORC%XRHOA(1)` at the original active index
-`i` even when logging is disabled. Only processed cells have defined
-output. CSV uses the same workspace value independently of the optional
-argument. The current interface computes both density and pressure from
-temperature, specific humidity, surface pressure and height. It has no
-input override for level density or pressure.
+**Density and pressure.** For active cells, supply positive surface
+pressure `XPS` (Pa), temperature `XTA` (K) and height `XZREF` (m).
+Specific humidity `XQA` must be in [0, 1] kg/kg. These inputs must be
+finite. The two optional level values use the exact sentinel `teb_undef`.
+All supplied and calculated densities and pressures must be finite,
+positive and below `teb_undef`. A failure identifies the field and host
+cell. Neither input is broadcast across cells.
+
+Let `D = XTA * Rd * (1 + (Rv/Rd - 1) * XQA)` and `z = XZREF`, with
+`g` the acceleration of gravity. The choice is made for each active row.
+
+| `TFORC%XRHOA` | `TFORC%XPA` | Working density `rho` | Working pressure `pa` |
+| --- | --- | --- | --- |
+| Missing | Missing | `XPS / (D + z*g)` | `XPS - rho*g*z` |
+| Supplied | Missing | Host density | `XPS - rho*g*z` |
+| Missing | Supplied | `pa / D` | Host pressure |
+| Supplied | Supplied | Host density | Host pressure |
+
+When both values are supplied the host is responsible for their mutual
+consistency. The library uses `XPS` and the resolved `pa` for the two
+Exner functions. It never infers `XPS` from orography.
+
+**Air density output.** Use the optional keyword `teb_rhoa=` with a
+separate `REAL(teb_real_kind)` vector of size `nvec` to receive the
+density used at `XZREF` in kg/m³. The model returns `FORC%XRHOA(1)` at
+the active host index `i` even when logging is disabled. Only processed
+cells have defined output. CSV uses the same workspace value independently
+of the optional argument. Keep this output separate from `TFORC%XRHOA`.
 
 The offline adapter requests `teb_rhoa=c%rho`. In serial mode `copy_result`
 returns the single-column value to its host slot before either external
 surface emulator runs. The test dump marks `teb_rhoa` as `OUT`. It contains
 `teb_undef` before the call and for inactive cells after the call.
-The checkpoint keeps the existing density slot and layout. Each new step
-resets this diagnostic and the two absent input fields independently.
+Each new step resets this diagnostic and the two absent input fields independently.
 
 `XU` and `XV` are the eastward and northward wind components in m/s.
 `CALL_DRIVER` computes the speed and direction from this pair. It keeps the
@@ -1027,18 +1079,19 @@ and the separate integration step `dt` to determine the
 [road watering interval](TEB_MSU_variables_description.md#26-solar-panels-and-road-watering).
 No previous solar time is stored.
 
-**Input and working values.** The host retains the direct and diffuse
-shortwave fluxes used in CSV. The workspace applies horizon correction and
-`CIRCUMSOLAR_RAD` to its own copy. `XQA` holds specific humidity (kg/kg)
-in both typed objects. The offline interpolator still uses a separate
-`MODD_FORC_ATM%XQA` in kg/m³ and its own density for the conversion back
-to specific humidity. This intermediate density stays inside the reader.
+**Input and working values.** `TEB_LOG_EMIT` reads the unmodified wind,
+precipitation totals and incident radiation at `TFORC` row `KHOST_CELL`.
+The persistent cell ID selects the file. The working column supplies
+density and solar geometry. Horizon correction and `CIRCUMSOLAR_RAD`
+modify only the working beams. A missing shortwave component marked with
+`teb_undef` becomes zero in the working column. The offline reader requires
+at least one shortwave component.
 
-The offline host sets the interpolation heights from `hlev_teb` before the
-first interpolation. The physics workspace sets `XUREF` equal to the
-current cell's `XZREF`. It retains `XZS=teb_undef` and `XCO2=0`.
-Callers must supply surface pressure. `KHOST_CELL` identifies the cell for
-logging while the data come from workspace slot 1.
+`MODD_FORC_ATM`, `TFORC` and `FORC` all use `XQA` in kg/kg.
+The offline interpolator passes specific humidity directly to the host
+and leaves both level inputs missing. The physics sets `XUREF = XZREF`,
+`XZS = teb_undef` and `XCO2 = 0`. For the CSV humidity fields and the
+control driver's conversion see the [forcing reference](TEB_MSU_variables_description.md#37-atmospheric-forcing).
 
 ---
 
@@ -1066,7 +1119,7 @@ logging while the data come from workspace slot 1.
 
 | Procedure | File | Arguments |
 | --- | --- | --- |
-| `teb_interface` | `src_api/sfc_teb.F90` | **143** (94 required + 45 OPTIONAL OUT + 3 OPTIONAL IN + 1 OPTIONAL INOUT). The final `tmaps` supplies requested spatial inputs. Each ratio array is required for the corresponding `EXT` ratio rule. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
+| `teb_interface` | `src_api/sfc_teb.F90` | **121** (72 required + 45 OPTIONAL OUT + 3 OPTIONAL IN + 1 OPTIONAL INOUT). The final `tmaps` supplies requested spatial inputs. Each ratio array is required for the corresponding `EXT` ratio rule. `teb_inv_l_town_prev` is conditional on `ZIL2008`. |
 | `CALL_DRIVER` | `src_driver/call_driver.F90` | **19** = 5 transient + 2 host-export + 1 host-state + 11 containers |
 | `TEB_GARDEN` | `src_teb/teb_garden.F90` | **26** = 2 indices + 11 containers + 4 flags/strings + 4 coupling coefficients + 1 `KSW` + 2 (`PH_TRAFFIC`, `PTSTEP`) + 2 conductances (`PCH_GD`, `PCD_GD`) |
 
@@ -1084,7 +1137,7 @@ logging while the data come from workspace slot 1.
 | `python_tests/check_diag_container.py` | Four matching lists (`DMT`, `NULLIFY`, `ALLOCATE`, `DEALLOCATE`) of 247 fields, including `TEB_CBS_BRANCH_t` components for both instances (`CAN`, `ATM`) |
 | `python_tests/check_diag_producers.py` | Producer for each flat/two-level `DMT` field (`CAN%…`/`ATM%…`): direct assignment or `INTENT(OUT/INOUT)` dummy (legacy `!OUT`); `= XUNDEF` is not a producer; `XIRRIG_GARDEN` is `reserved` |
 | `python_tests/container_fields_inventory.py` | Classifies 240 fields across ten containers. Checks parameter and forcing inheritance, arrays, scalar humidities, the block clock and complete copies of every input row. The CSV columns `type` and `declared_in` identify the full container type and the declaring type. `--strict` rejects unused fields outside the reserved category. `--enforce-param` checks assignments by declaring type, including the outputs of `URB_AERO_PARAMS`. It also requires a writer for each `TPARAMS` and `BPARAMS` field. |
-| `python_tests/call_signature_inventory.py` | Checks the four required input containers, the optional `teb_rhoa` result and the omission of the final optional `tmaps` in the offline call. Classifies `CALL_DRIVER` arguments as `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 19`) |
+| `python_tests/call_signature_inventory.py` | Checks the five required input containers, the optional `teb_rhoa` result and the omission of the final optional `tmaps` in the offline call. Classifies `CALL_DRIVER` arguments as `transient`/`container`/`host-export`/`host-state`/`deferred`/`violation` (`--strict --expect 19`) |
 | `python_tests/container_ab_compare.py` | Two binaries on `tests/CAPITOUL`: bitwise field-by-field CSV comparison, header, row count and SHA-256 |
 | `python_tests/container_ab_matrix.py` | Same across configurations; `--set`: `base` — 13 namelist configurations (BEM, garden/roof modes, panels, CBS); `ext` — 13 container-coverage configurations (3/50 m forcing heights, roof `EXT_NEU`, both external surfaces, CBS at `urb_h_bld` 10/40 and `urb_h2w` 0.1/0.3/0.5/0.75, external garden + CBS); `opt` — 3; `all` — 29. Physics compared by column name, `RUNOFF_*` and `EMU_*` against separate candidate files; summaries `summary_matrix.csv` / `summary_matrix_<set>.csv` |
 | `python_tests/bem_option_sensitivity.py` | BEM option sensitivity and A/B. Each option uses two namelists (off/on) and four runs (ref/new × off/on). Checks bitwise candidate/reference equality for the same namelist and a material off/on response in observed columns (`max_rel > 1e-6`, excluding 1 ulp artifacts). Covers shading (`teb_lshade`), air conditioning (`teb_lbem_ac`) and ventilation (`teb_ctype_natvent` set to `AUTO` or `MECH`). Writes `bem_sensitivity/summary_bem_sensitivity.csv`. |

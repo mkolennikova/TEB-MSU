@@ -121,9 +121,15 @@ for reading `&tebparams`, inspecting the fields and registering maps. Both trees
 on canyon azimuth and traffic and industrial heat release in namelists
 and direct calls to `teb_interface`.
 
-In `src_dev` the first four arguments of `teb_interface` are `topts`, `bopts`,
-`tparams` and `bparams`. Both input blocks can use one common row or one
-row per host cell. To supply spatial fields, set [selected parameters](docs/TEB_MSU_variables_description.md#21-input-rules)
+In `src_dev` the first five arguments of `teb_interface` are `topts`, `bopts`,
+`tparams`, `bparams` and `tforc`. The [forcing block](docs/TEB_MSU_containers.md#510-forc--substep-forcing-teb_forcing_t-24-work)
+holds one UTC timestamp and `nvec` rows of atmospheric inputs and coordinates.
+Replace the former individual time, location and weather arguments with
+`tforc` and rebuild the caller. Supply total liquid and solid precipitation
+rates. Density and pressure at the forcing level can be supplied independently.
+
+Both parameter blocks can use one common row or one row per host cell.
+To supply spatial fields, set [selected parameters](docs/TEB_MSU_variables_description.md#21-input-rules)
 to `-1`, register their names in `TEB_MAPS_t` and pass `tmaps=maps` to
 `teb_interface`. Only active urban cells request data from
 `maps%XDATA(cell,column)`. The offline driver omits `tmaps`.

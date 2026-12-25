@@ -322,10 +322,11 @@ single-element sections and path syntax.
 | `nsteps` | Integer | >= 2 | Required | — | Number of forcing records. See [time sampling](#31-files-and-time-sampling). |
 | `forc_step` | Real | s, > 0 | Required | — | Forcing interval in seconds, a positive integer multiple of `dt`. |
 
-In the `src_dev` library the [forcing block](TEB_MSU_containers.md#510-forc--substep-forcing-teb_forcing_t-24-work)
-can carry different coordinates and reference heights for each cell.
-Its UTC timestamp is shared by the block. The step arguments `teb_sec` and
-`teb_hour_seconds` are supplied by the host and have no namelist keys.
+In the `src_dev` library, the [forcing block](TEB_MSU_containers.md#510-forc--substep-forcing-teb_forcing_t-24-work)
+contains `TFORC%XLON`, `TFORC%XLAT` and `TFORC%XZREF` with one entry per cell.
+All cells share the UTC timestamp `TFORC%TTIME`. The host can set it with
+`TEB_SET_TIME` from a `DATE_TIME` value or from the seven time components.
+The components `teb_sec` and `teb_hour_seconds` have no namelist keys.
 
 In both offline drivers (`src_dev` and `src_ctrl`), `Forc_DIR.txt` gives the
 meteorological direction the wind blows **from**, in degrees clockwise from
@@ -1336,16 +1337,23 @@ for the change to `TEB_LOG_INIT`.
 In [calm air](#24-cbs-and-canopy-wind) the forcing columns preserve the
 original components and speed, including a nonzero speed below 0.1 m/s.
 
-In `src_dev`, `Forc_RHOA` is the density used by physics at the forcing
-height. The [optional API output `teb_rhoa`](TEB_MSU_containers.md#510-forc--substep-forcing-teb_forcing_t-24-work)
-returns the same value for each active cell, including when CSV is disabled.
-The offline files supply surface pressure, temperature and specific humidity.
-The model derives density and pressure at the forcing height.
+In `src_dev`, `Forc_RHOA` and the [optional API output `teb_rhoa`](TEB_MSU_containers.md#510-forc--substep-forcing-teb_forcing_t-24-work)
+give the density used by physics at the forcing height. The API output is
+available even when CSV is disabled. A host can supply level density
+(`TFORC%XRHOA`) and pressure (`TFORC%XPA`) independently for each cell.
+The offline host sets both to `teb_undef`, so the library derives them
+from surface pressure, air temperature, specific humidity and height.
 
-Both offline drivers pass the full rain and snow rates in `prr_con`
-and `prs_con`. The two CSV precipitation fields use those arguments
-directly. If a host supplies separate grid-scale rates to the `src_dev`
-API, those rates are excluded from `Forc_RAIN` and `Forc_SNOW`.
+The offline file `Forc_QA.txt` contains specific humidity in kg/kg.
+`src_dev` passes the interpolated value directly to TEB as `TFORC%XQA`.
+`src_ctrl` converts it to vapor density and back, which can change the
+last bits of `Forc_QV`. The CSV column `Forc_QA` reports vapor density
+in kg/m³ in both trees.
+
+Both offline drivers report total rain and snow rates. A `src_dev` host
+sums the convective and grid-scale components before calling `teb_interface`,
+including graupel in the solid rate. The CSV records the supplied totals
+`TFORC%XRAIN` and `TFORC%XSNOW`.
 
 | Column | Units | Meaning |
 | --- | --- | --- |
@@ -1357,7 +1365,7 @@ API, those rates are excluded from `Forc_RAIN` and `Forc_SNOW`.
 | `Forc_DIR` | ° | Direction from which the wind blows, clockwise from true north in [0°, 360°). `XUNDEF` (`1.E+20`) if `Forc_WIND < 0.1` m/s. |
 | `Forc_PS` | Pa | Surface pressure supplied by the host. |
 | `Forc_RHOA` | kg/m³ | Air density at the forcing level. |
-| `Forc_RAIN`, `Forc_SNOW` | kg/(m² s) | Rain and snow precipitation rates. |
+| `Forc_RAIN`, `Forc_SNOW` | kg/(m² s) | Total liquid and solid precipitation rates. |
 | `Forc_LW` | W/m² | Downward longwave radiation. |
 | `Forc_DIR_SW`, `Forc_SCA_SW` | W/m² | Direct and diffuse downward shortwave radiation. |
 

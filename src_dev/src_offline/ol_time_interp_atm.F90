@@ -66,25 +66,21 @@ SUBROUTINE OL_TIME_INTERP_ATM (KSURF_STEP,KNB_ATM,                              
 !!      11/2026 -- mvarentsov
 !!        Move offline-only forcing/calendar support to src_offline when
 !!        separating the common TEB library from its offline host.
-USE MODD_CSTS,       ONLY : XPI, XRD, XRV, XG
+!!      12/2026 -- mvarentsov
+!!        Keep specific humidity in kg/kg and leave density and level
+!!        pressure to the TEB physics workspace.
+USE MODD_CSTS,       ONLY : XPI
 USE MODD_SURF_PAR,   ONLY : XUNDEF
 USE MODD_FORC_ATM,  ONLY: XTA       ,&  ! air temperature forcing               (K)
-                          XQA       ,&  ! air specific humidity forcing         (kg/m3)
-                          XRHOA     ,&  ! air density forcing                   (kg/m3)
-                          XZS       ,&  ! orography                             (m)
+                          XQA       ,&  ! air specific humidity forcing         (kg/kg)
                           XU        ,&  ! zonal wind                            (m/s)
                           XV        ,&  ! meridian wind                         (m/s)
                           XDIR_SW   ,&  ! direct  solar radiation (on horizontal surf.)
                           XSCA_SW   ,&  ! diffuse solar radiation (on horizontal surf.)
                           XLW       ,&  ! longwave radiation (on horizontal surf.)
                           XPS       ,&  ! pressure at atmospheric model surface (Pa)
-                          XPA       ,&  ! pressure at forcing level             (Pa)
-                          XRHOA     ,&  ! density at forcing level              (kg/m3)
-!                          XCO2      ,&! CO2 concentration in the air          (kg/kg)
                           XSNOW     ,&  ! snow precipitation                    (kg/m2/s)
-                          XRAIN     ,&  ! liquid precipitation                  (kg/m2/s)
-                          XZREF       ! height of T,q forcing                 (m)
-
+                          XRAIN      ! liquid precipitation rate (kg/m2/s)
 !
 IMPLICIT NONE
 !
@@ -129,6 +125,7 @@ XRAIN (:)= PRAIN(1,:)
 XSNOW (:)= PSNOW(1,:)
 !
 XTA    (:)= PTA    (1,:)+(KSURF_STEP*1.-1.)*ZDELTA_TA    (:)
+! Keep the file specific humidity in kg/kg through TFORC.
 XQA    (:)= PQA    (1,:)+(KSURF_STEP*1.-1.)*ZDELTA_QA    (:)
 XU     (:)= ZU1      (:)+(KSURF_STEP*1.-1.)*ZDELTA_U     (:)
 XV     (:)= ZV1      (:)+(KSURF_STEP*1.-1.)*ZDELTA_V     (:)
@@ -139,13 +136,6 @@ XPS    (:)= PPS    (1,:)+(KSURF_STEP*1.-1.)*ZDELTA_PS    (:)
 ! Only 1 band
 XDIR_SW(:,1)= PDIR_SW(1,:)+(KSURF_STEP*1.-1.)*ZDELTA_DIR_SW(:)
 XSCA_SW(:,1)= PSCA_SW(1,:)+(KSURF_STEP*1.-1.)*ZDELTA_SCA_SW(:)
-!
-! air density
-XRHOA (:) = XPS (:) / XRD /  XTA (:) / ( 1.+((XRV/XRD)-1.)*XQA (:) )
-XRHOA(:) = XPS(:) / ( XTA(:)*XRD * ( 1.+((XRV/XRD)-1.)*XQA(:) ) + XZREF(:)*XG )
-!
-! humidity in kg/m3
-XQA(:) = XQA(:) * XRHOA(:)
 !
 ! Check No value data
 !---------------------
@@ -165,21 +155,11 @@ IF ((MINVAL(XDIR_SW).EQ.XUNDEF).AND.(MINVAL(XSCA_SW).EQ.XUNDEF)) THEN
   CALL ABOR1_SFX('OL_TIME_INTERP_ATM: UNDEFINED VALUE IN ATMOSPHERIC FORCING')
 ENDIF
 !
-IF ((MINVAL(XPS).EQ.XUNDEF).AND.(MINVAL(XZS).EQ.XUNDEF)) THEN
-  WRITE(ILUOUT,*)'MINVAL(XPS),MINVAL(XZS)'
-  WRITE(ILUOUT,*)MINVAL(XPS),MINVAL(XZS)
-  CALL ABOR1_SFX('OL_TIME_INTERP_ATM: UNDEFINED VALUE IN ATMOSPHERIC FORCING')
-ENDIF
+! The offline files must supply surface pressure.
+IF (ANY(XPS == XUNDEF)) CALL ABOR1_SFX('OL_TIME_INTERP_ATM: MISSING SURFACE PRESSURE')
 !
 IF (MINVAL(XDIR_SW).EQ.XUNDEF) XDIR_SW(:,:)=0.  ! No direct solar radiation
 IF (MINVAL(XSCA_SW).EQ.XUNDEF) XSCA_SW(:,:)=0.  ! No diffuse solar radiation
-IF (MINVAL(XPS)    .EQ.XUNDEF) THEN            ! No surface Pressure 
-  WRITE(ILUOUT,*)' OL_TIME_INTERP_ATM: SURFACE PRESSURE COMPUTED FROM ZS'
-  XPS(:)  = 101325*(1-0.0065 * XZS(:)/288.15)**5.31
-ENDIF
-!
-!* forcing level pressure from hydrostatism
-XPA = XPS - XRHOA * XG * XZREF
 !
 END SUBROUTINE OL_TIME_INTERP_ATM
 

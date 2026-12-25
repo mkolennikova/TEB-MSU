@@ -117,10 +117,16 @@ def check_block_api() -> int:
         sys.exit('Expected named arguments in the offline teb_interface call')
     actuals = dict(re.split(r'\s*=\s*', arg.lower(), maxsplit=1) for arg in call)
     inputs = {'topts': 'TEB_OPTIONS_t', 'bopts': 'BEM_OPTIONS_t',
-              'tparams': 'TEB_PARAMS_INP_t', 'bparams': 'BEM_PARAMS_INP_t'}
+              'tparams': 'TEB_PARAMS_INP_t', 'bparams': 'BEM_PARAMS_INP_t',
+              'tforc': 'TEB_FORCING_INP_t'}
+    legacy = {'teb_year', 'teb_month', 'teb_day', 'teb_hour', 'teb_min', 'teb_sec', 'teb_hour_seconds',
+              'lon_teb', 'lat_teb', 'hlev_teb', 'u', 'v', 't', 'qv', 'ps', 'prr_con', 'prs_con',
+              'prr_gsp', 'prs_gsp', 'prg_gsp', 'lwd_s', 'swdir_s', 'swdifd_s'}
+    if legacy.intersection(args):
+        sys.exit('Forcing arguments must be supplied through TFORC')
     if any(a in ('material_profiles', 'teb_fr_panel') or a.startswith('teb_rd_irrig_') for a in args):
         sys.exit('A TPARAMS input was duplicated in the step signature')
-    if args[:4] != list(inputs) or len(set(args)) != len(args):
+    if args[:len(inputs)] != list(inputs) or len(set(args)) != len(args):
         sys.exit('Unexpected teb_interface argument list')
     if args[-1] != 'tmaps' or len(actuals) != len(call) or set(args[:-1]) != set(actuals):
         sys.exit('Offline argument list differs from teb_interface')
@@ -132,7 +138,8 @@ def check_block_api() -> int:
         sys.exit('Expected the optional per-cell density output teb_rhoa in place of the old rho input')
     for name, typ in inputs.items():
         pattern = rf'(?im)^\s*TYPE\({typ}\),\s*INTENT\(IN\)\s*::\s*{name}\b'
-        if not re.search(pattern, body) or actuals[name] != ('c%' if 'params' in name else '') + name:
+        expected = 'c%forc_in' if name == 'tforc' else ('c%' if 'params' in name else '') + name
+        if not re.search(pattern, body) or actuals[name] != expected:
             sys.exit(f'Expected {typ} input {name} from the offline host')
     return len(args)
 
@@ -211,7 +218,7 @@ def main() -> int:
                          ensure_ascii=False, indent=2))
         return 0
 
-    print(f'teb_interface: {block_args} arguments, four required read-only containers and optional TMAPS')
+    print(f'teb_interface: {block_args} arguments, five required read-only containers and optional TMAPS')
     print('CALL_DRIVER signature inventory  [src_dev]')
     print(f'  dummies: {len(dummies)}  (transient {counts["transient"]},'
           f' container {counts["container"]}, host-export {counts["host-export"]},'

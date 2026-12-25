@@ -39,6 +39,9 @@ MODULE MODD_FORC_ATM
 !!      11/2026 -- mvarentsov
 !!        Move offline-only forcing/calendar support to src_offline when
 !!        separating the common TEB library from its offline host.
+!!      12/2026 -- mvarentsov
+!!        Keep specific humidity in kg/kg and leave density and level
+!!        pressure to the TEB physics workspace.
 !             ------------
 !
 !
@@ -52,12 +55,9 @@ REAL,             DIMENSION(1)  :: XEMIS       ! emissivity
 REAL,             DIMENSION(1)  :: XTSRAD      ! radiative temperature
 
 REAL, DIMENSION(1)   :: XTSUN  ! solar time                    (s from midnight)
-REAL, DIMENSION(1)   :: XZREF  ! height of T,q forcing                 (m)
-REAL, DIMENSION(1)   :: XUREF  ! height of wind forcing                (m)
 !
 REAL, DIMENSION(1)   :: XTA       ! air temperature forcing               (K)
-REAL, DIMENSION(1)   :: XQA       ! air specific humidity forcing         (kg/m3)
-REAL, DIMENSION(1)   :: XRHOA     ! air density forcing                   (kg/m3)
+REAL, DIMENSION(1)   :: XQA       ! air specific humidity forcing         (kg/kg)
 REAL, DIMENSION(1,1)  :: XSV      ! scalar variables
 REAL, DIMENSION(1)   :: XU        ! zonal wind                            (m/s)
 REAL, DIMENSION(1)   :: XV        ! meridian wind                         (m/s)
@@ -72,8 +72,6 @@ REAL, DIMENSION(1)   :: XAZIM      ! azimuthal angle      (radian from North, cl
 REAL, DIMENSION(1)   :: XLW        ! longwave radiation (on horizontal surf.)
 !                                            !                                       (W/m2)
 REAL, DIMENSION(1)   :: XPS    ! pressure at atmospheric model surface (Pa)
-REAL, DIMENSION(1)   :: XPA    ! pressure at forcing level             (Pa)
-REAL, DIMENSION(1)   :: XZS    ! atmospheric model orography           (m)
 REAL, DIMENSION(1)   :: XCO2   ! CO2 concentration in the air          (kg/kg)
 REAL, DIMENSION(1)   :: XSNOW  ! snow precipitation                    (kg/m2/s)
 REAL, DIMENSION(1)   :: XRAIN  ! liquid precipitation                  (kg/m2/s)

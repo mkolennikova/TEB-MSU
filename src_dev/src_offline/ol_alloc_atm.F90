@@ -15,6 +15,9 @@
 !!      11/2026 -- mvarentsov
 !!        Move offline-only forcing/calendar support to src_offline when
 !!        separating the common TEB library from its offline host.
+!!      12/2026 -- mvarentsov
+!!        Keep specific humidity in kg/kg and leave density and level
+!!        pressure to the TEB physics workspace.
 !!------------------------------------------------------------------------------
 !   ############################
     MODULE MODI_OL_ALLOC_ATM
@@ -49,12 +52,8 @@ USE MODD_FORC_ATM,  ONLY: CSV       ,&  ! name of all scalar variables
                           XEMIS     ,&  ! emissivity
                           XTSRAD    ,&  ! radiative temperature
                           XTSUN     ,&  ! solar time                    (s from midnight)
-                          XZS       ,&  ! orography                             (m)
-                          XZREF     ,&  ! height of T,q forcing                 (m)
-                          XUREF     ,&  ! height of wind forcing                (m)
                           XTA       ,&  ! air temperature forcing               (K)
-                          XQA       ,&  ! air specific humidity forcing         (kg/m3)
-                          XRHOA     ,&  ! air density forcing                   (kg/m3)
+                          XQA       ,&  ! air specific humidity forcing         (kg/kg)
                           XSV       ,&  ! scalar variables
                           XU        ,&  ! zonal wind                            (m/s)
                           XV        ,&  ! meridian wind                         (m/s)
@@ -66,7 +65,6 @@ USE MODD_FORC_ATM,  ONLY: CSV       ,&  ! name of all scalar variables
                           XAZIM     ,&  ! azimuthal angle      (radian from North, clockwise)
                           XLW       ,&  ! longwave radiation (on horizontal surf.)
                           XPS       ,&  ! pressure at atmospheric model surface (Pa)
-                          XPA       ,&  ! pressure at forcing level             (Pa)
                           XCO2      ,&  ! CO2 concentration in the air          (kg/kg)
                           XSNOW     ,&  ! snow precipitation                    (kg/m2/s)
                           XRAIN     ,&  ! liquid precipitation                  (kg/m2/s)
@@ -103,12 +101,8 @@ INTEGER,            INTENT(IN)  :: KSCAL   ! grid dimension
 !ALLOCATE(XEMIS     (KNI)       )! emissivity
 !ALLOCATE(XTSRAD    (KNI)       )! radiative temperature
 !ALLOCATE(XTSUN     (KNI)       )! solar time                    (s from midnight)
-!ALLOCATE(XZREF     (KNI)       )! height of T,q forcing                 (m)
-!ALLOCATE(XUREF     (KNI)       )! height of wind forcing                (m)
 !ALLOCATE(XTA       (KNI)       )! air temperature forcing               (K)
-!ALLOCATE(XQA       (KNI)       )! air specific humidity forcing         (kg/m3)
-!ALLOCATE(XZS       (KNI)       )! orography                             (m)
-!ALLOCATE(XRHOA     (KNI)       )! air density forcing                   (kg/m3)
+!ALLOCATE(XQA       (KNI)       )! air specific humidity forcing         (kg/kg)
 !ALLOCATE(XSV       (KNI,KSCAL) ) ! scalar variables
 !ALLOCATE(XU        (KNI)       )! zonal wind                            (m/s)
 !ALLOCATE(XV        (KNI)       )! meridian wind                         (m/s)
@@ -120,7 +114,6 @@ INTEGER,            INTENT(IN)  :: KSCAL   ! grid dimension
 !ALLOCATE(XAZIM     (KNI)       )! azimuthal angle      (radian from North, clockwise)
 !ALLOCATE(XLW       (KNI)       )! longwave radiation (on horizontal surf.)
 !ALLOCATE(XPS       (KNI)       )! pressure at atmospheric model surface (Pa)
-!ALLOCATE(XPA       (KNI)       )! pressure at forcing level             (Pa)
 !ALLOCATE(XCO2      (KNI)       )! CO2 concentration in the air          (kg/kg)
 !ALLOCATE(XSNOW     (KNI)       )! snow precipitation                    (kg/m2/s)
 !ALLOCATE(XRAIN     (KNI)       )! liquid precipitation                  (kg/m2/s)
@@ -143,11 +136,8 @@ XSCA_ALB  (:,:) = XUNDEF  ! diffuse albedo for each band
 XEMIS     (:)   = XUNDEF  ! emissivity
 XTSRAD    (:)   = XUNDEF  ! radiative temperature
 XTSUN     (:)   = XUNDEF  ! solar time                    (s from midnight)
-XZREF     (:)   = XUNDEF  ! height of T,q forcing                 (m)
-XUREF     (:)   = XUNDEF  ! height of wind forcing                (m)
 XTA       (:)   = XUNDEF  ! air temperature forcing               (K)
-XQA       (:)   = XUNDEF  ! air specific humidity forcing         (kg/m3)
-XRHOA     (:)   = XUNDEF  ! air density forcing                   (kg/m3)
+XQA       (:)   = XUNDEF  ! air specific humidity forcing         (kg/kg)
 XSV       (:,:) = XUNDEF  ! scalar variables
 XU        (:)   = XUNDEF  ! zonal wind                            (m/s)
 XV        (:)   = XUNDEF  ! meridian wind                         (m/s)
@@ -159,8 +149,6 @@ XZENITH2  (:)   = XUNDEF  ! zenithal angle at t+1      (radian from the vertical
 XAZIM     (:)   = XUNDEF  ! azimuthal angle      (radian from North, clockwise)
 XLW       (:)   = XUNDEF  ! longwave radiation (on horizontal surf.)
 XPS       (:)   = XUNDEF  ! pressure at atmospheric model surface (Pa)
-XPA       (:)   = XUNDEF  ! pressure at forcing level             (Pa)
-XZS       (:)   = XUNDEF  ! atmospheric model orography           (m)
 XCO2      (:)   = XUNDEF  ! CO2 concentration in the air          (kg/kg)
 XSNOW     (:)   = XUNDEF  ! snow precipitation                    (kg/m2/s)
 XRAIN     (:)   = XUNDEF  ! liquid precipitation                  (kg/m2/s)

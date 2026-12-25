@@ -30,6 +30,7 @@
 !!        Retain the wind components and diagnose speed in CALL_DRIVER.
 !!        Separate host inputs from the independently owned working column
 !!        and copy one cell at a time, including missing values.
+!!        Share clock validation between the setters and the block API.
 !!------------------------------------------------------------------------------
 USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY : IEEE_IS_FINITE
 USE MODD_TYPE_DATE_SURF, ONLY : DATE, DATE_TIME
@@ -41,7 +42,7 @@ PRIVATE
 PUBLIC :: TEB_FORCING_INP_t, ALLOC_TEB_FORCING_INP, DEALLOC_TEB_FORCING_INP
 PUBLIC :: TEB_FORCING_COPY_COLUMN
 PUBLIC :: TEB_FORCING_t, ALLOC_TEB_FORCING, DEALLOC_TEB_FORCING
-PUBLIC :: DATE_TIME, TEB_SET_TIME, TEB_TIME_HMS
+PUBLIC :: DATE_TIME, TEB_SET_TIME, TEB_CHECK_TIME, TEB_TIME_HMS
 !
 !* Set one UTC timestamp from a DATE_TIME or the seven host arguments.
 !* Both forms preserve fractional seconds, without advancing the clock
@@ -184,9 +185,17 @@ END SUBROUTINE DEALLOC_TEB_FORCING
 !*      4.   SET AND DECODE THE BLOCK CLOCK
 !------------------------------------------------------------------------------
 SUBROUTINE TEB_SET_TIME_FROM_STAMP(TTIME, STAMP)
-!! Check the Gregorian date before indexing the table of month lengths.
+!! Assign a validated UTC timestamp, preserving fractional seconds.
 TYPE(DATE_TIME), INTENT(OUT) :: TTIME  ! Validated block time (UTC)
 TYPE(DATE_TIME), INTENT(IN)  :: STAMP  ! Supplied date and seconds since midnight UTC
+!
+CALL TEB_CHECK_TIME(STAMP)
+TTIME = STAMP
+END SUBROUTINE TEB_SET_TIME_FROM_STAMP
+!
+SUBROUTINE TEB_CHECK_TIME(STAMP)
+!! Reject invalid UTC dates and times before processing the first active cell.
+TYPE(DATE_TIME), INTENT(IN) :: STAMP  ! Block date and seconds since midnight
 !
 IF (STAMP%TDATE%YEAR < 1) ERROR STOP 'TEB_SET_TIME: teb_year must be positive'
 IF (STAMP%TDATE%MONTH < 1 .OR. STAMP%TDATE%MONTH > 12) &
@@ -196,8 +205,7 @@ IF (STAMP%TDATE%DAY < 1 .OR. STAMP%TDATE%DAY > days_in_month(STAMP%TDATE%YEAR, S
 IF (.NOT. IEEE_IS_FINITE(STAMP%TIME)) ERROR STOP 'TEB_SET_TIME: teb_hour_seconds must be finite'
 IF (STAMP%TIME < 0. .OR. STAMP%TIME >= 86400.) &
   ERROR STOP 'TEB_SET_TIME: teb_hour_seconds must be in [0, 86400)'
-TTIME = STAMP
-END SUBROUTINE TEB_SET_TIME_FROM_STAMP
+END SUBROUTINE TEB_CHECK_TIME
 !
 SUBROUTINE TEB_SET_TIME_FROM_PARTS(TTIME, TEB_YEAR, TEB_MONTH, TEB_DAY, TEB_HOUR, TEB_MIN, TEB_SEC, TEB_HOUR_SECONDS)
 !! The integer clock must agree with the whole seconds of the supplied time.
