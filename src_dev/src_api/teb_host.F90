@@ -49,6 +49,7 @@
 !!        Reuse the BEM floor count for cold-start cooling capacity.
 !!        Load panel and irrigation inputs from the active TEB column.
 !!        Check neutral town lengths at the original host coordinates.
+!!        Use the inherited forcing coordinates and one common input height.
 !!------------------------------------------------------------------------------
 !*       0.   DECLARATIONS
 !             ------------
@@ -172,7 +173,7 @@ END SUBROUTINE TEB_COMPUTE_DERIVED
 SUBROUTINE TEB_FILL_FORCING (KSTART, KEND, KYEAR, KMONTH, KDAY, PZTIME, &
                              PLON, PLAT, PU, PV, PTA, PQA, PPS, &
                              PRAIN_CONV, PSNOW_CONV, PRAIN_LSP, PSNOW_LSP, PGRAUPEL, &
-                             PLW, PDIR_SW, PDIF_SW, PZREF, PUREF)
+                             PLW, PDIR_SW, PDIF_SW, PZREF)
 !!****  *TEB_FILL_FORCING* - fill the forcing container of one sub-step
 !!
 !!    Copy the atmospheric inputs for KSTART:KEND, including both wind
@@ -188,7 +189,7 @@ REAL, DIMENSION(:), INTENT(IN) :: PU, PV                 ! wind             (m/s
 REAL, DIMENSION(:), INTENT(IN) :: PTA, PQA, PPS          ! T, qv, pressure
 REAL, DIMENSION(:), INTENT(IN) :: PRAIN_CONV, PSNOW_CONV, PRAIN_LSP, PSNOW_LSP, PGRAUPEL
 REAL, DIMENSION(:), INTENT(IN) :: PLW, PDIR_SW, PDIF_SW  ! radiation        (W/m2)
-REAL, DIMENSION(:), INTENT(IN) :: PZREF, PUREF           ! forcing heights  (m)
+REAL, DIMENSION(:), INTENT(IN) :: PZREF                  ! height of air and wind forcing (m)
 !
 REAL, DIMENSION(SIZE(PTA)) :: ZF1_O_B  ! circumsolar partition coefficient (-)
 REAL, DIMENSION(SIZE(PTA)) :: ZCOEF    ! horizon correction of the direct beam (-)
@@ -207,10 +208,12 @@ FORC%XZS(KSTART:KEND) = XUNDEF
 FORC%XTA  (KSTART:KEND) = PTA(KSTART:KEND)
 FORC%XPS  (KSTART:KEND) = PPS(KSTART:KEND)
 FORC%XZREF(KSTART:KEND) = PZREF(KSTART:KEND)
-FORC%XUREF(KSTART:KEND) = PUREF(KSTART:KEND)
+FORC%XUREF(KSTART:KEND) = FORC%XZREF(KSTART:KEND)
+FORC%XLON (KSTART:KEND) = PLON(KSTART:KEND)
+FORC%XLAT (KSTART:KEND) = PLAT(KSTART:KEND)
 FORC%XQA  (KSTART:KEND) = PQA(KSTART:KEND)
 FORC%XRHOA(KSTART:KEND) = FORC%XPS(KSTART:KEND)                                         &
-  / ( FORC%XTA(KSTART:KEND)*XRD*(1.+((XRV/XRD)-1.)*PQA(KSTART:KEND))                  &
+  / ( FORC%XTA(KSTART:KEND)*XRD*(1.+((XRV/XRD)-1.)*FORC%XQA(KSTART:KEND))             &
       + FORC%XZREF(KSTART:KEND)*XG )
 !
 !* precipitation, pressure, wind and radiation of the forcing level
@@ -237,7 +240,7 @@ FORC%XEXNS(KSTART:KEND) = (FORC%XPS(KSTART:KEND)/XP00)**(XRD/XCPD)
 FORC%XEXNA(KSTART:KEND) = (FORC%XPA(KSTART:KEND)/XP00)**(XRD/XCPD)
 !
 !* sun position
-CALL SUNPOS(KYEAR, KMONTH, KDAY, PZTIME, PLON(KSTART:KEND), PLAT(KSTART:KEND), &
+CALL SUNPOS(KYEAR, KMONTH, KDAY, PZTIME, FORC%XLON(KSTART:KEND), FORC%XLAT(KSTART:KEND), &
             FORC%XTSUN(KSTART:KEND), FORC%XZENITH(KSTART:KEND), FORC%XAZIM(KSTART:KEND))
 !
 !* coherence between the zenith angle and the radiation: when the sun is close to

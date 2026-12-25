@@ -94,10 +94,12 @@ class Dump:
         with (directory / 'fields.csv').open(encoding='utf-8', newline='') as stream:
             self.schema = list(csv.DictReader(stream, delimiter=';'))
         self.names = [s['name'] for s in self.schema]
-        for role, expected in (('INOUT', 34), ('OUT', 53)):
+        for role, expected in (('INOUT', 34), ('OUT', 54)):
             names = {s['name'].split('[')[0] for s in self.schema if s['intent'] == role}
             if len(names) != expected:
                 raise AssertionError(f'API contract changed: {role}={len(names)}, expected {expected}')
+        if 'rho' in self.names or self.schema[self.field('teb_rhoa')]['intent'] != 'OUT':
+            raise AssertionError('Expected the per-cell air density output teb_rhoa')
         self.outputs = [i for i, s in enumerate(self.schema) if s['intent'] in ('INOUT', 'OUT')]
         self.states = [i for i, s in enumerate(self.schema) if s['intent'] == 'INOUT']
         path = directory / 'records.bin'
@@ -137,6 +139,26 @@ class Dump:
             raise AssertionError(f'Incomplete logical cell IDs: {directory}')
         if any(not 1 <= r.meta[3] <= self.nvec or r.meta[4] not in (0, 1) for r in self.after):
             raise AssertionError(f'Invalid native index or active flag: {directory}')
+
+        self.check_forcing()
+
+    def check_forcing(self):
+        """Check the returned density against each cell's original forcing, even without CSV."""
+        rho = self.field('teb_rhoa')
+        inputs = [self.field(k) for k in ('t', 'qv', 'ps', 'hlev_teb', 'swdir_s', 'swdifd_s')]
+        rd, rv, g = 287.05, 6.0221367e23 * 1.380658e-23 / 18.0153e-3, 9.80665
+        for before, after in zip(self.before, self.after):
+            if before.meta[:5] != after.meta[:5] or before.data[rho] != 1.e20:
+                raise AssertionError(f'Invalid input record or stale density at {before.meta}')
+            equal_values(after.data, before.data, inputs, self.names, after.meta, 'Forcing changed')
+            if not after.meta[4]:
+                if after.data[rho] != 1.e20:
+                    raise AssertionError(f'Inactive density in output dump at {after.meta}')
+                continue
+            t, qv, ps, z = (before.data[i] for i in inputs[:4])
+            expected = ps / (t * rd * (1. + (rv / rd - 1.) * qv) + z * g)
+            if not math.isclose(after.data[rho], expected, rel_tol=1.e-14):
+                raise AssertionError(f'Wrong density at {after.meta}: {after.data[rho]} != {expected}')
 
     def field(self, name):
         return self.names.index(name)
@@ -1106,7 +1128,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             records = [r for r in block.before if r.meta[0] == step]
             first = records[0]
             for record in records[1:]:
-                for name in ('t', 'qv', 'u', 'v', 'ps', 'rho', 'lwd_s', 'swdir_s', 'swdifd_s'):
+                for name in ('t', 'qv', 'u', 'v', 'ps', 'lwd_s', 'swdir_s', 'swdifd_s'):
                     index = block.field(name)
                     if record.data[index] != first.data[index]:
                         raise AssertionError(f'Common forcing differs across cells: {name}')

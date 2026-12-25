@@ -33,13 +33,15 @@
 !!        moving inputs to TPARAMS. Recover BEM inputs by saved cell ID.
 !!        Separate emulator values from source requests and recover the
 !!        latter by saved cell ID without changing the checkpoint layout.
+!!        Own atmospheric inputs in a block and use the density returned
+!!        for each cell in the offline emulators and diagnostic packets.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t, &
+                   TEB_FORCING_INP_t, ALLOC_TEB_FORCING_INP, TEB_FORCING_COPY_COLUMN, &
                    TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, TEB_PARAMS_COPY_COLUMN, &
                    BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, BEM_PARAMS_COPY_COLUMN
 USE MODD_TEB_OPTION_n, ONLY: CTEB_TOWN_DYNCORR_DEFAULT, XTEB_USE_EXT
-USE MODD_CSTS, ONLY: XRD,XRV,XG,XSTEFAN
 USE TEB_PARAMS_IO, ONLY: TEB_SET_EMISSIVITY
 USE MODE_THERMOS, ONLY: QSAT
 USE MODI_GARDEN, ONLY: GARDEN_PCD
@@ -107,33 +109,18 @@ TYPE TEB_BLOCK
   INTEGER :: nvec
   INTEGER :: iblock
   REAL(teb_real_kind) :: dt
-  INTEGER :: teb_year
-  INTEGER :: teb_month
-  INTEGER :: teb_day
-  INTEGER :: teb_hour
-  INTEGER :: teb_min
-  INTEGER :: teb_sec
-  REAL(teb_real_kind),DIMENSION(1) :: teb_hour_seconds
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: sa_uc
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: lon_teb
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: lat_teb
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: hlev_teb
-  INTEGER :: ivstart
-  INTEGER :: ivend
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: u
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: v
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: t
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: qv
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: ps
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: rho
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: prr_con
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: prs_con
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: prr_gsp
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: prs_gsp
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: prg_gsp
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: lwd_s
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: swdir_s
-  REAL(teb_real_kind) ,ALLOCATABLE, DIMENSION(:) :: swdifd_s
+  TYPE(TEB_FORCING_INP_t) :: FORC_IN  ! UTC time and unmodified forcing for this block
+  INTEGER :: teb_hour                 ! Whole UTC hours for the traffic cycle
+  INTEGER :: teb_min                  ! Minutes within the hour
+  INTEGER :: teb_sec                  ! Whole seconds within the minute
+  REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: sa_uc  ! Positive for urban cells
+  INTEGER :: ivstart                  ! First host cell in the active window
+  INTEGER :: ivend                    ! Last host cell in the active window
+  REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: rho   ! Returned air density at XZREF (kg/m3)
+  ! Offline totals are passed through the convective slots. Other components are zero.
+  REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: prr_gsp  ! Grid-scale rain (kg/m2/s)
+  REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: prs_gsp  ! Grid-scale snow (kg/m2/s)
+  REAL(teb_real_kind), ALLOCATABLE, DIMENSION(:) :: prg_gsp  ! Graupel (kg/m2/s)
   TYPE(TEB_PARAMS_INP_t) :: TPARAMS  ! Outdoor inputs by cell, direction and layer
   TYPE(BEM_PARAMS_INP_t) :: BPARAMS  ! Indoor inputs by cell and layer
   ! Preserve the resolved thermal albedos for metadata and binary packets.
@@ -475,24 +462,12 @@ IF(MIN(knvec,topts%NROOF_LAYER,topts%NROAD_LAYER,topts%NWALL_LAYER)<1) &
   ERROR STOP 'Invalid offline block or layer dimensions'
 CALL ALLOC_TEB_PARAMS_INP(c%TPARAMS,knvec,topts%NROOF_LAYER,topts%NROAD_LAYER,topts%NWALL_LAYER)
 CALL ALLOC_BEM_PARAMS_INP(c%BPARAMS,knvec,topts%NFLOOR_LAYER)
+CALL ALLOC_TEB_FORCING_INP(c%FORC_IN,knvec)
 ALLOCATE(c%sa_uc(knvec))
-ALLOCATE(c%lon_teb(knvec))
-ALLOCATE(c%lat_teb(knvec))
-ALLOCATE(c%hlev_teb(knvec))
-ALLOCATE(c%u(knvec))
-ALLOCATE(c%v(knvec))
-ALLOCATE(c%t(knvec))
-ALLOCATE(c%qv(knvec))
-ALLOCATE(c%ps(knvec))
 ALLOCATE(c%rho(knvec))
-ALLOCATE(c%prr_con(knvec))
-ALLOCATE(c%prs_con(knvec))
 ALLOCATE(c%prr_gsp(knvec))
 ALLOCATE(c%prs_gsp(knvec))
 ALLOCATE(c%prg_gsp(knvec))
-ALLOCATE(c%lwd_s(knvec))
-ALLOCATE(c%swdir_s(knvec))
-ALLOCATE(c%swdifd_s(knvec))
 ALLOCATE(c%teb_z0_gd(knvec),c%teb_alb_gd(knvec),c%teb_emis_gd(knvec))
 ALLOCATE(c%teb_z0_gr(knvec),c%teb_alb_gr(knvec),c%teb_emis_gr(knvec))
 ALLOCATE(c%teb_z0_o_z0h_gd(knvec),c%teb_z0_o_z0h_gr(knvec))
@@ -602,33 +577,29 @@ c%ntstep=0
 c%nvec=0
 c%iblock=0
 c%dt=0.
-c%teb_year=0
-c%teb_month=0
-c%teb_day=0
 c%teb_hour=0
 c%teb_min=0
 c%teb_sec=0
-c%teb_hour_seconds=0.
 c%sa_uc=0.
-c%lon_teb=0.
-c%lat_teb=0.
-c%hlev_teb=0.
+c%FORC_IN%XLON=0.
+c%FORC_IN%XLAT=0.
+c%FORC_IN%XZREF=0.
 c%ivstart=0
 c%ivend=0
-c%u=0.
-c%v=0.
-c%t=0.
-c%qv=0.
-c%ps=0.
-c%rho=0.
-c%prr_con=0.
-c%prs_con=0.
+c%FORC_IN%XU=0.
+c%FORC_IN%XV=0.
+c%FORC_IN%XTA=0.
+c%FORC_IN%XQA=0.
+c%FORC_IN%XPS=0.
+c%rho=XUNDEF
+c%FORC_IN%XRAIN=0.
+c%FORC_IN%XSNOW=0.
 c%prr_gsp=0.
 c%prs_gsp=0.
 c%prg_gsp=0.
-c%lwd_s=0.
-c%swdir_s=0.
-c%swdifd_s=0.
+c%FORC_IN%XLW=0.
+c%FORC_IN%XDIR_SW(:,1)=0.
+c%FORC_IN%XSCA_SW(:,1)=0.
 c%urb_alb_rd_th=0.
 c%urb_alb_rf_th=0.
 c%urb_alb_wl_th=0.
@@ -864,31 +835,15 @@ CALL BEM_PARAMS_COPY_COLUMN(d%BPARAMS,k,s%BPARAMS,j)
 d%ntstep=s%ntstep
 d%iblock=s%iblock
 d%dt=s%dt
-d%teb_year=s%teb_year
-d%teb_month=s%teb_month
-d%teb_day=s%teb_day
+CALL TEB_FORCING_COPY_COLUMN(d%FORC_IN,k,s%FORC_IN,j)
 d%teb_hour=s%teb_hour
 d%teb_min=s%teb_min
 d%teb_sec=s%teb_sec
-d%teb_hour_seconds=s%teb_hour_seconds
 d%sa_uc(k:k)=s%sa_uc(j:j)
-d%lon_teb(k:k)=s%lon_teb(j:j)
-d%lat_teb(k:k)=s%lat_teb(j:j)
-d%hlev_teb(k:k)=s%hlev_teb(j:j)
-d%u(k:k)=s%u(j:j)
-d%v(k:k)=s%v(j:j)
-d%t(k:k)=s%t(j:j)
-d%qv(k:k)=s%qv(j:j)
-d%ps(k:k)=s%ps(j:j)
-d%rho(k:k)=s%rho(j:j)
-d%prr_con(k:k)=s%prr_con(j:j)
-d%prs_con(k:k)=s%prs_con(j:j)
+d%rho(k)=s%rho(j)
 d%prr_gsp(k:k)=s%prr_gsp(j:j)
 d%prs_gsp(k:k)=s%prs_gsp(j:j)
 d%prg_gsp(k:k)=s%prg_gsp(j:j)
-d%lwd_s(k:k)=s%lwd_s(j:j)
-d%swdir_s(k:k)=s%swdir_s(j:j)
-d%swdifd_s(k:k)=s%swdifd_s(j:j)
 d%urb_alb_rd_th(k:k)=s%urb_alb_rd_th(j:j)
 d%urb_alb_rf_th(k:k)=s%urb_alb_rf_th(j:j)
 d%urb_alb_wl_th(k:k)=s%urb_alb_wl_th(j:j)
@@ -1060,6 +1015,7 @@ SUBROUTINE copy_result(d,k,s,j)
 TYPE(TEB_BLOCK),INTENT(INOUT)::d
 TYPE(TEB_BLOCK),INTENT(IN)::s
 INTEGER,INTENT(IN)::k,j
+d%rho(k)=s%rho(j)
 d%teb_ti_bld(k:k)=s%teb_ti_bld(j:j)
 d%teb_troof(k:k,:)=s%teb_troof(j:j,:)
 d%teb_troad(k:k,:)=s%teb_troad(j:j,:)
@@ -1153,13 +1109,15 @@ TYPE(TEB_BLOCK),INTENT(INOUT)::c
 TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
 TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 CALL teb_interface(topts=topts, bopts=bopts, tparams=c%TPARAMS, bparams=c%BPARAMS, ntstep=c%ntstep, &
-                   nvec=c%nvec, iblock=c%iblock, dt=c%dt, teb_year=c%teb_year, teb_month=c%teb_month, &
-                   teb_day=c%teb_day, teb_hour=c%teb_hour, teb_min=c%teb_min, teb_sec=c%teb_sec, &
-                   teb_hour_seconds=c%teb_hour_seconds, sa_uc=c%sa_uc, lon_teb=c%lon_teb, lat_teb=c%lat_teb, &
-                   hlev_teb=c%hlev_teb, ivstart=c%ivstart, ivend=c%ivend, u=c%u, v=c%v, t=c%t, qv=c%qv, &
-                   ps=c%ps, rho=c%rho, prr_con=c%prr_con, prs_con=c%prs_con, prr_gsp=c%prr_gsp, &
-                   prs_gsp=c%prs_gsp, prg_gsp=c%prg_gsp, lwd_s=c%lwd_s, swdir_s=c%swdir_s, &
-                   swdifd_s=c%swdifd_s, &
+                   nvec=c%nvec, iblock=c%iblock, dt=c%dt, sa_uc=c%sa_uc, ivstart=c%ivstart, ivend=c%ivend, &
+                   teb_year=c%FORC_IN%TTIME%TDATE%YEAR, teb_month=c%FORC_IN%TTIME%TDATE%MONTH, &
+                   teb_day=c%FORC_IN%TTIME%TDATE%DAY, teb_hour_seconds=[c%FORC_IN%TTIME%TIME], &
+                   teb_hour=c%teb_hour, teb_min=c%teb_min, teb_sec=c%teb_sec, &
+                   lon_teb=c%FORC_IN%XLON, lat_teb=c%FORC_IN%XLAT, hlev_teb=c%FORC_IN%XZREF, &
+                   u=c%FORC_IN%XU, v=c%FORC_IN%XV, t=c%FORC_IN%XTA, qv=c%FORC_IN%XQA, ps=c%FORC_IN%XPS, &
+                   prr_con=c%FORC_IN%XRAIN, prs_con=c%FORC_IN%XSNOW, prr_gsp=c%prr_gsp, prs_gsp=c%prs_gsp, &
+                   prg_gsp=c%prg_gsp, lwd_s=c%FORC_IN%XLW, swdir_s=c%FORC_IN%XDIR_SW(:,1), &
+                   swdifd_s=c%FORC_IN%XSCA_SW(:,1), teb_rhoa=c%rho, &
                    teb_ti_bld=c%teb_ti_bld, teb_troof=c%teb_troof, teb_troad=c%teb_troad, &
                    teb_twalla=c%teb_twalla, teb_twallb=c%teb_twallb, teb_tfloor=c%teb_tfloor, &
                    teb_tmass=c%teb_tmass, teb_qi_bld=c%teb_qi_bld, teb_tcanyon=c%teb_tcanyon, &
@@ -1221,33 +1179,33 @@ CALL add_value(REAL(c%ntstep,teb_real_kind))
 CALL add_value(REAL(c%nvec,teb_real_kind))
 CALL add_value(REAL(c%iblock,teb_real_kind))
 CALL add_value(c%dt)
-CALL add_value(REAL(c%teb_year,teb_real_kind))
-CALL add_value(REAL(c%teb_month,teb_real_kind))
-CALL add_value(REAL(c%teb_day,teb_real_kind))
+CALL add_value(REAL(c%FORC_IN%TTIME%TDATE%YEAR,teb_real_kind))
+CALL add_value(REAL(c%FORC_IN%TTIME%TDATE%MONTH,teb_real_kind))
+CALL add_value(REAL(c%FORC_IN%TTIME%TDATE%DAY,teb_real_kind))
 CALL add_value(REAL(c%teb_hour,teb_real_kind))
 CALL add_value(REAL(c%teb_min,teb_real_kind))
 CALL add_value(REAL(c%teb_sec,teb_real_kind))
-CALL add_value(c%teb_hour_seconds(1))
+CALL add_value(c%FORC_IN%TTIME%TIME)
 CALL add_value(c%sa_uc(j))
-CALL add_value(c%lon_teb(j))
-CALL add_value(c%lat_teb(j))
-CALL add_value(c%hlev_teb(j))
+CALL add_value(c%FORC_IN%XLON(j))
+CALL add_value(c%FORC_IN%XLAT(j))
+CALL add_value(c%FORC_IN%XZREF(j))
 CALL add_value(REAL(c%ivstart,teb_real_kind))
 CALL add_value(REAL(c%ivend,teb_real_kind))
-CALL add_value(c%u(j))
-CALL add_value(c%v(j))
-CALL add_value(c%t(j))
-CALL add_value(c%qv(j))
-CALL add_value(c%ps(j))
+CALL add_value(c%FORC_IN%XU(j))
+CALL add_value(c%FORC_IN%XV(j))
+CALL add_value(c%FORC_IN%XTA(j))
+CALL add_value(c%FORC_IN%XQA(j))
+CALL add_value(c%FORC_IN%XPS(j))
 CALL add_value(c%rho(j))
-CALL add_value(c%prr_con(j))
-CALL add_value(c%prs_con(j))
+CALL add_value(c%FORC_IN%XRAIN(j))
+CALL add_value(c%FORC_IN%XSNOW(j))
 CALL add_value(c%prr_gsp(j))
 CALL add_value(c%prs_gsp(j))
 CALL add_value(c%prg_gsp(j))
-CALL add_value(c%lwd_s(j))
-CALL add_value(c%swdir_s(j))
-CALL add_value(c%swdifd_s(j))
+CALL add_value(c%FORC_IN%XLW(j))
+CALL add_value(c%FORC_IN%XDIR_SW(j,1))
+CALL add_value(c%FORC_IN%XSCA_SW(j,1))
 CALL add_value(REAL(SIZE(c%teb_troof,2),teb_real_kind))
 CALL add_value(REAL(SIZE(c%teb_troad,2),teb_real_kind))
 CALL add_value(REAL(SIZE(c%teb_twalla,2),teb_real_kind))
@@ -1482,7 +1440,7 @@ WRITE(unit,'(A)') 'v;IN;REAL'
 WRITE(unit,'(A)') 't;IN;REAL'
 WRITE(unit,'(A)') 'qv;IN;REAL'
 WRITE(unit,'(A)') 'ps;IN;REAL'
-WRITE(unit,'(A)') 'rho;IN;REAL'
+WRITE(unit,'(A)') 'teb_rhoa;OUT;REAL'
 WRITE(unit,'(A)') 'prr_con;IN;REAL'
 WRITE(unit,'(A)') 'prs_con;IN;REAL'
 WRITE(unit,'(A)') 'prr_gsp;IN;REAL'
@@ -1696,6 +1654,7 @@ TYPE(BLOCK_CONFIG),INTENT(IN)::cfg
 INTEGER::j
 DO j=1,c%nvec
   IF(active(c,j)) CYCLE
+  c%rho(j)=XUNDEF
   c%teb_albwin(j)=XUNDEF
   c%teb_tch_gd(j)=XUNDEF
   c%teb_wind_canyon(j)=XUNDEF
@@ -1761,33 +1720,33 @@ WRITE(unit) c%ntstep
 WRITE(unit) c%nvec
 WRITE(unit) c%iblock
 WRITE(unit) c%dt
-WRITE(unit) c%teb_year
-WRITE(unit) c%teb_month
-WRITE(unit) c%teb_day
+WRITE(unit) c%FORC_IN%TTIME%TDATE%YEAR
+WRITE(unit) c%FORC_IN%TTIME%TDATE%MONTH
+WRITE(unit) c%FORC_IN%TTIME%TDATE%DAY
 WRITE(unit) c%teb_hour
 WRITE(unit) c%teb_min
 WRITE(unit) c%teb_sec
-WRITE(unit) c%teb_hour_seconds
+WRITE(unit) c%FORC_IN%TTIME%TIME
 WRITE(unit) c%sa_uc
-WRITE(unit) c%lon_teb
-WRITE(unit) c%lat_teb
-WRITE(unit) c%hlev_teb
+WRITE(unit) c%FORC_IN%XLON
+WRITE(unit) c%FORC_IN%XLAT
+WRITE(unit) c%FORC_IN%XZREF
 WRITE(unit) c%ivstart
 WRITE(unit) c%ivend
-WRITE(unit) c%u
-WRITE(unit) c%v
-WRITE(unit) c%t
-WRITE(unit) c%qv
-WRITE(unit) c%ps
+WRITE(unit) c%FORC_IN%XU
+WRITE(unit) c%FORC_IN%XV
+WRITE(unit) c%FORC_IN%XTA
+WRITE(unit) c%FORC_IN%XQA
+WRITE(unit) c%FORC_IN%XPS
 WRITE(unit) c%rho
-WRITE(unit) c%prr_con
-WRITE(unit) c%prs_con
+WRITE(unit) c%FORC_IN%XRAIN
+WRITE(unit) c%FORC_IN%XSNOW
 WRITE(unit) c%prr_gsp
 WRITE(unit) c%prs_gsp
 WRITE(unit) c%prg_gsp
-WRITE(unit) c%lwd_s
-WRITE(unit) c%swdir_s
-WRITE(unit) c%swdifd_s
+WRITE(unit) c%FORC_IN%XLW
+WRITE(unit) c%FORC_IN%XDIR_SW(:,1)
+WRITE(unit) c%FORC_IN%XSCA_SW(:,1)
 WRITE(unit) SIZE(c%teb_troof,2)
 WRITE(unit) SIZE(c%teb_troad,2)
 WRITE(unit) SIZE(c%teb_twalla,2)
@@ -2042,11 +2001,11 @@ READ(unit,IOSTAT=rc) c%iblock
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%dt
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_year
+READ(unit,IOSTAT=rc) c%FORC_IN%TTIME%TDATE%YEAR
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_month
+READ(unit,IOSTAT=rc) c%FORC_IN%TTIME%TDATE%MONTH
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_day
+READ(unit,IOSTAT=rc) c%FORC_IN%TTIME%TDATE%DAY
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_hour
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2054,35 +2013,35 @@ READ(unit,IOSTAT=rc) c%teb_min
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%teb_sec
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%teb_hour_seconds
+READ(unit,IOSTAT=rc) c%FORC_IN%TTIME%TIME
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%sa_uc
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%lon_teb
+READ(unit,IOSTAT=rc) c%FORC_IN%XLON
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%lat_teb
+READ(unit,IOSTAT=rc) c%FORC_IN%XLAT
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%hlev_teb
+READ(unit,IOSTAT=rc) c%FORC_IN%XZREF
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%ivstart
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%ivend
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%u
+READ(unit,IOSTAT=rc) c%FORC_IN%XU
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%v
+READ(unit,IOSTAT=rc) c%FORC_IN%XV
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%t
+READ(unit,IOSTAT=rc) c%FORC_IN%XTA
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%qv
+READ(unit,IOSTAT=rc) c%FORC_IN%XQA
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%ps
+READ(unit,IOSTAT=rc) c%FORC_IN%XPS
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%rho
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%prr_con
+READ(unit,IOSTAT=rc) c%FORC_IN%XRAIN
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%prs_con
+READ(unit,IOSTAT=rc) c%FORC_IN%XSNOW
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%prr_gsp
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2090,11 +2049,11 @@ READ(unit,IOSTAT=rc) c%prs_gsp
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) c%prg_gsp
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%lwd_s
+READ(unit,IOSTAT=rc) c%FORC_IN%XLW
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%swdir_s
+READ(unit,IOSTAT=rc) c%FORC_IN%XDIR_SW(:,1)
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) c%swdifd_s
+READ(unit,IOSTAT=rc) c%FORC_IN%XSCA_SW(:,1)
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) layers
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
@@ -2738,15 +2697,12 @@ cfg%month=input%month
 cfg%day=input%day
 cfg%hour=input%hour
 cfg%minute=input%minute
-ALLOCATE(table(11,cfg%nsteps))
+ALLOCATE(table(10,cfg%nsteps))
 CALL OPEN_CLOSE_BIN_ASC_FORC('OPEN ','ASCII ',1,'R',input%path)
 CALL OL_ALLOC_ATM(1,1,1)
 ! Set the host-owned heights before the first interpolation, as in ordinary offline.
 XZREF=input%height
 XUREF=input%height
-CALL OL_READ_ATM('ASCII ','ASCII ',1,input%path,zta,zqa,zwind,zdir_sw,zsca_sw,zlw,zsnow,zrain, &
-                 zps,zdir)
-XRHOA=zps(1,:)/(zta(1,:)*XRD*(1.+(XRV/XRD-1.)*zqa(1,:))+input%height*XG)
 step=0
 outer: DO k=1,input%nsteps-1
   CALL OL_READ_ATM('ASCII ','ASCII ',k,input%path,zta,zqa,zwind,zdir_sw,zsca_sw,zlw,zsnow,zrain, &
@@ -2754,7 +2710,7 @@ outer: DO k=1,input%nsteps-1
   DO sub=1,cadence
     CALL OL_TIME_INTERP_ATM(sub,cadence,zta,zqa,zwind,zdir_sw,zsca_sw,zlw,zsnow,zrain,zps,zdir)
     step=step+1
-    table(:,step)=[XTA(1),XQA(1)/XRHOA(1),XU(1),XV(1),XPS(1),XRHOA(1), &
+    table(:,step)=[XTA(1),XQA(1)/XRHOA(1),XU(1),XV(1),XPS(1), &
       XRAIN(1),XSNOW(1),XLW(1),XDIR_SW(1,1),XSCA_SW(1,1)]
     IF(step==cfg%nsteps) EXIT outer
   END DO
@@ -2769,59 +2725,63 @@ INTEGER,INTENT(IN)::step
 REAL(teb_real_kind),INTENT(IN)::table(:,:)
 REAL(teb_real_kind)::wave
 c%ntstep=step
+! Both input sources lack level pressure and density. Reset the previous
+! output before the input dump, including cells outside the active window.
+c%FORC_IN%XRHOA(:)=XUNDEF
+c%FORC_IN%XPA(:)=XUNDEF
+c%rho(:)=XUNDEF
 IF(step==0) THEN
-  c%teb_year=cfg%year
-  c%teb_month=cfg%month
-  c%teb_day=cfg%day
-  c%teb_hour_seconds=cfg%hour*3600.+cfg%minute*60.
+  c%FORC_IN%TTIME%TDATE%YEAR=cfg%year
+  c%FORC_IN%TTIME%TDATE%MONTH=cfg%month
+  c%FORC_IN%TTIME%TDATE%DAY=cfg%day
+  c%FORC_IN%TTIME%TIME=cfg%hour*3600.+cfg%minute*60.
 END IF
-c%teb_hour_seconds=c%teb_hour_seconds+cfg%dt
-CALL ADD_FORECAST_TO_DATE_SURF(c%teb_year,c%teb_month,c%teb_day,c%teb_hour_seconds(1))
-c%teb_hour=INT(c%teb_hour_seconds(1)/3600.)
-c%teb_min=INT(MOD(c%teb_hour_seconds(1),3600.)/60.)
-c%teb_sec=INT(MOD(c%teb_hour_seconds(1),60.))
-c%prr_con=0.
-c%prs_con=0.
+c%FORC_IN%TTIME%TIME=c%FORC_IN%TTIME%TIME+cfg%dt
+CALL ADD_FORECAST_TO_DATE_SURF(c%FORC_IN%TTIME%TDATE%YEAR,c%FORC_IN%TTIME%TDATE%MONTH, &
+                               c%FORC_IN%TTIME%TDATE%DAY,c%FORC_IN%TTIME%TIME)
+c%teb_hour=INT(c%FORC_IN%TTIME%TIME/3600.)
+c%teb_min=INT(MOD(c%FORC_IN%TTIME%TIME,3600.)/60.)
+c%teb_sec=INT(MOD(c%FORC_IN%TTIME%TIME,60.))
+c%FORC_IN%XRAIN=0.
+c%FORC_IN%XSNOW=0.
 c%prr_gsp=0.
 c%prs_gsp=0.
 c%prg_gsp=0.
 IF(cfg%forcing_source=='FILE') THEN
-  c%t=table(1,step+1)
-  c%qv=table(2,step+1)
-  c%u=table(3,step+1)
-  c%v=table(4,step+1)
-  c%ps=table(5,step+1)
-  c%rho=table(6,step+1)
-  c%prr_con=table(7,step+1)
-  c%prs_con=table(8,step+1)
-  c%lwd_s=table(9,step+1)
-  c%swdir_s=table(10,step+1)
-  c%swdifd_s=table(11,step+1)
+  c%FORC_IN%XTA=table(1,step+1)
+  c%FORC_IN%XQA=table(2,step+1)
+  c%FORC_IN%XU=table(3,step+1)
+  c%FORC_IN%XV=table(4,step+1)
+  c%FORC_IN%XPS=table(5,step+1)
+  c%FORC_IN%XRAIN=table(6,step+1)
+  c%FORC_IN%XSNOW=table(7,step+1)
+  c%FORC_IN%XLW=table(8,step+1)
+  c%FORC_IN%XDIR_SW(:,1)=table(9,step+1)
+  c%FORC_IN%XSCA_SW(:,1)=table(10,step+1)
 ELSE
   wave=SIN(0.17*step)
-  c%t=295.+wave
-  c%qv=0.007
-  c%u=3.+0.3*wave
-  c%v=1.2
-  c%ps=100900.
-  c%lwd_s=330.
-  c%swdir_s=MAX(100.,500.-2.*step)
-  c%swdifd_s=80.
+  c%FORC_IN%XTA=295.+wave
+  c%FORC_IN%XQA=0.007
+  c%FORC_IN%XU=3.+0.3*wave
+  c%FORC_IN%XV=1.2
+  c%FORC_IN%XPS=100900.
+  c%FORC_IN%XLW=330.
+  c%FORC_IN%XDIR_SW(:,1)=MAX(100.,500.-2.*step)
+  c%FORC_IN%XSCA_SW(:,1)=80.
   IF(cfg%profile=='SNOW') THEN
-    c%t=268.
-    c%lwd_s=240.
-    c%swdir_s=0.
-    c%swdifd_s=0.
-    IF(step<12) c%prs_con=0.0001
+    c%FORC_IN%XTA=268.
+    c%FORC_IN%XLW=240.
+    c%FORC_IN%XDIR_SW(:,1)=0.
+    c%FORC_IN%XSCA_SW(:,1)=0.
+    IF(step<12) c%FORC_IN%XSNOW=0.0001
     IF(step>=12) THEN
-      c%t=282.
-      c%swdir_s=500.
-      c%swdifd_s=80.
-      c%lwd_s=330.
+      c%FORC_IN%XTA=282.
+      c%FORC_IN%XDIR_SW(:,1)=500.
+      c%FORC_IN%XSCA_SW(:,1)=80.
+      c%FORC_IN%XLW=330.
     END IF
-    IF(step>=24 .AND. step<30) c%prr_con=0.0002
+    IF(step>=24 .AND. step<30) c%FORC_IN%XRAIN=0.0002
   END IF
-  c%rho=c%ps/(XRD*c%t*(1.+(XRV/XRD-1.)*c%qv)+c%hlev_teb*XG)
 END IF
 IF(cfg%profile=='SNOW' .AND. step==1) THEN
   c%teb_wsnow_roof=20.
@@ -2871,13 +2831,12 @@ DO j=1,c%nvec
     ! Perturb the physical input, preserving an external source request.
     c%teb_z0_gr(j)=c%teb_z0_gr(j)*mult+offset
     IF (c%TPARAMS%XZ0_GR(j)/=XTEB_USE_EXT) c%TPARAMS%XZ0_GR(j)=c%teb_z0_gr(j)
-    IF(c%teb_z0_gr(j)<=0. .OR. c%teb_z0_gr(j)>=c%hlev_teb(j)) ERROR STOP 'Invalid roof roughness'
+    IF(c%teb_z0_gr(j)<=0. .OR. c%teb_z0_gr(j)>=c%FORC_IN%XZREF(j)) ERROR STOP 'Invalid roof roughness'
   CASE('u')
-    c%u(j)=c%u(j)*mult+offset
+    c%FORC_IN%XU(j)=c%FORC_IN%XU(j)*mult+offset
   CASE('t')
-    c%t(j)=c%t(j)*mult+offset
-    IF(c%t(j)<150. .OR. c%t(j)>350.) ERROR STOP 'Implausible air temperature'
-    c%rho(j)=c%ps(j)/(XRD*c%t(j)*(1.+(XRV/XRD-1.)*c%qv(j))+c%hlev_teb(j)*XG)
+    c%FORC_IN%XTA(j)=c%FORC_IN%XTA(j)*mult+offset
+    IF(c%FORC_IN%XTA(j)<150. .OR. c%FORC_IN%XTA(j)>350.) ERROR STOP 'Implausible air temperature'
   CASE('teb_troad_top')
     IF(step==0) ERROR STOP 'Road state perturbation requires a warm step'
     c%teb_troad(j,1)=c%teb_troad(j,1)*mult+offset
@@ -2938,7 +2897,7 @@ TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 INTEGER::unit,b,rc
 OPEN(NEWUNIT=unit,FILE=TRIM(path),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='REPLACE',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot create checkpoint'
-WRITE(unit) INT([1413825074,8,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%t)],INT32)
+WRITE(unit) INT([1413825074,8,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%FORC_IN%XTA)],INT32)
 ! Keep the v4-v8 configuration order, including the former BLOCK_CONFIG%model_log.
 WRITE(unit) &
   cfg%nvec,cfg%nblocks,cfg%nsteps,cfg%source_nvec,cfg%sample_column,cfg%ivstart,cfg%ivend,cfg%mask_stride, &
@@ -2980,7 +2939,7 @@ IF (header(2)==4) THEN
     ERROR STOP 'Checkpoint lacks town stability history for ZIL2008'
   saved_field_count=saved_field_count-1
 END IF
-IF (ANY(header([1,3,4])/=INT([1413825074,saved_field_count,STORAGE_SIZE(blocks(1)%t)],INT32))) &
+IF (ANY(header([1,3,4])/=INT([1413825074,saved_field_count,STORAGE_SIZE(blocks(1)%FORC_IN%XTA)],INT32))) &
   ERROR STOP 'Checkpoint format mismatch'
 ! Match the stream fields written by save_checkpoint.
 READ(unit,IOSTAT=rc) &

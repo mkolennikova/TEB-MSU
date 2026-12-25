@@ -1,6 +1,6 @@
 # TEB-MSU change history
 
-Selected repository history through 2026-12-24.
+Selected repository history through 2026-12-25.
 
 | Commit | Date | Author | Files changed | Brief description |
 | --- | --- | --- | ---: | --- |
@@ -176,4 +176,5 @@ Selected repository history through 2026-12-24.
 | [`3c0173e`](https://github.com/mkolennikova/TEB-MSU/commit/3c0173e53bae1152a12e3a090f85a3d8dd835d2d) | 2026-12-24 | mvarentsov | 20 | Select garden and greenroof properties per cell from TPARAMS or EXT in src_dev and choose each roughness ratio through TOPTS. Separate offline emulator values from source requests, preserve checkpoint layouts, and update the block tests and migration guidance. |
 | [`8e4921d`](https://github.com/mkolennikova/TEB-MSU/commit/8e4921da0e690846ff6978054cb117c280b274e4) | 2026-12-24 | mvarentsov | 13 | Move &tebparams decoding into the src_dev library and expose file and text readers for both model groups. Share defaults and checks with the offline host, preserve checkpoint layouts, and document and test the configuration API. |
 | [`bc269f4`](https://github.com/mkolennikova/TEB-MSU/commit/bc269f4e551f89b6e59bb09d00e9f76fc32ab00a) | 2026-12-24 | mvarentsov | 14 | Use one ordered field list to read and describe all 59 active &tebparams keys in src_dev. Check canyon azimuth and sensible heat release in both readers and host APIs, and update block and cross-tree tests and documentation. |
-| Uncommitted | 2026-12-24 | mvarentsov | N/A | Support shared parameter templates and host maps in the src_dev step API. Resolve requested cell values and profiles before physics, preserve offline defaults and checkpoints, and update the block tests, interface checks and documentation. |
+| [`dce47c3`](https://github.com/mkolennikova/TEB-MSU/commit/dce47c3c0351cd3b14912a8709e2e1991ab0a2f6) | 2026-12-24 | mvarentsov | 15 | Support shared parameter templates and host maps in the src_dev step API. Resolve requested cell values and profiles before physics, preserve offline defaults and checkpoints, and update the block tests, interface checks and documentation. |
+| Uncommitted | 2026-12-25 | mvarentsov | N/A | Store offline forcing in a host block and extend its type for the src_dev physics column. Replace the rho input with optional teb_rhoa output, use the same density for CSV and surface emulators, and update block tests, interface checks and documentation. |

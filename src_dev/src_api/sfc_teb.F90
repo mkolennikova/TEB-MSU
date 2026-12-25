@@ -40,6 +40,8 @@
 !!        Expose file and text readers for complete model configurations.
 !!        Check canyon azimuth and sensible heat release in active columns.
 !!        Support shared input templates and maps on the host grid.
+!!        Expose forcing block storage and return the density used by TEB
+!!        for each active cell through an optional diagnostic.
 !!------------------------------------------------------------------------------
 MODULE sfc_teb
 
@@ -60,6 +62,8 @@ USE MODD_TEB_PARAMS_n, ONLY : TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TE
                               TEB_PARAMS_SET_DEFAULTS, TEB_PARAMS_COPY_COLUMN
 USE MODD_BEM_PARAMS_n, ONLY : BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BEM_PARAMS_INP, &
                               BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN
+USE MODD_TEB_FORCING_n, ONLY : TEB_FORCING_INP_t, ALLOC_TEB_FORCING_INP, DEALLOC_TEB_FORCING_INP, &
+                               TEB_FORCING_COPY_COLUMN
 USE TEB_OPTIONS_IO, ONLY : teb_read_options, teb_parse_options, TEB_LOG_OPTIONS_t, TEB_LOG_SELECT
 USE TEB_PARAMS_IO, ONLY : teb_read_config, teb_parse_config, TEB_APPLY_INPUT_MAPS
 USE TEB_MAPS, ONLY : TEB_MAPS_t
@@ -78,6 +82,7 @@ PUBLIC :: teb_interface, teb_finalize, teb_real_kind, teb_undef
 PUBLIC :: TEB_OPTIONS_t, BEM_OPTIONS_t, TEB_TOWN_LENGTH_RULE_t, teb_read_options, teb_parse_options
 PUBLIC :: teb_read_config, teb_parse_config, TEB_MAPS_t
 
+PUBLIC :: TEB_FORCING_INP_t, ALLOC_TEB_FORCING_INP, DEALLOC_TEB_FORCING_INP, TEB_FORCING_COPY_COLUMN
 PUBLIC :: TEB_PARAMS_INP_t, ALLOC_TEB_PARAMS_INP, DEALLOC_TEB_PARAMS_INP, TEB_PARAMS_SET_DEFAULTS, TEB_PARAMS_COPY_COLUMN
 PUBLIC :: BEM_PARAMS_INP_t, ALLOC_BEM_PARAMS_INP, DEALLOC_BEM_PARAMS_INP, BEM_PARAMS_SET_DEFAULTS, BEM_PARAMS_COPY_COLUMN
 
@@ -97,7 +102,7 @@ END SUBROUTINE teb_finalize
 !> Advance active cells using the caller's resolved options and parameter blocks.
 SUBROUTINE teb_interface (topts, bopts, tparams, bparams, ntstep, nvec, iblock, dt, teb_year, teb_month, &
                           teb_day, teb_hour, teb_min, teb_sec, teb_hour_seconds, sa_uc, lon_teb, lat_teb, &
-                          hlev_teb, ivstart, ivend, u, v, t, qv, ps, rho, prr_con, prs_con, prr_gsp, prs_gsp, &
+                          hlev_teb, ivstart, ivend, u, v, t, qv, ps, prr_con, prs_con, prr_gsp, prs_gsp, &
                           prg_gsp, lwd_s, swdir_s, swdifd_s, &
                           teb_ti_bld, teb_troof, teb_troad, teb_twalla, &
                           teb_twallb, teb_tfloor, teb_tmass, teb_qi_bld, teb_tcanyon, teb_qcanyon, &
@@ -118,7 +123,7 @@ SUBROUTINE teb_interface (topts, bopts, tparams, bparams, ntstep, nvec, iblock, 
                           teb_snow_melt, teb_alb_so, teb_emis_town, teb_hwaste, teb_hvac_cool, teb_hvac_heat, &
                           teb_dqs_town, teb_gflux, teb_shfl_rf, teb_shfl_rd, teb_shfl_wl, teb_ac_rf, &
                           teb_ac_rd, teb_ac_wl, teb_ac_top, teb_tch_rf, teb_tch_rd, teb_tch_wl, teb_tch_top, &
-                          teb_wind_top, teb_cd_garden_atm, teb_ch_garden_atm, ahf_traffic_now, &
+                          teb_wind_top, teb_cd_garden_atm, teb_ch_garden_atm, ahf_traffic_now, teb_rhoa, &
                           teb_inv_l_town_prev, teb_z0_o_z0h_gd, teb_z0_o_z0h_gr, tmaps)
 TYPE(TEB_OPTIONS_t),    INTENT(IN) :: TOPTS    ! TEB schemes shared by the block
 TYPE(BEM_OPTIONS_t),    INTENT(IN) :: BOPTS    ! BEM schemes shared by the block
@@ -151,7 +156,6 @@ REAL ,DIMENSION(nvec), INTENT(IN) :: v         !IN meridional wind speed
 REAL ,DIMENSION(nvec), INTENT(IN) :: t         !IN temperature                            (  K  )
 REAL ,DIMENSION(nvec), INTENT(IN) :: qv        !IN specific water vapor content           (kg/kg)
 REAL ,DIMENSION(nvec), INTENT(IN) :: ps        !IN surface pressure                       ( Pa  )
-REAL ,DIMENSION(nvec), INTENT(IN) :: rho       !IN air density                            ( kg/m3  )
 REAL ,DIMENSION(nvec), INTENT(IN) :: prr_con   !IN precipitation rate of rain, convective       (kg/m2*s)
 REAL ,DIMENSION(nvec), INTENT(IN) :: prs_con   !IN precipitation rate of snow, convective       (kg/m2*s)
 REAL ,DIMENSION(nvec), INTENT(IN) :: prr_gsp   !IN precipitation rate of rain, grid-scale       (kg/m2*s)
@@ -285,6 +289,8 @@ REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_wind_top                    
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_cd_garden_atm                 ! -; none
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_ch_garden_atm                 ! -; none
 REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: ahf_traffic_now                   ! W/m2; town
+! Returned only at active host indices. Omitting it leaves physics and logging unchanged.
+REAL, DIMENSION(nvec), OPTIONAL, INTENT(OUT) :: teb_rhoa                          ! Air density at hlev_teb (kg/m3)
 INTEGER :: i        ! Host row of maps, forcing and state
 INTEGER :: nparams  ! Shared template (1) or one input row per host cell
 INTEGER :: isrc     ! Parameter row for the active host cell
@@ -390,7 +396,7 @@ DO i = ivstart, ivend
 
   CALL TEB_FILL_FORCING (1, 1, teb_year, teb_month, teb_day, teb_hour_seconds(1), lon_teb(i:i), lat_teb(i:i), &
                          u(i:i), v(i:i), t(i:i), qv(i:i), ps(i:i), prr_con(i:i), prs_con(i:i), prr_gsp(i:i), prs_gsp(i:i), &
-                         prg_gsp(i:i), lwd_s(i:i), swdir_s(i:i), swdifd_s(i:i), hlev_teb(i:i), hlev_teb(i:i))
+                         prg_gsp(i:i), lwd_s(i:i), swdir_s(i:i), swdifd_s(i:i), hlev_teb(i:i))
   CALL TEB_BIND_STATE (1, 1, teb_ti_bld(i:i), teb_twin2(i:i), teb_qi_bld(i:i), teb_cap_sys_rat(i:i), &
                        teb_m_sys_rat(i:i), teb_twin1(i:i), teb_shad_day(i:i), teb_natvent_night(i:i), &
                        teb_ws_roof(i:i), teb_troof(i:i,:), teb_troad(i:i,:), teb_twalla(i:i,:), teb_twallb(i:i,:), &
@@ -526,12 +532,13 @@ DO i = ivstart, ivend
     teb_cd_garden_atm(i:i) = DMT%ATM%PCD_GARDEN(1:1)
   IF (PRESENT(teb_ch_garden_atm)) &
     teb_ch_garden_atm(i:i) = DMT%ATM%PCH_GARDEN(1:1)
+  IF (PRESENT(teb_rhoa)) teb_rhoa(i) = FORC%XRHOA(1)
   IF (PRESENT(ahf_traffic_now)) &
     ahf_traffic_now(i:i) = DMT%XAHF_TRAFFIC_NOW(1:1)
 
   IF (LWRITE_LOG) THEN
     CALL TEB_LOG_EMIT (iblock, DMT, TOPTS, TSTATE, BSTATE, FORC, teb_year, teb_month, teb_day, &
-                       teb_hour_seconds, t(i:i), qv(i:i), ps(i:i), rho(i:i), u(i:i), v(i:i), prr_con(i:i), &
+                       teb_hour_seconds, t(i:i), qv(i:i), ps(i:i), u(i:i), v(i:i), prr_con(i:i), &
                        prs_con(i:i), prr_gsp(i:i), prs_gsp(i:i), prg_gsp(i:i), lwd_s(i:i), swdir_s(i:i), swdifd_s(i:i), &
                        KHOST_CELL=i)
   END IF

@@ -1295,6 +1295,12 @@ for the change to `TEB_LOG_INIT`.
 In [calm air](#24-cbs-and-canopy-wind) the forcing columns preserve the
 original components and speed, including a nonzero speed below 0.1 m/s.
 
+In `src_dev`, `Forc_RHOA` is the density used by physics at the forcing
+height. The [optional API output `teb_rhoa`](TEB_MSU_containers.md#510-forc--substep-forcing-teb_forcing_t-24-work)
+returns the same value for each active cell, including when CSV is disabled.
+The offline files supply surface pressure, temperature and specific humidity.
+The model derives density and pressure at the forcing height.
+
 Both offline drivers pass the full rain and snow rates in `prr_con`
 and `prs_con`. The two CSV precipitation fields use those arguments
 directly. If a host supplies separate grid-scale rates to the `src_dev`
@@ -1308,7 +1314,7 @@ API, those rates are excluded from `Forc_RAIN` and `Forc_SNOW`.
 | `Forc_U`, `Forc_V` | m/s | Eastward and northward components of the forcing wind. |
 | `Forc_WIND` | m/s | Wind speed `sqrt(Forc_U² + Forc_V²)` before the minimum speed is applied. |
 | `Forc_DIR` | ° | Direction from which the wind blows, clockwise from true north in [0°, 360°). `XUNDEF` (`1.E+20`) if `Forc_WIND < 0.1` m/s. |
-| `Forc_PS` | Pa | Pressure at the forcing level. |
+| `Forc_PS` | Pa | Surface pressure supplied by the host. |
 | `Forc_RHOA` | kg/m³ | Air density at the forcing level. |
 | `Forc_RAIN`, `Forc_SNOW` | kg/(m² s) | Rain and snow precipitation rates. |
 | `Forc_LW` | W/m² | Downward longwave radiation. |

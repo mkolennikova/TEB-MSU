@@ -131,6 +131,9 @@ def check_block_api() -> int:
     body = '\n'.join(lines).split('SUBROUTINE teb_interface (', 1)[1].split('END SUBROUTINE', 1)[0]
     if not re.search(r'(?im)^\s*TYPE\(TEB_MAPS_t\),\s*OPTIONAL,\s*INTENT\(IN\)\s*::\s*tmaps\b', body):
         sys.exit('Expected a final optional read-only TMAPS input, omitted by the offline host')
+    if ('rho' in args or actuals.get('teb_rhoa') != 'c%rho' or
+            not re.search(r'(?im)^\s*REAL,\s*DIMENSION\(nvec\),\s*OPTIONAL,\s*INTENT\(OUT\)\s*::\s*teb_rhoa\b', body)):
+        sys.exit('Expected the optional per-cell density output teb_rhoa in place of the old rho input')
     for name, typ in inputs.items():
         pattern = rf'(?im)^\s*TYPE\({typ}\),\s*INTENT\(IN\)\s*::\s*{name}\b'
         if not re.search(pattern, body) or actuals[name] != ('c%' if 'params' in name else '') + name:

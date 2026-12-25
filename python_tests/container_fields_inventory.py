@@ -79,11 +79,12 @@ TYPES = [
     ('TEB_EXT_SURF_t', 'src_struct/modd_teb_ext_surfn.F90', 'EXT'),
 ]
 
-#: Each pair of parameter types is declared in a single module. Both parts
-#: are used through the same TPARAMS or BPARAMS argument in the physics.
+#: Count both the inherited host inputs and the working fields passed
+#: through TPARAMS, BPARAMS or FORC to the physics.
 PARENTS = {
     'TEB_PARAMS_t': 'TEB_PARAMS_INP_t',
     'BEM_PARAMS_t': 'BEM_PARAMS_INP_t',
+    'TEB_FORCING_t': 'TEB_FORCING_INP_t',
 }
 
 # The two proxy humidities are shared by every cell in a block.
@@ -183,14 +184,14 @@ CATEGORY = {
             'XGR_START_MONTH', 'XGR_END_MONTH', 'XGR_START_HOUR', 'XGR_END_HOUR', 'XGR_24H_IRRIG',
         },
     },
-    'TEB_FORCING_t': {
+    'TEB_FORCING_INP_t': {
         'work': {
-            # raw forcing, as the host provides it
-            'TTIME', 'XU', 'XV', 'XTA', 'XQA', 'XPS', 'XZS',
-            'XRAIN', 'XSNOW', 'XLW', 'XDIR_SW', 'XSCA_SW', 'XZREF', 'XUREF', 'XCO2',
-            # derived once per sub-step by TEB_FILL_FORCING
-            'XPA', 'XEXNS', 'XEXNA', 'XRHOA', 'XTSUN', 'XZENITH', 'XAZIM',
+            'TTIME', 'XLON', 'XLAT', 'XZREF', 'XU', 'XV', 'XTA', 'XQA', 'XPS',
+            'XRHOA', 'XPA', 'XRAIN', 'XSNOW', 'XLW', 'XDIR_SW', 'XSCA_SW',
         },
+    },
+    'TEB_FORCING_t': {
+        'work': {'XUREF', 'XZS', 'XCO2', 'XEXNS', 'XEXNA', 'XTSUN', 'XZENITH', 'XAZIM'},
     },
     'TEB_EXT_SURF_t': {
         'work': {
@@ -242,7 +243,11 @@ def type_fields(path: Path, typ: str) -> list:
             declared.add(field)
             if owner != typ:
                 dims = re.search(r'(?i)\bDIMENSION\s*\(([^)]*)\)', code)
-                if owner == 'TEB_PARAMS_INP_t' and field in BLOCK_SCALARS:
+                if owner == 'TEB_FORCING_INP_t' and field == 'TTIME':
+                    if not re.fullmatch(r'\s*TYPE\(DATE_TIME\)\s*::\s*TTIME\s*', code, re.I):
+                        sys.exit(f'{owner}%{field}: expected scalar block timestamp')
+                    expected = 'YDEST%TTIME=YSRC%TTIME'
+                elif owner == 'TEB_PARAMS_INP_t' and field in BLOCK_SCALARS:
                     if not re.fullmatch(rf'\s*REAL\s*::\s*{field}\s*(?:=.*)?', code, re.I):
                         sys.exit(f'{owner}%{field}: expected scalar block humidity')
                     expected = f'YDEST%{field}=YSRC%{field}'

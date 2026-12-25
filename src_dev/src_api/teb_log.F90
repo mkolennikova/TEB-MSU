@@ -17,6 +17,7 @@
 !!        Build a header on the first sample and track columns per file.
 !!        Use the shared solar and forcing output for all hosts.
 !!        Open the host's resolved pairs once per run in TEB_LOG_INIT.
+!!        Write air density and water vapour density using the physics column.
 !!------------------------------------------------------------------------------
 !     ###################
       MODULE TEB_LOG
@@ -454,7 +455,7 @@ CALL CSV_ADD(ROW, 'ZZ0H_GREENROOF_ATM', DMT%XZZ0H_GREENROOF_ATM(KICELL))
 END SUBROUTINE TEB_LOG_DIAGNOSTICS
 !
 SUBROUTINE TEB_LOG_EMIT (KIBLOCK, DMT, TOPTS, TSTATE, BSTATE, FORC, teb_year, teb_month, teb_day, &
-                         teb_hour_seconds, t, qv, ps, rho, u, v, prr_con, prs_con, prr_gsp, prs_gsp, &
+                         teb_hour_seconds, t, qv, ps, u, v, prr_con, prs_con, prr_gsp, prs_gsp, &
                          prg_gsp, lwd_s, swdir_s, swdifd_s, KHOST_CELL)
 ! Write one complete sample per matching file. Each file acquires its
 ! own column count when the first sample reaches the output cadence.
@@ -477,7 +478,6 @@ REAL, INTENT(IN)                     :: teb_hour_seconds(:)  ! Seconds since mid
 REAL, INTENT(IN)                     :: t(:)          ! Air temperature (K)
 REAL, INTENT(IN)                     :: qv(:)         ! Specific humidity (kg/kg)
 REAL, INTENT(IN)                     :: ps(:)         ! Surface pressure (Pa)
-REAL, INTENT(IN)                     :: rho(:)        ! Air density (kg/m3)
 REAL, INTENT(IN)                     :: u(:)          ! Zonal wind (m/s)
 REAL, INTENT(IN)                     :: v(:)          ! Meridional wind (m/s)
 REAL, INTENT(IN)                     :: prr_con(:)    ! Convective rain rate (kg/m2/s)
@@ -515,7 +515,7 @@ DO J = 1, SIZE(TEB_LOG_BLOCK)
   CALL CSV_BEGIN(ROW, CSV_TIMESTAMP(teb_year, teb_month, teb_day, teb_hour_seconds(1)), NTEB_LOG_COLS(J))
   CALL TEB_LOG_DIAGNOSTICS(DMT, TOPTS, TSTATE, BSTATE, FORC, KDATA_CELL, ROW)
   CALL CSV_ADD_SOLAR(ROW, FORC%XZENITH(1), FORC%XAZIM(1), XPI)
-  CALL CSV_ADD_FORCING(ROW, t(1), qv(1), u(1), v(1), ps(1), rho(1), prr_con(1), prs_con(1), &
+  CALL CSV_ADD_FORCING(ROW, t(1), qv(1), u(1), v(1), ps(1), FORC%XRHOA(KDATA_CELL), prr_con(1), prs_con(1), &
                        lwd_s(1), swdir_s(1), swdifd_s(1), XPI, XUNDEF)
   !
   !* 3. The file slot is already known, including its header state.

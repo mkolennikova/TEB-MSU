@@ -52,6 +52,7 @@ $(OBJDIR)/teb_maps.o: src_api/teb_maps.F90 \
     $(OBJDIR)/modd_surf_par.o
 
 $(OBJDIR)/sfc_teb.o: src_api/sfc_teb.F90 \
+    $(OBJDIR)/modd_teb_forcingn.o \
     $(OBJDIR)/teb_maps.o \
     $(OBJDIR)/teb_namelist_io.o \
     $(OBJDIR)/modd_bem_paramsn.o \
@@ -212,6 +213,7 @@ $(OBJDIR)/modd_diag_misc_tebn.o: src_struct/modd_diag_misc_tebn.F90 \
 $(OBJDIR)/modd_teb_ext_surfn.o: src_struct/modd_teb_ext_surfn.F90
 
 $(OBJDIR)/modd_teb_forcingn.o: src_struct/modd_teb_forcingn.F90 \
+    $(OBJDIR)/modd_surf_par.o \
     $(OBJDIR)/modd_type_date_surf.o
 
 $(OBJDIR)/modd_teb_irrign.o: src_struct/modd_teb_irrign.F90 \

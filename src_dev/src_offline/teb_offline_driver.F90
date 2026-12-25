@@ -13,6 +13,7 @@
 !!        CSV targets after applying the mask and restoring any checkpoint.
 !!        Use the library's common meteorological wind convention.
 !!        Seed indoor state from the building inputs at cold start only.
+!!        Populate host atmospheric inputs in the forcing block.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_DRIVER
 USE sfc_teb, ONLY: teb_real_kind, teb_finalize, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t
@@ -116,7 +117,7 @@ TYPE(TEB_OPTIONS_t)::topts
 TYPE(BEM_OPTIONS_t)::bopts
 CHARACTER(LEN=16)::z0h_specs(5),town_specs(2)
 CALL READ_OFFLINE_PARAMETERS(TRIM(cfg%param_nml),base,cfg,topts,bopts,z0h_specs,town_specs,logopts,log_lines)
-IF(cfg%test_dump .AND. STORAGE_SIZE(base%t)/=64) ERROR STOP 'Block dump requires REAL64'
+IF(cfg%test_dump .AND. STORAGE_SIZE(base%FORC_IN%XTA)/=64) ERROR STOP 'Block dump requires REAL64'
 CALL validate(cfg,logopts%LWRITE_OUTPUT)
 cadence=1
 IF(cfg%forcing_source=='FILE') THEN
@@ -133,9 +134,9 @@ DO b=1,cfg%nblocks
   blocks(b)%iblock=b
   blocks(b)%ivstart=cfg%ivstart
   blocks(b)%ivend=cfg%ivend
-  blocks(b)%lon_teb=cfg%lon
-  blocks(b)%lat_teb=cfg%lat
-  blocks(b)%hlev_teb=cfg%height
+  blocks(b)%FORC_IN%XLON=cfg%lon
+  blocks(b)%FORC_IN%XLAT=cfg%lat
+  blocks(b)%FORC_IN%XZREF=cfg%height
   DO j=1,cfg%nvec
     ids(j,b)=j
     IF(cfg%sample_column>0) ids(j,b)=cfg%sample_column
@@ -195,7 +196,7 @@ DO step=first_step,last_step
       blocks(b)%teb_cap_sys_rat = blocks(b)%BPARAMS%XCAP_SYS_RAT_INIT
       blocks(b)%teb_m_sys_rat   = blocks(b)%BPARAMS%XM_SYS_RAT_INIT
       WHERE(blocks(b)%teb_qi_bld==XUNDEF) &
-        blocks(b)%teb_qi_bld=0.5*QSAT(blocks(b)%teb_ti_bld,blocks(b)%ps)
+        blocks(b)%teb_qi_bld=0.5*QSAT(blocks(b)%teb_ti_bld,blocks(b)%FORC_IN%XPS)
       CALL check_humidity(cfg%param_nml,blocks(b)%teb_qi_bld,ids(:,b))
     END IF
     IF(cfg%test_mode) CALL modify(blocks(b),cfg,ids(:,b),step)
@@ -238,8 +239,9 @@ IF(rc/=0) ERROR STOP 'Cannot create completion marker'
 WRITE(meta_unit,*) 'BLOCK_COMPLETED',first_step,last_step,cfg%nvec,cfg%nblocks,field_count(base)
 CLOSE(meta_unit)
 WRITE(*,*) 'BLOCK_COMPLETED',first_step,last_step,cfg%nvec,cfg%nblocks,field_count(base)
-WRITE(*,'(A,I4.4,A,I2.2,A,I2.2,A,F12.3,A)') 'End: ',blocks(1)%teb_year,'-', &
-  blocks(1)%teb_month,'-',blocks(1)%teb_day,' +',blocks(1)%teb_hour_seconds(1),' seconds UTC'
+WRITE(*,'(A,I4.4,A,I2.2,A,I2.2,A,F12.3,A)') 'End: ',blocks(1)%FORC_IN%TTIME%TDATE%YEAR,'-', &
+  blocks(1)%FORC_IN%TTIME%TDATE%MONTH,'-',blocks(1)%FORC_IN%TTIME%TDATE%DAY,' +', &
+  blocks(1)%FORC_IN%TTIME%TIME,' seconds UTC'
 WRITE(*,*) 'TEB PROGRAM ENDS CORRECTLY'
 END SUBROUTINE
 END MODULE TEB_OFFLINE_DRIVER

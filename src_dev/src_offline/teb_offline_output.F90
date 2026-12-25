@@ -18,6 +18,7 @@
 !!        Report material profiles directly from both input blocks.
 !!        Use the main CSV cell selection for the two auxiliary streams.
 !!        Report original building inputs even after a restart.
+!!        Timestamp offline streams from the shared forcing clock.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_OUTPUT
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
@@ -103,7 +104,9 @@ DO j=1,c%nvec
 END DO
 c%output_count=c%output_count+1
 IF(MOD(c%ntstep+1,cadence)/=0) RETURN
-time_buf = CSV_TIMESTAMP(c%teb_year, c%teb_month, c%teb_day, c%teb_hour_seconds(1))
+ASSOCIATE (clock => c%FORC_IN%TTIME)
+  time_buf = CSV_TIMESTAMP(clock%TDATE%YEAR, clock%TDATE%MONTH, clock%TDATE%DAY, clock%TIME)
+END ASSOCIATE
 b=c%iblock
 DO j=1,c%nvec
   IF(.NOT.active(c,j)) CYCLE

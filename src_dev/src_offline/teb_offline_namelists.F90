@@ -49,6 +49,7 @@
 !!        Resolve the vegetation source defaults and initialize physical
 !!        emulator properties separately from block configuration.
 !!        Delegate parameter decoding and validation to TEB_PARAMS_IO.
+!!        Initialize surface proxies from the allocated forcing block.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
@@ -134,19 +135,19 @@ c%teb_tcm_gd=XUNDEF
 c%teb_ustar_town=0.2
 c%teb_cd_greenroof_atm=XUNDEF
 ! Preserve ordinary-offline external-surface initialization and its call order.
-c%t=290.3
-c%ps=98872.90000
+c%FORC_IN%XTA=290.3
+c%FORC_IN%XPS=98872.90000
 c%teb_ts_gd=275.
 c%teb_ts_gr=275.
 c%teb_qs_gd=0.00380
 c%teb_qs_gr=0.00380
 IF(topts%CTYPE_GARDEN=='EXT' .OR. topts%CTYPE_GARDEN=='EXT_NEU') THEN
-  c%teb_ts_gd=c%t
-  c%teb_qs_gd=c%TPARAMS%XPROXY_PHU_GDN*QSAT(c%teb_ts_gd,c%ps)
+  c%teb_ts_gd=c%FORC_IN%XTA
+  c%teb_qs_gd=c%TPARAMS%XPROXY_PHU_GDN*QSAT(c%teb_ts_gd,c%FORC_IN%XPS)
 END IF
 IF(topts%LGREENROOF_EXT) THEN
-  c%teb_ts_gr=c%t
-  c%teb_qs_gr=c%TPARAMS%XPROXY_PHU_GRF*QSAT(c%teb_ts_gr,c%ps)
+  c%teb_ts_gr=c%FORC_IN%XTA
+  c%teb_qs_gr=c%TPARAMS%XPROXY_PHU_GRF*QSAT(c%teb_ts_gr,c%FORC_IN%XPS)
 END IF
 END SUBROUTINE READ_OFFLINE_PARAMETERS
 
