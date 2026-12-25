@@ -81,7 +81,7 @@ for reading `&tebopts` in a coupled host.
 | `teb_nroad_layer` | Integer | >= 1 | `5` | — | Number of road material layers in `src_dev`; [layer configuration](#29-layer-configuration). |
 | `teb_lbem_ac` | Logical | True / False | `.TRUE.` | — | Enable building air conditioning. |
 | `teb_lgarden` | Logical | True / False | `.TRUE.` | — | Enable the garden surface. |
-| `teb_lgreenroof` | Logical | True / False | `.FALSE.` | — | Enable the greenroof surface. |
+| `teb_lgreenroof` | Logical | True / False | `.FALSE.` | — | Enable the greenroof surface, including its emulator in external modes. |
 | `teb_lsolar_panel` | Logical | True / False | `.FALSE.` | — | Enable solar panels. |
 | `teb_lroad_irrig` | Logical | True / False | `.FALSE.` | — | Enable road watering; [schedule](#26-solar-panels-and-road-watering). |
 | `teb_lshade` | Logical | True / False | `.FALSE.` | — | Equip windows with [automatic shading](#22-initial-conditions-and-bem) in BEM. |
@@ -834,11 +834,20 @@ uniform canyon orientations. Explicit values take precedence. In `src_dev`,
 
 ### 2.5 Garden and Greenroof Schemes
 
-The selectors apply when the corresponding `teb_lgarden` or
-`teb_lgreenroof` switch is true. In both trees, `teb_lgarden=.FALSE.`
-requires `fr_garden=0`. A valid `teb_ctype_garden` may remain in the file.
-Even with `'EXT'` or `'EXT_NEU'`, the model skips both garden exchange
-paths and the offline garden emulator. The table describes `src_dev`.
+Both trees use `teb_lgarden` and `teb_lgreenroof` to switch the surfaces
+on or off. The area fractions are `fr_garden` and `teb_frac_gr`, respectively.
+A valid scheme name may remain in the namelist when a surface is off.
+
+| Surface switch | Area fraction | Behaviour |
+| --- | --- | --- |
+| `.FALSE.` | Zero | Skip the surface calculation and its offline emulator, even for `'EXT'` and `'EXT_NEU'`. |
+| `.FALSE.` | Positive | Reject the input. |
+| `.TRUE.` | Zero | Compute local surface diagnostics and run the emulator in external modes. The area-weighted contribution is zero. |
+| `.TRUE.` | Positive | Compute the surface and include its weighted fluxes in the budgets. |
+
+In `src_dev` the switch and scheme apply to the whole block. A block can
+contain cells with both zero and positive fractions. The table below
+describes the schemes in `src_dev`.
 
 | Value | Garden | Greenroof |
 | --- | --- | --- |
@@ -927,7 +936,11 @@ applies to both canyon and forcing-level exchange.
 In the `src_ctrl` API, a disabled garden returns zero `teb_tcm_gd` and
 `teb_tch_gd` even if the host sets `teb_lgarden_ext`. The forcing-level
 coefficients `teb_cd_terra` and `teb_ch_terra` are `XUNDEF` unless the
-garden is enabled and external.
+garden is enabled and external. When a surface is disabled, `CALL_DRIVER`
+leaves its host runoff accumulation (`teb_runoff_gd` or `teb_runoff_gr`)
+unchanged even if the host supplies the corresponding external flag.
+An enabled external surface retains the control driver's in-place
+conversion from kg/m² per step to kg/(m² s).
 
 Omitting `urb_z0_gdn` in `src_ctrl` uses `0.80` m for external-garden exchange
 and `0.10` m for garden friction. An explicit `urb_z0_gdn` in `&tebparams`
@@ -1234,7 +1247,11 @@ Richardson number and `ZZ0H` thermal roughness.
 Neutral external modes leave Richardson-number diagnostics undefined.
 With `teb_lgarden=.FALSE.`, `PAC_GARDEN`, `PCD_GARDEN_CAN` and
 `PCH_GARDEN_CAN` are zero. The remaining garden exchange diagnostics
-in this table are `XUNDEF` (`1.e20`).
+in this table are `XUNDEF` (`1.e20`). With `teb_lgreenroof=.FALSE.`,
+all six `*_GREENROOF_ATM` fields are `XUNDEF`. In `'EXT'`,
+`PRI_GREENROOF_ATM` uses surface specific humidity (`teb_qs_gr`, kg/kg).
+Runoff (`teb_runoff_gr`, kg/m² per step) contributes only to the water
+budget. See the [greenroof exchange scheme](schemes/TEB_MSU_garden_diagnostic_scheme.md#91-greenroof-extext_neu-modes-and-the-pcd_greenroof-emulator).
 
 ### 3.4 Garden and Greenroof Outputs
 
@@ -1242,6 +1259,9 @@ Surface fluxes are per unit garden or greenroof area. Garden CBS branch
 fluxes use the same garden-area normalization. A disabled garden has zero
 net radiation, sensible and latent heat fluxes, branch fluxes and evaporation.
 `TS_GARDEN`, `QSAT_GARDEN` and `PHU_GARDEN` are then `XUNDEF`.
+A disabled greenroof has zero `RN_GREENROOF`, `H_GREENROOF`,
+`LE_GREENROOF`, `EVAP_GREENROOF` and `PAC_GREENROOF`. Its
+`TS_GREENROOF`, `QSAT_GREENROOF` and `PHU_GREENROOF` are `XUNDEF`.
 
 | Column | Units | Meaning |
 | --- | --- | --- |
@@ -1345,9 +1365,10 @@ API, those rates are excluded from `Forc_RAIN` and `Forc_SNOW`.
 
 In `src_dev`, `teb_lwrite_emu=.TRUE.` creates the emulator CSV for each
 selected active cell. The first sample writes the header and data for enabled
-external surfaces. Disabling the garden omits its columns and preserves
-the `EMU_GR_*` columns of an external greenroof. With no external emulator
-fields the file stays empty.
+external surfaces, including those with zero area. Disabling a surface
+omits only its columns. The `EMU_GR_*` columns belong to the greenroof.
+The remaining columns belong to the garden. With both emulators
+inactive the file stays empty.
 The updated emulator state supplies the next TEB substep.
 
 | Column | Units | Meaning |

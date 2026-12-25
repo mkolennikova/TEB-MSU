@@ -88,7 +88,6 @@ CALL get_option(o,path,'teb_lgarden',          TOPTS%LGARDEN)
 CALL get_option(o,path,'teb_ctype_garden',     TOPTS%CTYPE_GARDEN)
 CALL get_option(o,path,'teb_lgreenroof',       TOPTS%LGREENROOF)
 CALL get_option(o,path,'teb_ctype_greenroof',  TOPTS%CTYPE_GREENROOF)
-TOPTS%LGREENROOF_EXT=TOPTS%CTYPE_GREENROOF=='EXT' .OR. TOPTS%CTYPE_GREENROOF=='EXT_NEU'
 CALL get_option(o,path,'teb_hroad_dir',        TOPTS%CROAD_DIR)
 CALL get_option(o,path,'teb_wall_opt',         TOPTS%CWALL_OPT)
 CALL get_option(o,path,'teb_ctype_wind',       TOPTS%CTYPE_WIND)

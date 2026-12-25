@@ -4,7 +4,7 @@
 !SFX_LIC for details. version 1.
 !     #########
     SUBROUTINE TEB_GARDEN (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TPN, TIR, DMT, &
-                           OGREENROOF_EXT, HIMPLICIT_WIND, PBEM_AC, FORC, EXT, HSNOW_ROOF, HSNOW_ROAD, PPEW_A_COEF, &
+                           HIMPLICIT_WIND, PBEM_AC, FORC, EXT, HSNOW_ROOF, HSNOW_ROAD, PPEW_A_COEF, &
                            PPEW_B_COEF, PPEW_A_COEF_LOWCAN, PPEW_B_COEF_LOWCAN, KSW, PH_TRAFFIC, PTSTEP, &
                            PCH_GD, PCD_GD, TPARAMS, BPARAMS)
 !   ##########################################################################
@@ -67,8 +67,9 @@
 !!        Supply each internal vegetation proxy with its block humidity.
 !!        Share resolved optical properties and roughness across radiation,
 !!        drag, internal proxies and neutral exchange.
-!!        Use external garden state only when enabled and define humidity
-!!        for the inactive garden.
+!!        Gate external garden and greenroof state by the surface switches
+!!        and scheme names in TOPTS. Supply external greenroof humidity
+!!        separately from runoff for the stability calculation.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -129,7 +130,6 @@ TYPE(TEB_PANEL_t), INTENT(INOUT) :: TPN
 TYPE(TEB_IRRIG_t), INTENT(INOUT) :: TIR
 TYPE(DIAG_MISC_TEB_t), INTENT(INOUT) :: DMT
 !
-LOGICAL,              INTENT(IN)  :: OGREENROOF_EXT  ! Flag to use EXTERNAL greenroof model 
 CHARACTER(LEN=*),     INTENT(IN)  :: HIMPLICIT_WIND  ! wind implicitation option
 !                                                         ! 'OLD' = direct
 ! 'NEW' = Taylor serie, order 1
@@ -358,7 +358,9 @@ REAL, DIMENSION(SIZE(FORC%XTA)) :: ZH_GD, ZLE_GD, ZEVAP_GD, ZTSRAD_GD, ZRUNOFF_G
 REAL, DIMENSION(SIZE(FORC%XTA)) :: ZPH_GD_CAN, ZPH_GD_ATM    ! garden sensible heat flux, canyon / atmosphere branch
 REAL, DIMENSION(SIZE(FORC%XTA)) :: ZPLE_GD_CAN, ZPLE_GD_ATM  ! garden latent  heat flux, canyon / atmosphere branch
 REAL, DIMENSION(SIZE(FORC%XTA)) :: ZQV_GD        ! Garden surface specific humidity (kg/kg)
-LOGICAL                         :: LGARDEN_EXT   ! Active garden supplied by the host
+REAL, DIMENSION(SIZE(FORC%XTA)) :: ZQV_GR        ! External greenroof specific humidity (kg/kg)
+LOGICAL                         :: LGARDEN_EXT    ! Active garden supplied by the host
+LOGICAL                         :: LGREENROOF_EXT ! Active greenroof supplied by the host
 REAL, DIMENSIOn(SIZE(FORC%XTA)) :: ZRN_GR, ZGFLUX_GR
 
 REAL, DIMENSIOn(SIZE(FORC%XTA)) :: ZH_GR, ZLE_GR, ZRUNOFF_GR
@@ -575,9 +577,9 @@ ENDIF
 
 !
 ! for greenroofs :
+LGREENROOF_EXT = TEB_EXTERNAL_SURFACE(TOPTS%LGREENROOF, TOPTS%CTYPE_GREENROOF)
 IF (TOPTS%LGREENROOF) THEN
-  IF (.NOT. OGREENROOF_EXT .AND. TOPTS%CTYPE_GREENROOF /= 'EXT' .AND. &
-      TOPTS%CTYPE_GREENROOF /= 'EXT_NEU') THEN
+  IF (.NOT. LGREENROOF_EXT) THEN
     ZALB_GR   = XUNDEF
     ZEMIS_GR  = XUNDEF
     ZTSRAD_GR = XUNDEF
@@ -699,7 +701,7 @@ CALL TEB  (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TIR, DMT, HIMPLICIT_WIND
            ZDF_RF, DMT%XPDN_RF(1:1), ZDF_RD, DMT%XPDN_RD(1:1), ZQSAT_RF, ZQSAT_RD, ZDELT_RF,         &
            ZDELT_RD, ZTSRAD_GD, ZQV_GD, PLEW_RF, ZUW_GR, PLEW_RD, PLE_WL_A,              &
            PLE_WL_B, PRNSN_RF, DMT%XH_SNOW_ROOF(1:1), DMT%XLE_SNOW_ROOF(1:1), PGSN_RF, PMELT_RF,             &
-           ZRN_GR, ZH_GR, ZLE_GR, ZGFLUX_GR, ZDRAIN_GR, ZTSRAD_GR, ZRUNOFF_GR,              &
+           ZRN_GR, ZH_GR, ZLE_GR, ZGFLUX_GR, ZDRAIN_GR, ZTSRAD_GR, ZQV_GR, ZRUNOFF_GR,      &
            PRNSN_RD, DMT%XH_SNOW_ROAD(1:1), DMT%XLE_SNOW_ROAD(1:1), PGSN_RD, PMELT_RD, ZUW_RD, PUW_RF,       &
            ZDUWDU_RD,                                                             &
            DMT%CAN%PHSN_RD, DMT%ATM%PHSN_RD, DMT%CAN%PLESN_RD, DMT%ATM%PLESN_RD,                  &
@@ -1097,13 +1099,14 @@ ENDIF
 !*      8.3    Call ISBA for greenroofs
 !              -------------------------
 !
+! Only the external greenroof supplies a humidity for URBAN_DRAG.
+ZQV_GR(:) = 0.
 IF (TOPTS%LGREENROOF) THEN
   !
   !* the greenroof model of an INTERNAL greenroof is the proxy called here: it
   !* owns its PHU parameter and returns the multiplier of the roof node (a
   !* diagnostic: the greenroof does not couple back to the canyon air)
-  IF (.NOT. OGREENROOF_EXT .AND. TOPTS%CTYPE_GREENROOF /= 'EXT' .AND. &
-      TOPTS%CTYPE_GREENROOF /= 'EXT_NEU') THEN
+  IF (.NOT. LGREENROOF_EXT) THEN
     CALL GREENROOF(TOPTS%CTYPE_GREENROOF, TPARAMS%XPROXY_PHU_GRF, HIMPLICIT_WIND, &
                    FORC%TTIME, FORC%XTSUN, PPEW_A_COEF, PPEW_B_COEF, &
                    ZPET_A_COEF, ZPEQ_A_COEF, ZPET_B_COEF, ZPEQ_B_COEF, PTSTEP, FORC%XZREF,  &
@@ -1134,7 +1137,8 @@ IF (TOPTS%LGREENROOF) THEN
       DMT%XPCD_GREENROOF_ATM(:) = GARDEN_PCD_NEUTRAL(FORC%XUREF(:), TPARAMS%XZ0_GR(:))
       ZUW_GR(:) = - DMT%XPCD_GREENROOF_ATM(:) * DMT%XWIND_FORC(:)**2
     END WHERE
-    ZHU_AGG_GR(:)         = EXT%XQV_GR(:)/ZQSAT_GR(:)
+    ZQV_GR(:)             = EXT%XQV_GR(:)
+    ZHU_AGG_GR(:)         = ZQV_GR(:)/ZQSAT_GR(:)
     ZHU_AGG_GR(:)         = MIN(ZHU_AGG_GR(:), 1.)
     ZHU_AGG_GR(:)         = MAX(ZHU_AGG_GR(:), 0.01)
     DMT%XPAC_GREENROOF(:) = 0.          ! no implicit coupling of an external surface (as in COSMO-TEB)
@@ -1152,8 +1156,7 @@ IF (TOPTS%LGREENROOF) THEN
   DMT%XABS_SW_GREENROOF(:) = (1.-ZALB_GR(:)) * ZREC_SW_RF
   DMT%XABS_LW_GREENROOF(:) = ZEMIS_GR * ZREC_LW_RF - XSTEFAN * ZEMIS_GR * ZTSRAD_GR**4
   !
-  IF (OGREENROOF_EXT .OR. TOPTS%CTYPE_GREENROOF == 'EXT' .OR. &
-      TOPTS%CTYPE_GREENROOF == 'EXT_NEU') THEN
+  IF (LGREENROOF_EXT) THEN
     ZH_GR(:) = EXT%XH_GR(:)
     ZLE_GR(:) = EXT%XLE_GR(:)
     ZEVAP_GR(:) = EXT%XEVAP_GR(:)

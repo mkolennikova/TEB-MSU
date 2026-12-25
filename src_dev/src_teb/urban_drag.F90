@@ -11,7 +11,7 @@
                           PWS_ROAD_MAX, PPEW_A_COEF, PPEW_B_COEF,                  &
                           PPEW_A_COEF_LOWCAN, PPEW_B_COEF_LOWCAN, PZ0_GARDEN_EXT, PZ0_GREENROOF_EXT,  &
                           PZ0_O_Z0H_GD, PZ0_O_Z0H_GR, &
-                          PTSRAD_GR, PRUNOFF_GR, PQSAT_ROOF,      &
+                          PTSRAD_GR, PQS_GREENROOF, PQSAT_ROOF,      &
                           PQSAT_ROAD, PDELT_ROOF, PDELT_ROAD, PCD, PCDN, PAC_ROOF, &
                           PAC_ROOF_WAT, PAC_WALL, PAC_ROAD_CAN, PAC_ROAD_WAT, PAC_TOP, &
                           PAC_GARDEN_CAN, PRI, PUW_ROAD, PUW_ROOF, PDUWDU_ROAD,        &
@@ -101,7 +101,8 @@
 !!        Use explicit thermal rules for every exchange path.
 !!        Select DOE-2 exterior convection through a logical flag.
 !!        Guard the wall transfer coefficient at zero canyon wind.
-!!        Skip both exchange paths for a disabled external garden.
+!!        Skip external exchange for disabled gardens and greenroofs.
+!!        Use the external specific humidity for greenroof stability.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -187,8 +188,8 @@ REAL, DIMENSION(:), INTENT(IN)    :: PPEW_B_COEF_LOWCAN  ! between low canyon wi
 REAL, DIMENSION(:), INTENT(IN)    :: PZ0_GARDEN_EXT      ! garden roughness length (external model)
 REAL, DIMENSION(:), INTENT(IN)    :: PZ0_GREENROOF_EXT   ! greenroof roughness length (external model)
 REAL, INTENT(IN)                  :: PZ0_O_Z0H_GD, PZ0_O_Z0H_GR  ! resolved z0/z0h (-)
-REAL, DIMENSION(:), INTENT(IN)    :: PTSRAD_GR           !
-REAL, DIMENSION(:), INTENT(IN)    :: PRUNOFF_GR          !
+REAL, DIMENSION(:), INTENT(IN)    :: PTSRAD_GR           ! Greenroof radiative temperature (K)
+REAL, DIMENSION(:), INTENT(IN)    :: PQS_GREENROOF       ! External greenroof specific humidity (kg/kg)
 
 !
 REAL, DIMENSION(:), INTENT(OUT)   :: PQSAT_ROOF    ! qsat(Ts)
@@ -804,22 +805,24 @@ DO JJ=1,SIZE(PTA)
 !* the same z0h = z0/PZ0_O_Z0H_GR, WIND_THRESHOLD), i.e. the description of
 !* the greenroof coefficients used for the bookkeeping of a coupled model.
 !
-  IF (TOPTS%CTYPE_GREENROOF == 'EXT_NEU') THEN
-    PCDN_GREENROOF_ATM(:) = GARDEN_PCD_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:))
-    PCD_GREENROOF_ATM (:) = PCDN_GREENROOF_ATM(:)
-    PCH_GREENROOF_ATM (:) = GARDEN_PCH_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:), PZ0_O_Z0H_GR)
-    PAC_GREENROOF_ATM (:) = GARDEN_CAH_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:), PZ0_O_Z0H_GR, PVMOD(:))
-    ZZ0H_GREENROOF_ATM(:) = PZ0_GREENROOF_EXT(:) / MAX(PZ0_O_Z0H_GR, 1.)
-    !
-  ELSEIF (TOPTS%CTYPE_GREENROOF == 'EXT') THEN
-    CALL URBAN_EXCH_COEF(TEB_Z0H_RULE_t('RATIO',PZ0_O_Z0H_GR), PTSRAD_GR, PRUNOFF_GR, PEXNS, PEXNA,  &
-                         PTA, PQA, PZREF, PUREF, PVMOD, PZ0_GREENROOF_EXT,                  &
-                         PRI_GREENROOF_ATM, PCD_GREENROOF_ATM, PCDN_GREENROOF_ATM,         &
-                         PAC_GREENROOF_ATM, ZRA_GREENROOF_ATM, PCH_GREENROOF_ATM,          &
-                         ZZ0H_GREENROOF_ATM, ZILMO_GREENROOF_ATM, &
-                         HEXCH='MASC95')
-    !
-  ENDIF
+  IF (TEB_EXTERNAL_SURFACE(TOPTS%LGREENROOF, TOPTS%CTYPE_GREENROOF)) THEN
+    IF (TOPTS%CTYPE_GREENROOF == 'EXT_NEU') THEN
+      PCDN_GREENROOF_ATM(:) = GARDEN_PCD_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:))
+      PCD_GREENROOF_ATM (:) = PCDN_GREENROOF_ATM(:)
+      PCH_GREENROOF_ATM (:) = GARDEN_PCH_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:), PZ0_O_Z0H_GR)
+      PAC_GREENROOF_ATM (:) = GARDEN_CAH_NEUTRAL(PUREF(:), PZ0_GREENROOF_EXT(:), PZ0_O_Z0H_GR, PVMOD(:))
+      ZZ0H_GREENROOF_ATM(:) = PZ0_GREENROOF_EXT(:) / MAX(PZ0_O_Z0H_GR, 1.)
+      !
+    ELSE
+      CALL URBAN_EXCH_COEF(TEB_Z0H_RULE_t('RATIO',PZ0_O_Z0H_GR), PTSRAD_GR, PQS_GREENROOF, PEXNS, PEXNA,  &
+                           PTA, PQA, PZREF, PUREF, PVMOD, PZ0_GREENROOF_EXT,                  &
+                           PRI_GREENROOF_ATM, PCD_GREENROOF_ATM, PCDN_GREENROOF_ATM,         &
+                           PAC_GREENROOF_ATM, ZRA_GREENROOF_ATM, PCH_GREENROOF_ATM,          &
+                           ZZ0H_GREENROOF_ATM, ZILMO_GREENROOF_ATM, &
+                           HEXCH='MASC95')
+      !
+    ENDIF
+  END IF
 
 		
 	
@@ -836,7 +839,6 @@ DO JJ=1,SIZE(PTA)
 !    print*, 'urban_drag PCD_GARDEN_CAN = ', PCD_GARDEN_CAN
 !    print*, 'urban_drag PZREF = ', PZREF
 !	print*, 'urban_drag PTSRAD_GR = ', PTSRAD_GR
-!	print*, 'urban_drag PRUNOFF_GR = ', PRUNOFF_GR
 !	print*, 'urban_drag PEXNS = ', PEXNS
 !	print*, 'urban_drag PEXNA = ', PEXNA
 

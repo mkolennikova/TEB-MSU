@@ -10,6 +10,8 @@
 !!        and the parameter/state reorganization.
 !!      12/2026 -- mvarentsov
 !!        Pass resolved vegetation ratios to urban drag.
+!!        Pass greenroof humidity to urban drag and retain runoff for
+!!        the water budget.
 !!        Accept the full UTC timestamp for road watering.
 !!        Declare BPARAMS read-only in the TEB interface.
 !!------------------------------------------------------------------------------
@@ -24,7 +26,7 @@ INTERFACE
                      PTSTEP, PDF_RF, PDN_RF, PDF_RD, PDN_RD, PQSAT_RF, PQSAT_RD,        &
                      PDELT_RF, PDELT_RD, PTS_GARDEN, PQS_GARDEN, PLEW_RF, PUW_GR, PLEW_RD, PLE_WL_A,&
                      PLE_WL_B, PRNSN_RF, PHSN_RF, PLESN_RF, PGSN_RF, PMELT_RF, PRN_GR, &
-                     PH_GR, PLE_GR, PGFLUX_GR, PDRAIN_GR, PTSRAD_GR, PRUNOFF_GR, PRNSN_RD,    &
+                     PH_GR, PLE_GR, PGFLUX_GR, PDRAIN_GR, PTSRAD_GR, PQS_GREENROOF, PRUNOFF_GR, PRNSN_RD, &
                      PHSN_RD, PLESN_RD, PGSN_RD, PMELT_RD, PUW_RD, PUW_RF, PDUWDU_RD,   &
                      PHSN_RD_CAN, PHSN_RD_ATM, PLESN_RD_CAN, PLESN_RD_ATM,   &
                      PDUWDU_RF, PUSTAR_TWN, PCD, PCDN, PCH_TWN, PRI_TWN, PRESA_TWN,     &
@@ -156,8 +158,9 @@ REAL, DIMENSION(:), INTENT(IN)    :: PRN_GR      ! net radiation over greenroof
 REAL, DIMENSION(:), INTENT(IN)    :: PH_GR       ! sensible heat flux over greenroof
 REAL, DIMENSION(:), INTENT(IN)    :: PLE_GR      ! latent heat flux over greenroof
 REAL, DIMENSION(:), INTENT(IN)    :: PGFLUX_GR   ! flux through the greenroof
-REAL, DIMENSION(:), INTENT(IN)    :: PTSRAD_GR   !
-REAL, DIMENSION(:), INTENT(IN)    :: PRUNOFF_GR  ! runoff over green roofs
+REAL, DIMENSION(:), INTENT(IN)    :: PTSRAD_GR     ! Greenroof radiative temperature (K)
+REAL, DIMENSION(:), INTENT(IN)    :: PQS_GREENROOF ! External greenroof specific humidity (kg/kg)
+REAL, DIMENSION(:), INTENT(IN)    :: PRUNOFF_GR    ! Greenroof runoff rate (kg/m2/s)
 REAL, DIMENSION(:), INTENT(IN)    :: PDRAIN_GR   ! outlet drainage at base of green roofs
 !
 REAL, DIMENSION(:), INTENT(OUT)   :: PCD      ! town averaged drag coefficient

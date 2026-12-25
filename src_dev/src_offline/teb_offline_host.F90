@@ -37,6 +37,8 @@
 !!        for each cell in the offline emulators and diagnostic packets.
 !!        Keep one UTC clock and derive the integer fields of the step
 !!        interface, diagnostic packets and checkpoints from it.
+!!        Omit the redundant external greenroof flag from diagnostic
+!!        packets and version 9 checkpoints. Read older packets in order.
 !!------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_HOST
 USE sfc_teb, ONLY: teb_interface, teb_real_kind, XUNDEF => teb_undef, TEB_OPTIONS_t, BEM_OPTIONS_t, &
@@ -1160,7 +1162,7 @@ END SUBROUTINE
 PURE INTEGER FUNCTION field_count(c) RESULT(n)
 TYPE(TEB_BLOCK),INTENT(IN)::c
 ! Scalar/fixed-size fields plus temperatures, saved road state and depths.
-n=203+2*SIZE(c%teb_troof,2)+3*SIZE(c%teb_troad,2)+3*SIZE(c%teb_twalla,2)
+n=202+2*SIZE(c%teb_troof,2)+3*SIZE(c%teb_troad,2)+3*SIZE(c%teb_twalla,2)
 END FUNCTION field_count
 
 SUBROUTINE pack(c,j,values,topts,bopts)
@@ -1315,7 +1317,6 @@ CALL add_value(c%TPARAMS%XFAI(j,5))
 CALL add_value(c%TPARAMS%XFAI(j,6))
 CALL add_value(c%TPARAMS%XFAI(j,7))
 CALL add_value(c%TPARAMS%XFAI(j,8))
-CALL add_value(MERGE(1.,0.,topts%LGREENROOF_EXT))
 CALL add_value(c%TPARAMS%XROAD_DIR(j))
 CALL add_value(c%TPARAMS%XRESIDENTIAL(j))
 CALL add_value(c%TPARAMS%XDT_RES(j))
@@ -1558,7 +1559,6 @@ WRITE(unit,'(A)') 'teb_fai[5];IN;REAL'
 WRITE(unit,'(A)') 'teb_fai[6];IN;REAL'
 WRITE(unit,'(A)') 'teb_fai[7];IN;REAL'
 WRITE(unit,'(A)') 'teb_fai[8];IN;REAL'
-WRITE(unit,'(A)') 'teb_lgreenroof_ext;IN;LOGICAL'
 WRITE(unit,'(A)') 'teb_road_dir;IN;REAL'
 WRITE(unit,'(A)') 'teb_zresidential;IN;REAL'
 WRITE(unit,'(A)') 'teb_dt_res;IN;REAL'
@@ -1842,7 +1842,6 @@ WRITE(unit) topts%CTYPE_WIND
 WRITE(unit) c%TPARAMS%XFAI
 WRITE(unit) topts%CTYPE_GARDEN
 WRITE(unit) topts%CTYPE_GREENROOF
-WRITE(unit) topts%LGREENROOF_EXT
 WRITE(unit) topts%CROAD_DIR
 WRITE(unit) topts%CWALL_OPT
 WRITE(unit) c%TPARAMS%XROAD_DIR
@@ -1992,6 +1991,7 @@ CHARACTER(LEN=16) :: saved_town_specs(2)
 INTEGER :: saved_hms(3)  ! Consume the three integer slots. TTIME retains the exact seconds.
 INTEGER::rc
 LOGICAL::has_material_profiles
+LOGICAL :: legacy_external_roof  ! Discard the redundant flag in versions 4-8
 INTEGER :: layers(4) ! Saved roof, road, wall and floor dimensions in checkpoint order
 has_material_profiles=version>=6
 READ(unit,IOSTAT=rc) c%ntstep
@@ -2232,8 +2232,10 @@ READ(unit,IOSTAT=rc) saved_topts%CTYPE_GARDEN
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) saved_topts%CTYPE_GREENROOF
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
-READ(unit,IOSTAT=rc) saved_topts%LGREENROOF_EXT
-IF(rc/=0) ERROR STOP "Incomplete checkpoint"
+IF (version<9) THEN
+  READ(unit,IOSTAT=rc) legacy_external_roof
+  IF(rc/=0) ERROR STOP "Incomplete checkpoint"
+END IF
 READ(unit,IOSTAT=rc) saved_topts%CROAD_DIR
 IF(rc/=0) ERROR STOP "Incomplete checkpoint"
 READ(unit,IOSTAT=rc) saved_topts%CWALL_OPT
@@ -2821,6 +2823,11 @@ DO j=1,c%nvec
   CASE('urb_h2w')
     c%TPARAMS%XCAN_HW_RATIO(j)=c%TPARAMS%XCAN_HW_RATIO(j)*mult+offset
     IF(c%TPARAMS%XCAN_HW_RATIO(j)<=0.) ERROR STOP 'Nonpositive aspect ratio'
+  ! A single host input is changed before TEB reads the emulator state.
+  CASE('teb_qs_gr')
+    c%teb_qs_gr(j)=c%teb_qs_gr(j)*mult+offset
+  CASE('teb_runoff_gr')
+    c%teb_runoff_gr(j)=c%teb_runoff_gr(j)*mult+offset
   CASE('teb_z0_gr')
     ! Perturb the physical input, preserving an external source request.
     c%teb_z0_gr(j)=c%teb_z0_gr(j)*mult+offset
@@ -2891,7 +2898,7 @@ TYPE(BEM_OPTIONS_t),INTENT(IN)::bopts
 INTEGER::unit,b,rc
 OPEN(NEWUNIT=unit,FILE=TRIM(path),ACCESS='STREAM',FORM='UNFORMATTED',STATUS='REPLACE',IOSTAT=rc)
 IF(rc/=0) ERROR STOP 'Cannot create checkpoint'
-WRITE(unit) INT([1413825074,8,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%FORC_IN%XTA)],INT32)
+WRITE(unit) INT([1413825074,9,field_count(blocks(1)),STORAGE_SIZE(blocks(1)%FORC_IN%XTA)],INT32)
 ! Keep the v4-v8 configuration order, including the former BLOCK_CONFIG%model_log.
 WRITE(unit) &
   cfg%nvec,cfg%nblocks,cfg%nsteps,cfg%source_nvec,cfg%sample_column,cfg%ivstart,cfg%ivend,cfg%mask_stride, &
@@ -2924,8 +2931,9 @@ IF(rc/=0) ERROR STOP 'Cannot open checkpoint'
 READ(unit,IOSTAT=rc) header
 IF(rc/=0) ERROR STOP 'Invalid checkpoint header'
 ! Three nominal lengths entered the packet in v7 and stability history in v5.
-IF (header(2)<4 .OR. header(2)>8) ERROR STOP 'Checkpoint format mismatch'
+IF (header(2)<4 .OR. header(2)>9) ERROR STOP 'Checkpoint format mismatch'
 saved_field_count=field_count(blocks(1))
+IF (header(2)<9) saved_field_count=saved_field_count+1  ! Old external greenroof flag
 IF (header(2)<7) saved_field_count=saved_field_count-3
 IF (header(2)==4) THEN
   IF (topts%CTYPE_Z0_TOWN_DYNCORR/=CTEB_TOWN_DYNCORR_DEFAULT .OR. &

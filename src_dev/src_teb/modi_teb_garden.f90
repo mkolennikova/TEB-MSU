@@ -10,11 +10,12 @@
 !!        coupling and the parameter/state reorganization.
 !!      12/2026 -- mvarentsov
 !!        Declare BPARAMS read-only in the TEB_GARDEN interface.
+!!        Derive external greenroof activation from TOPTS in TEB_GARDEN.
 !!------------------------------------------------------------------------------
 MODULE MODI_TEB_GARDEN
 INTERFACE
     SUBROUTINE TEB_GARDEN (icell, iblock, TOPTS, TSTATE, BOPTS, BSTATE, TPN, TIR, DMT, &
-                           OGREENROOF_EXT, HIMPLICIT_WIND, PBEM_AC, FORC, EXT, HSNOW_ROOF, HSNOW_ROAD, PPEW_A_COEF, &
+                           HIMPLICIT_WIND, PBEM_AC, FORC, EXT, HSNOW_ROOF, HSNOW_ROAD, PPEW_A_COEF, &
                            PPEW_B_COEF, PPEW_A_COEF_LOWCAN, PPEW_B_COEF_LOWCAN, KSW, PH_TRAFFIC, PTSTEP, &
                            PCH_GD, PCD_GD, TPARAMS, BPARAMS)
 USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t
@@ -43,7 +44,6 @@ TYPE(TEB_PANEL_t), INTENT(INOUT) :: TPN
 TYPE(TEB_IRRIG_t), INTENT(INOUT) :: TIR
 TYPE(DIAG_MISC_TEB_t), INTENT(INOUT) :: DMT
 !
-LOGICAL,              INTENT(IN)  :: OGREENROOF_EXT  !IN Flag to use a green roofs scheme (external)
 CHARACTER(LEN=*),     INTENT(IN)  :: HIMPLICIT_WIND  ! wind implicitation option
 !                                                         ! 'OLD' = direct
 !                                                         ! 'NEW' = Taylor serie, order 1

@@ -950,6 +950,10 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
         continuous = self.run(**cfg)
         checkpoint = self.work / 'checks' / 'checkpoint.bin'
         first = self.run(**cfg, stop_after=24, checkpoint_file=str(checkpoint))
+        with checkpoint.open('rb') as stream:
+            header = struct.unpack('<4i', stream.read(16))
+        if header != (1413825074, 9, len(continuous.schema), 64) or 'teb_lgreenroof_ext' in continuous.names:
+            raise AssertionError(f'Unexpected checkpoint or obsolete greenroof flag: {header}')
         resumed = self.run(**cfg, restart_file=str(checkpoint))
         for part in (first, resumed):
             for record in part.after:
@@ -1269,40 +1273,112 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                         raise AssertionError(f'Unexpected road thermal roughness in {path}: {name}={row[name]}')
         self.record('named_and_numeric_z0h_rules', nvec=2, road_paths=2, road_z0h=[0.12 / 80., 0.1 / 80.])
 
-    def disabled_garden(self):
-        """A dormant garden selector must not change the host state or start an emulator."""
-        for profile in ('DEF', 'ROOF_EXT'):
-            cfg = dict(nvec=2, nsteps=4, profile=profile, model_log=True)
-            reference = self.run(**cfg)
-            for mode in ('EXT', 'EXT_NEU'):
-                run = self.run(**cfg, parameters={'teb_ctype_garden': repr(mode)})
-                self.comparisons += compare_reference(run, {1: reference, 2: reference})
-                # Include the surface inputs prepared by the emulator for the next step.
-                if (run.directory/'records.bin').read_bytes() != (reference.directory/'records.bin').read_bytes():
-                    raise AssertionError(f'Disabled {mode} changed the {profile} block inputs')
-                for name, expected in (('teb_tch_gd', 0.), ('teb_tcm_gd', 0.),
-                                       ('teb_cd_garden_atm', 1.e20), ('teb_ch_garden_atm', 1.e20)):
-                    field = run.field(name)
-                    if any(r.data[field] != expected for r in run.after):
-                        raise AssertionError(f'Disabled {mode} returned unexpected {name} in {profile}')
-                for cell in run.cells:
-                    emu = run.directory/f'TEB_emu_b1_c{cell}.csv'
-                    if emu.read_bytes() != (reference.directory/emu.name).read_bytes():
-                        raise AssertionError(f'Disabled {mode} changed the {profile} emulator CSV')
-                    with (run.directory/f'TEB_output_b1_c{cell}.csv').open(newline='') as stream:
-                        rows = list(csv.DictReader(stream, delimiter=';'))
-                    if len(rows) != cfg['nsteps']:
-                        raise AssertionError('Missing disabled garden diagnostics')
-                    for row in rows:
-                        for name in ('PAC_GARDEN', 'PCD_GARDEN_CAN', 'PCH_GARDEN_CAN', 'H_GARDEN', 'LE_GARDEN'):
-                            if float(row[name]) != 0.:
-                                raise AssertionError(f'Nonzero {name} for disabled {mode}')
-                        for name in ('PCDN_GARDEN_CAN', 'PRI_GARDEN_CAN', 'ZZ0H_GARDEN_CAN', 'PAC_GARDEN_ATM',
-                                     'PCD_GARDEN_ATM', 'PCH_GARDEN_ATM', 'PCDN_GARDEN_ATM',
-                                     'PRI_GARDEN_ATM', 'ZZ0H_GARDEN_ATM'):
-                            if float(row[name]) != 1.e20:
-                                raise AssertionError(f'Expected XUNDEF in {name} for disabled {mode}')
-        self.record('disabled_garden', nvec=2, modes=['EXT', 'EXT_NEU'], profiles=['DEF', 'ROOF_EXT'])
+    @staticmethod
+    def surface_rows(run, cell=1):
+        with (run.directory / f'TEB_output_b1_c{cell}.csv').open(newline='') as stream:
+            rows = list(csv.DictReader(stream, delimiter=';'))
+        if len(rows) != run.last - run.first + 1:
+            raise AssertionError(f'Missing surface diagnostics for cell {cell}: {run.directory}')
+        return rows
+
+    def disabled_surfaces(self):
+        """A dormant selector must not affect the API, the other emulator or the main CSV."""
+        for surface, other in (('garden', 'ROOF_EXT'), ('greenroof', 'GARDEN_EXT')):
+            if surface == 'garden':
+                fields = {'teb_tch_gd': 0., 'teb_tcm_gd': 0.,
+                          'teb_cd_garden_atm': 1.e20, 'teb_ch_garden_atm': 1.e20}
+                zero = ('PAC_GARDEN', 'PCD_GARDEN_CAN', 'PCH_GARDEN_CAN', 'H_GARDEN', 'LE_GARDEN')
+                undef = ('PCDN_GARDEN_CAN', 'PRI_GARDEN_CAN', 'ZZ0H_GARDEN_CAN', 'PAC_GARDEN_ATM',
+                         'PCD_GARDEN_ATM', 'PCH_GARDEN_ATM', 'PCDN_GARDEN_ATM',
+                         'PRI_GARDEN_ATM', 'ZZ0H_GARDEN_ATM')
+            else:
+                fields = {'teb_cd_greenroof_atm': 1.e20}
+                zero = ('PAC_GREENROOF', 'RN_GREENROOF', 'H_GREENROOF', 'LE_GREENROOF', 'EVAP_GREENROOF')
+                undef = ('TS_GREENROOF', 'QSAT_GREENROOF', 'PHU_GREENROOF', 'PAC_GREENROOF_ATM',
+                         'PCD_GREENROOF_ATM', 'PCH_GREENROOF_ATM', 'PCDN_GREENROOF_ATM',
+                         'PRI_GREENROOF_ATM', 'ZZ0H_GREENROOF_ATM')
+            for profile in ('DEF', other):
+                cfg = dict(nvec=2, nsteps=4, profile=profile, model_log=True)
+                reference = self.run(**cfg)
+                for mode in ('PROXY_OLD', 'EXT', 'EXT_NEU'):
+                    run = self.run(**cfg, parameters={'teb_ctype_' + surface: repr(mode)})
+                    self.comparisons += compare_reference(run, dict.fromkeys(run.cells, reference))
+                    # Include the inputs prepared by the emulator for the next step.
+                    if (run.directory/'records.bin').read_bytes() != (reference.directory/'records.bin').read_bytes():
+                        raise AssertionError(f'Disabled {surface} ({mode}) changed {profile} inputs')
+                    for name, expected in fields.items():
+                        index = run.field(name)
+                        if any(r.data[index] != expected for r in run.after):
+                            raise AssertionError(f'Disabled {surface} ({mode}) returned unexpected {name}')
+                    for cell in run.cells:
+                        emu = f'TEB_emu_b1_c{cell}.csv'
+                        content = (run.directory / emu).read_bytes()
+                        if content != (reference.directory / emu).read_bytes() or bool(content) != (profile == other):
+                            raise AssertionError(f'Wrong emulator output for {surface} ({mode}) in {profile}')
+                        rows = self.surface_rows(run, cell)
+                        if rows != self.surface_rows(reference, cell):
+                            raise AssertionError(f'Disabled {surface} ({mode}) changed the main CSV')
+                        for row in rows:
+                            for name in zero + undef:
+                                if float(row[name]) != (0. if name in zero else 1.e20):
+                                    raise AssertionError(f'Unexpected {name} for disabled {surface} ({mode})')
+            self.record('disabled_' + surface, nvec=2, modes=['PROXY_OLD', 'EXT', 'EXT_NEU'], profiles=['DEF', other])
+
+    def zero_area_surfaces(self):
+        """A zero-area cell still supplies surface diagnostics in a mixed block."""
+        cfg = dict(nvec=2, nsteps=4, model_log=True)
+        off = self.surface_rows(self.run(**cfg))
+        for surface, fraction in (('garden', 'fr_garden'), ('greenroof', 'teb_frac_gr')):
+            for mode in ('PROXY_NEW', 'PROXY_OLD', 'EXT', 'EXT_NEU'):
+                options = {'teb_l' + surface: 'T', 'teb_ctype_' + surface: repr(mode), fraction + '(:)': '0., .25'}
+                run = self.run(**cfg, parameters=options)
+                serial = self.run(**dict(cfg, model_log=False), parameters=options, layout='SERIAL')
+                self.comparisons += compare_reference(run, dict.fromkeys(run.cells, serial))
+                rows = self.surface_rows(run)
+                if not any(0. < abs(float(r['H_' + surface.upper()])) < 1.e20 for r in rows):
+                    raise AssertionError(f'No local flux at zero {fraction} for {mode}')
+                for actual, expected in zip(rows, off):
+                    for name in expected:
+                        if surface.upper() not in name and actual[name] != expected[name]:
+                            raise AssertionError(f'Zero {fraction} changed {name} for {mode}')
+                if mode in ('EXT', 'EXT_NEU'):
+                    with (run.directory / 'TEB_emu_b1_c1.csv').open(newline='') as stream:
+                        emu = list(csv.DictReader(stream, delimiter=';'))
+                    ts = 'EMU_TS' if surface == 'garden' else 'EMU_GR_TS'
+                    if len(emu) != len(rows) or not all(200. < float(r[ts]) < 350. for r in emu):
+                        raise AssertionError(f'Invalid emulator temperature at zero {fraction} for {mode}')
+            self.record('zero_area_' + surface, nvec=2, fractions=[0., .25])
+
+    def greenroof_inputs(self):
+        """Change one external input on one warm step, with identical weather and roof temperature."""
+        for profile in ('ROOF_EXT', 'ROOF_NEU'):
+            cfg = dict(nvec=2, nsteps=4, profile=profile, model_log=True, dt=300.)
+            ref = self.run(**cfg)
+            cfg.update(scenario='SINGLE', perturb_column=2, from_step=1)
+            humid = self.run(**cfg, parameter='teb_qs_gr', delta=.001)
+            wet = self.run(**cfg, parameter='teb_runoff_gr', delta=.3)
+            for run in (humid, wet):
+                if self.surface_rows(run) != self.surface_rows(ref):
+                    raise AssertionError(f'Perturbed external input leaked to the first cell in {profile}')
+            base, q, r = (self.surface_rows(run, 2)[1] for run in (ref, humid, wet))
+            if not (q['TS_GREENROOF'] == r['TS_GREENROOF'] == base['TS_GREENROOF']
+                    and float(q['PHU_GREENROOF']) > float(base['PHU_GREENROOF']) == float(r['PHU_GREENROOF'])):
+                raise AssertionError(f'Incorrect temperature or humidity input for {profile}')
+            for key in ('PRI', 'PCD', 'PCH', 'PAC', 'PCDN', 'ZZ0H'):
+                name = key + '_GREENROOF_ATM'
+                sensitive = profile == 'ROOF_EXT' and key not in ('PCDN', 'ZZ0H')
+                if sensitive:
+                    responds = float(q[name]) < float(base[name]) if key == 'PRI' else float(q[name]) > float(base[name])
+                else:
+                    responds = q[name] == base[name]
+                if r[name] != base[name] or not responds:
+                    raise AssertionError(f'Wrong humidity or runoff dependence of {name} for {profile}')
+            for name, fraction in (('teb_runoff_roof', .35), ('teb_runoff_town', .35 * .4)):
+                field = ref.field(name)
+                a, b, c = (run.by_key[1, 1, 2].data[field] for run in (ref, humid, wet))
+                if a != b or not math.isclose(c - a, fraction * .3 / cfg['dt'], rel_tol=1.e-12):
+                    raise AssertionError(f'Wrong {name} in {profile}')
+            self.record('greenroof_inputs', profile=profile, step=1, cell=2)
 
     def thermal_roughness(self):
         keys = ['teb_ctype_z0_o_z0h_' + s for s in ('rd', 'rf', 'town', 'gdn', 'grf')]
@@ -1436,7 +1512,7 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
             serial = self.run(nvec=7, profile='BEM', layout='SERIAL', parameters=params)
             self.comparisons += compare_reference(block, dict.fromkeys(range(1, 8), scalar))
             self.comparisons += compare_reference(serial, dict.fromkeys(range(1, 8), scalar))
-            expected = 203 + 2*counts[0] + 3*counts[1] + 3*counts[2]
+            expected = 202 + 2*counts[0] + 3*counts[1] + 3*counts[2]
             if len(block.schema) != expected:
                 raise AssertionError('The diagnostic schema truncated material layers')
             for suffix, count in zip(('rf', 'rd', 'wl'), counts):
@@ -2272,7 +2348,9 @@ def main():
         suite.fai_profiles()
         suite.town_length_rules()
         suite.surface_roughness()
-        suite.disabled_garden()
+        suite.disabled_surfaces()
+        suite.zero_area_surfaces()
+        suite.greenroof_inputs()
         suite.thermal_roughness()
         suite.uniform()
         suite.sensitivity()

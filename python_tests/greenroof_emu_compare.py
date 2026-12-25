@@ -54,7 +54,9 @@ Checks (written to ``checks_greenroof_emu.csv``, one row per check)
    ``GARDEN_CAH_NEUTRAL``). In ``EXT`` the exported coefficients carry the
    Richardson-number correction of ``URBAN_EXCH_COEF`` while the emulator keeps
    its neutral ones, so the difference measures the stability effect: the check
-   reports it without failing.
+   reports it without failing. For EXT a separate check recomputes the
+   Richardson number from the atmospheric forcing and the surface specific
+   humidity on rows where PHU is inside its diagnostic bounds.
 
 4. **Spin-up of the first sub-step** (external modes): the coupling starts from
    ``Ts = air temperature`` (the temperature of the start of the run) and zero
@@ -256,7 +258,7 @@ def forcing_step(base_forcing_nml: Path) -> float:
 def read_case(out_dir: Path) -> dict:
     """Every column needed by the checks (None when the column is absent)."""
     cols = EMU_COLS + GR_COLS + ('Forc_TA', 'Forc_WIND', 'Forc_DIR_SW',
-                                 'Forc_SCA_SW', 'Forc_LW')
+                                 'Forc_SCA_SW', 'Forc_LW', 'Forc_QV', 'Forc_PS', 'Forc_RHOA')
     return {c: series(out_dir, c) for c in cols}
 
 
@@ -333,7 +335,27 @@ def slice_compare(a, b, sl=slice(0, 1)):
     return compare(np.asarray(a, dtype=float)[sl], np.asarray(b, dtype=float)[sl])
 
 
-def case_checks(case: str, lcz_tag: str, mode_tag: str, d: dict):
+def greenroof_ri(d: dict, height: float) -> tuple:
+    """Reconstruct SURFACE_RI independently on the forcing-level path."""
+    rd, rv, cp, g = 287.05, 6.0221367e23 * 1.380658e-23 / 18.0153e-3, 1005., 9.80665
+    ts, phu, qsat, ta, qa, ps, rho, wind, ri = (
+        finite(d[key]) for key in ('TS_GREENROOF', 'PHU_GREENROOF', 'QSAT_GREENROOF',
+                                   'Forc_TA', 'Forc_QV', 'Forc_PS', 'Forc_RHOA',
+                                   'Forc_WIND', 'PRI_GREENROOF_ATM'))
+    if any(a is None or not np.isfinite(a).all() for a in (ts, phu, qsat, ta, qa, ps, rho, wind, ri)):
+        raise ValueError('Missing or undefined data for the EXT greenroof stability check')
+    # PHU is clipped for output. Only interior values recover the actual host humidity.
+    valid = (phu > .01) & (phu < 1.)
+    qs = phu * qsat
+    pa = ps - rho * g * height
+    theta_a = ta / (pa / 1.e5)**(rd / cp) * (1. + (rv / rd - 1.) * qa)
+    theta_s = ts / (ps / 1.e5)**(rd / cp) * (1. + (rv / rd - 1.) * qs)
+    speed = np.maximum(wind, max(.1, .1 * min(10., height)))
+    expected = g * height * (theta_a - theta_s) / (.5 * (theta_a + theta_s)) / speed**2
+    return compare(ri, np.where(valid, np.minimum(expected, .2), np.nan))
+
+
+def case_checks(case: str, lcz_tag: str, mode_tag: str, d: dict, height: float):
     """All the checks of one case, as a list of rows (see ``add_check``)."""
     rows = []
     mode = MODES[mode_tag][0]
@@ -359,8 +381,10 @@ def case_checks(case: str, lcz_tag: str, mode_tag: str, d: dict):
                   f'{gr_col}[k] = {emu_col}[k-1]',
                   lag_compare(d, gr_col, emu_col))
 
-    # 3. exchange coefficients: the ones the driver computes for the emulator and
-    #    the ones TEB exports must be the same set of coefficients
+    # 3. Only the neutral branch must agree with the emulator coefficients.
+    if mode == 'EXT':
+        add_check(rows, case, lcz_tag, mode_tag, 'surface humidity',
+                  'PRI_GREENROOF_ATM = Ri(qs, Ts)', greenroof_ri(d, height))
     for emu_col, tex_col in COEF_PAIRS:
         res = compare(d.get(emu_col), d.get(tex_col))
         if mode == 'EXT_NEU':
@@ -677,6 +701,7 @@ def main(argv=None) -> int:
             return 2
 
     site_step = forcing_step(forcing_nml)
+    height = float(f90nml.read(str(forcing_nml))['tebforcing'].get('hlev_teb', 28.))
     dt = float(args.dt) if args.dt > 0.0 else min(site_step, 1800.0)
     lcz_tags = ([s.strip() for s in args.lcz.split(',') if s.strip()]
                 if args.lcz else list(LCZ))
@@ -728,7 +753,7 @@ def main(argv=None) -> int:
     keys = [(lcz_tag, mode_tag) for _, lcz_tag, mode_tag in case_list]
     checks = []
     for case, lcz_tag, mode_tag in case_list:
-        checks += case_checks(case, lcz_tag, mode_tag, data[(lcz_tag, mode_tag)])
+        checks += case_checks(case, lcz_tag, mode_tag, data[(lcz_tag, mode_tag)], height)
     checks += cross_checks(keys, data)
     df = pd.DataFrame(checks)
     df.to_csv(out_root / 'checks_greenroof_emu.csv', index=False)

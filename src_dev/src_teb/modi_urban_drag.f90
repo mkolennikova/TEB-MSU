@@ -11,7 +11,8 @@
 !!      11/2026 -- mvarentsov
 !!        Pass the town roughness and displacement height for the current step.
 !!      12/2026 -- mvarentsov
-!!        Pass resolved vegetation ratios to urban drag.
+!!        Pass resolved vegetation ratios and greenroof specific humidity
+!!        to urban drag.
 !!------------------------------------------------------------------------------
 MODULE MODI_URBAN_DRAG
 INTERFACE
@@ -23,7 +24,7 @@ INTERFACE
                           PWS_ROAD_MAX, PPEW_A_COEF, PPEW_B_COEF,                  &
                           PPEW_A_COEF_LOWCAN, PPEW_B_COEF_LOWCAN, PZ0_GARDEN_EXT, PZ0_GREENROOF_EXT,  &
                           PZ0_O_Z0H_GD, PZ0_O_Z0H_GR, &
-                          PTSRAD_GR, PRUNOFF_GR, PQSAT_ROOF,      &
+                          PTSRAD_GR, PQS_GREENROOF, PQSAT_ROOF,      &
                           PQSAT_ROAD, PDELT_ROOF, PDELT_ROAD, PCD, PCDN, PAC_ROOF, &
                           PAC_ROOF_WAT, PAC_WALL, PAC_ROAD_CAN, PAC_ROAD_WAT, PAC_TOP, &
                           PAC_GARDEN_CAN, PRI, PUW_ROAD, PUW_ROOF, PDUWDU_ROAD,        &
@@ -88,8 +89,8 @@ REAL, DIMENSION(:), INTENT(IN)    :: PPEW_B_COEF_LOWCAN  ! between low canyon wi
 REAL, DIMENSION(:), INTENT(IN)    :: PZ0_GARDEN_EXT      ! garden roughness length
 REAL, DIMENSION(:), INTENT(IN)    :: PZ0_GREENROOF_EXT   ! greenroof roughness length
 REAL, INTENT(IN)                  :: PZ0_O_Z0H_GD, PZ0_O_Z0H_GR  ! resolved z0/z0h (-)
-REAL, DIMENSION(:), INTENT(IN)    :: PTSRAD_GR           !
-REAL, DIMENSION(:), INTENT(IN)    :: PRUNOFF_GR          !
+REAL, DIMENSION(:), INTENT(IN)    :: PTSRAD_GR           ! Greenroof radiative temperature (K)
+REAL, DIMENSION(:), INTENT(IN)    :: PQS_GREENROOF       ! External greenroof specific humidity (kg/kg)
 
 REAL, DIMENSION(:), INTENT(OUT)   :: PQSAT_ROOF         ! qsat(Ts)
 REAL, DIMENSION(:), INTENT(OUT)   :: PQSAT_ROAD         ! qsat(Ts)

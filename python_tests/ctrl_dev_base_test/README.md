@@ -50,9 +50,11 @@ and check that omitted coordinates and height reproduce their defaults.
 The [literal checks](../../docs/TEB_MSU_variables_description.md#21-input-rules)
 compare equivalent spellings with the baseline output in each tree. They
 cover the eight logical forms, decimal exponents, forcing subscripts and
-the single repeat prefix. With the garden disabled, both `EXT` and
-`EXT_NEU` must preserve the baseline main CSV. The control driver must
-also leave its garden emulator inactive. Each driver must produce identical output
+the single repeat prefix. With the garden and greenroof disabled, selecting
+`EXT` or `EXT_NEU` for either surface must preserve the baseline main CSV.
+The control driver must leave the corresponding emulator inactive and the
+development driver must leave the emulator CSV empty.
+Each driver must produce identical output
 for an omitted and an empty `&tebopts` group. The five shared
 roughness and displacement selectors are tested with bare, single-quoted
 and double-quoted values beginning with `+` or `.`. Rejection cases include

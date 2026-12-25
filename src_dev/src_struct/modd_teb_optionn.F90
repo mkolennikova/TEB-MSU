@@ -156,7 +156,6 @@ TYPE TEB_OPTIONS_t
 !                 greenroof is a ROOF surface and exchanges only with the air of
 !                 the forcing level (no canyon branch and no tau split)
   CHARACTER(LEN=9)               :: CTYPE_GREENROOF  ! TEB option for the greenroof model
-  LOGICAL                        :: LGREENROOF_EXT  ! T: the greenroof is an external model
 
 ! CBS scheme for the road: the actual road fluxes are the weighted mean of the
 ! road/canyon and road/forcing-level fluxes, with the weights tau and 1-tau,
@@ -369,7 +368,6 @@ YTEB_OPTIONS%LCCH_DOE2=.FALSE.
 YTEB_OPTIONS%CBEM='BEM'
 YTEB_OPTIONS%CTREE=' '
 YTEB_OPTIONS%LGREENROOF=.FALSE.
-YTEB_OPTIONS%LGREENROOF_EXT=.FALSE.
 YTEB_OPTIONS%CTYPE_GARDEN='PROXY_NEW'
 YTEB_OPTIONS%CTYPE_GREENROOF='PROXY_NEW'
 YTEB_OPTIONS%LHYDRO=.FALSE.

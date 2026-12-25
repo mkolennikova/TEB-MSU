@@ -48,8 +48,10 @@ humidity (`PAC_GARDEN` is nonzero), unlike the legacy proxy.
 The selected garden model is stored in `TOPTS%CTYPE_GARDEN`.
 The offline reader rejects unknown names before the calculation starts.
 The block switch `TOPTS%LGARDEN` controls activation independently of the
-scheme name. With the switch off, both exchange paths and the offline
-garden emulator are skipped. The local humidity `ZQV_GD` is initialized
+scheme name. With the switch on, even a cell with `fr_garden=0` retains
+the surface calculation and, in external modes, its offline emulator.
+Its area-weighted contribution is zero. With the switch off, both exchange
+paths and the offline garden emulator are skipped. The local humidity `ZQV_GD` is initialized
 to zero and the missing surface temperature stays at `XUNDEF`. Neither
 value enters a garden stability calculation. See the
 [exchange diagnostics](../TEB_MSU_variables_description.md#33-surface-exchange-diagnostics)
@@ -593,9 +595,9 @@ stratified `URBAN_EXCH_COEF` in `'EXT'`, neutral in `'EXT_NEU'`).
 This is the previous substep's value (`URBAN_DRAG` is called after
 this section); on the first substep, before it is available, the neutral
 formula is used. Garden momentum has one channel (the canyon branch
-`Ca_m_C`): τ splitting does not apply (§10, item 9). Likewise,
-`GREENROOF` is not called in these modes, and its humidity multiplier
-is derived from host surface moisture (`teb_qs_gr` → `PQV_GR_EXT`, §9.1).
+`Ca_m_C`): τ splitting does not apply (§10, item 9). The
+greenroof has an independent mode. For an enabled external greenroof,
+`teb_qs_gr` supplies `EXT%XQV_GR` (§9.1).
 
 **Garden exchange coefficients returned to the caller.** The
 `PCH_GD`/`PCD_GD` pair (`ZCH_GD`/`ZCD_GD` in `CALL_DRIVER` →
@@ -690,6 +692,11 @@ Therefore:
 The greenroof mode (`teb_ctype_greenroof`) and its thermal roughness
 rule (`teb_ctype_z0_o_z0h_grf`) are independent of the garden.
 The greenroof exchanges only with the forcing level.
+With `TOPTS%LGREENROOF=.FALSE.`, both roof exchange and the offline
+greenroof emulator are skipped for every mode. With the switch on,
+`teb_frac_gr=0` retains local diagnostics and, in external modes,
+the emulator. The area-weighted roof and town budgets then receive
+zero contribution from the greenroof.
 
 | Mode | Coefficient formulation | Driver emulator |
 | --- | --- | --- |
@@ -698,20 +705,31 @@ The greenroof exchanges only with the forcing level.
 | `'EXT'` | `URBAN_EXCH_COEF` with `'MASC95'`, stability and `z0h = z0/R` | The emulator uses neutral coefficients with the same greenroof ratio. |
 | `'EXT_NEU'` | Internal-greenroof neutral formulation | Matches exported coefficients exactly (`EMU_GR_CD = PCD_GREENROOF_ATM`, etc.) |
 
-**The greenroof proxy is not called in external modes.** For
-`'EXT'`/`'EXT_NEU'`, `GREENROOF` is skipped (the
-`CASE ('EXT','EXT_NEU')` branch was removed from the proxy).
-`TEB_GARDEN` takes state (`Ts`) and fluxes from the host and constructs
-`q_sat(Ts)` (the `QSAT_GREENROOF` column), humidity multiplier
-`clamp(q_v/q_sat(Ts))` from host surface moisture `teb_qs_gr`
-(a new interface input, analogous to garden `teb_qs_gd`), and stress
-`−PCD_GREENROOF_ATM·V²`. Here, `PCD_GREENROOF_ATM` is the forcing-level
-momentum coefficient from `URBAN_DRAG`: stratified in `'EXT'`, neutral
-in `'EXT_NEU'`; the previous substep's value is used, with a neutral
-value on the first substep. `PAC_GREENROOF`, `XG_GREENROOF_ROOF`,
-drainage and irrigation are zero in this mode. Unlike the garden
-multiplier (§4), the greenroof multiplier remains diagnostic and enters
-no budget.
+**State and exchange in external modes.** `TEB_GARDEN` takes the surface
+temperature and fluxes from the host and skips the internal `GREENROOF`
+proxy. It computes `QSAT_GREENROOF` at the surface temperature and
+pressure. Host surface specific humidity `teb_qs_gr` (kg/kg) is copied
+from `EXT%XQV_GR` into `ZQV_GR` and used in two places.
+
+* The reported `PHU_GREENROOF` is `ZQV_GR / QSAT_GREENROOF` bounded
+  to [0.01, 1]. This multiplier is diagnostic in both external modes.
+* In `'EXT'`, `TEB` passes the original specific humidity to `URBAN_DRAG`
+  as `PQS_GREENROOF`. `URBAN_EXCH_COEF` uses it in the surface virtual
+  potential temperature for the bulk Richardson number. Stability affects
+  `PCD_GREENROOF_ATM`, `PCH_GREENROOF_ATM` and `PAC_GREENROOF_ATM`.
+  In `'EXT_NEU'` the coefficients are neutral and the Richardson number
+  remains undefined.
+
+The host supplies accumulated runoff `teb_runoff_gr` (kg/m² per step).
+`TEB_FILL_EXT` converts it to a rate (`EXT%XRUNOFF_GR`, kg/m²/s).
+`PRUNOFF_GR` enters the roof and town water budgets only. The internal
+conductance `PAC_GREENROOF`, conductive flux `XG_GREENROOF_ROOF`,
+drainage and irrigation are zero in external modes.
+
+The kinematic stress `−PCD_GREENROOF_ATM·V²` uses the previous substep's
+momentum coefficient. The first substep uses the neutral value. The
+offline emulator uses neutral exchange in both external modes, so its
+energy balance is independent of the stratified coefficients.
 
 In the `src_dev` public API, the previous/new `PCD_GREENROOF_ATM` is
 passed through the mandatory INOUT array `teb_cd_greenroof_atm`.
@@ -737,19 +755,23 @@ of `PCD_GARDEN`: one exchange path, `V* = max(|V_forc|, Vmin)`,
 TEB at the next substep (one-substep lag; the first row spins up the
 coupling).
 
-CSV columns (13, only in `EXT`/`EXT_NEU` modes): `EMU_GR_CD`,
+An enabled external greenroof supplies 13 emulator columns, `EMU_GR_CD`,
 `EMU_GR_CH`, `EMU_GR_CA`, `EMU_GR_V`, `EMU_GR_T`, `EMU_GR_Q`,
 `EMU_GR_PSW`, `EMU_GR_PLW`, `EMU_GR_TS`, `EMU_GR_RN`, `EMU_GR_H`,
 `EMU_GR_LE`, `EMU_GR_EVAP`.
 
-**Bench:** `python_tests/greenroof_emu_compare.py` (3 morphologies × 3
-greenroof modes, garden off, `dt = forc_step`) — 126 checks, 96 substantive,
-all passed. Unlike the garden, where `PAC_GD = 0` creates a structural
-residual, the greenroof has no structural error:
-`EMU_GR_TS/H/LE/EVAP/RN` reproduces `'PROXY_NEW'` bit for bit in the
-same row (`max|d| = 1.1e-13` K for `Ts`, `8.0e-12` W/m² for `LE`,
-`3.2e-18` kg/m²/s for `EVAP`), and the `'EXT_NEU'` prognostic
-columns equal those values shifted by one row.
+**Verification.** `python_tests/greenroof_emu_compare.py` compares
+`'PROXY_NEW'`, `'EXT_NEU'` and `'EXT'` with the garden off. With one model
+step per forcing interval, emulator state and fluxes enter TEB one output
+row later. For `'EXT'`, the test independently reconstructs the Richardson
+number from the forcing and surface state. Where `0.01 < PHU_GREENROOF < 1`,
+`PHU_GREENROOF × QSAT_GREENROOF` recovers the original humidity. The
+absolute tolerance on the reconstructed Richardson number is `1e-9`.
+
+`python_tests/check_offline_block.py` varies humidity and runoff separately
+in one cell. It checks the response of the exchange coefficients and
+the area-weighted runoff in both external modes. It also tests inactive
+surfaces, mixed zero and positive fractions, and restart in a new process.
 
 ---
 
@@ -807,7 +829,7 @@ columns equal those values shifted by one row.
 | G11 | Thermal roughness: `R = 1` (`z0h = z0`) | `PCH_GARDEN_CAN = PCD_GARDEN_CAN` exactly; all other columns match the case without `z0h` bit for bit |
 | G12 | `PAC_GARDEN = PCH_GARDEN_CAN·max(U_CANYON, Vmin)`; `PAC_GARDEN(R)/PAC_GARDEN(1) = ZFH(R)` | Exact (≤ 1e-15 and ≤ 1e-12) |
 | G13 | Coefficient pair returned by the proxy (`GARDEN`/`GARDEN_CBS`); no computation or zeroing in `TEB_GARDEN` (except the disabled-garden branch) | `PCH_GD`/`PCD_GD` occur in `teb_garden.F90` only in the proxy call's argument list and the reset branch |
-| G14 | External-surface stress uses the mode's momentum coefficient (`PCD_GARDEN_CAN` for the garden canyon branch, `PCD_GREENROOF_ATM` for the greenroof), with a neutral fallback if unavailable | In `'EXT_NEU'`, stress matches the neutral formula at each step (0 differences); in `'EXT'`, only stress changes (CSV matches bit for bit); the first substep is neutral |
+| G14 | External-surface stress uses the previous momentum coefficient (`PCD_GARDEN_CAN` or `PCD_GREENROOF_ATM`) with a neutral fallback | The first substep uses neutral exchange. Later substeps use the saved coefficient for the same cell. In `'EXT'`, greenroof stability depends on host surface humidity and is independent of runoff. |
 
 Reproduction (repository scripts in `python_tests/`):
 

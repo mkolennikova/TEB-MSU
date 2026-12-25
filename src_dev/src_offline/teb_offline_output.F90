@@ -132,7 +132,7 @@ DO j=1,c%nvec
     CALL CSV_ADD(emu_hdr,emu_line,emu_ncol,emu_names,'EMU_LE',c%emu_le(j))
     CALL CSV_ADD(emu_hdr,emu_line,emu_ncol,emu_names,'EMU_EVAP',c%emu_evap(j))
   END IF
-  IF(topts%LGREENROOF_EXT) THEN
+  IF (TEB_EXTERNAL_SURFACE(topts%LGREENROOF, topts%CTYPE_GREENROOF)) THEN
     CALL CSV_ADD(emu_hdr,emu_line,emu_ncol,emu_names,'EMU_GR_CD',c%emu_gr_cd(j))
     CALL CSV_ADD(emu_hdr,emu_line,emu_ncol,emu_names,'EMU_GR_CH',c%emu_gr_ch(j))
     CALL CSV_ADD(emu_hdr,emu_line,emu_ncol,emu_names,'EMU_GR_CA',c%emu_gr_ca(j))
