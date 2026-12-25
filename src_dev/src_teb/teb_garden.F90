@@ -67,12 +67,14 @@
 !!        Supply each internal vegetation proxy with its block humidity.
 !!        Share resolved optical properties and roughness across radiation,
 !!        drag, internal proxies and neutral exchange.
+!!        Use external garden state only when enabled and define humidity
+!!        for the inactive garden.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
 !               ------------
 !
-USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t
+USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_EXTERNAL_SURFACE
 USE MODD_TEB_n, ONLY : TEB_t
 USE MODD_BEM_OPTION_n, ONLY : BEM_OPTIONS_t
 USE MODD_BEM_n, ONLY : BEM_t
@@ -355,7 +357,8 @@ REAL, DIMENSION(SIZE(FORC%XTA)) :: ZRN_GD, ZDRAIN_GD, ZIRRIG_GD, ZGFLUX_GD
 REAL, DIMENSION(SIZE(FORC%XTA)) :: ZH_GD, ZLE_GD, ZEVAP_GD, ZTSRAD_GD, ZRUNOFF_GD
 REAL, DIMENSION(SIZE(FORC%XTA)) :: ZPH_GD_CAN, ZPH_GD_ATM    ! garden sensible heat flux, canyon / atmosphere branch
 REAL, DIMENSION(SIZE(FORC%XTA)) :: ZPLE_GD_CAN, ZPLE_GD_ATM  ! garden latent  heat flux, canyon / atmosphere branch
-REAL, DIMENSIOn(SIZE(FORC%XTA)) :: ZQV_GD
+REAL, DIMENSION(SIZE(FORC%XTA)) :: ZQV_GD        ! Garden surface specific humidity (kg/kg)
+LOGICAL                         :: LGARDEN_EXT   ! Active garden supplied by the host
 REAL, DIMENSIOn(SIZE(FORC%XTA)) :: ZRN_GR, ZGFLUX_GR
 
 REAL, DIMENSIOn(SIZE(FORC%XTA)) :: ZH_GR, ZLE_GR, ZRUNOFF_GR
@@ -553,9 +556,9 @@ ZALB_GR   = XUNDEF
 ZEMIS_GR  = XUNDEF
 ZTSRAD_GR = XUNDEF
 
-!!
+LGARDEN_EXT = TEB_EXTERNAL_SURFACE(TOPTS%LGARDEN, TOPTS%CTYPE_GARDEN)
 IF (TOPTS%LGARDEN) THEN
-  IF (TOPTS%CTYPE_GARDEN /= 'EXT' .AND. TOPTS%CTYPE_GARDEN /= 'EXT_NEU') THEN
+  IF (.NOT. LGARDEN_EXT) THEN
     ZALB_GD   = XUNDEF
     ZEMIS_GD  = XUNDEF
     ZTSRAD_GD = XUNDEF
@@ -983,13 +986,15 @@ ZPEQ_B_COEF(:) = TSTATE%XQ_CANYON(icell:icell)
 !*      8.2    Call ISBA for green areas
 !              -------------------------
 !
+! Only an active external garden supplies surface humidity for exchange.
+ZQV_GD(:) = 0.
 IF (TOPTS%LGARDEN) THEN
   !
   !* the garden model of an INTERNAL garden is the diagnostic proxy called here.
   !* The external garden ('EXT'/'EXT_NEU') is not modelled by any proxy: its state,
   !* its fluxes and its conductance come from the coupling interface, so the call is
   !* skipped and the coupling quantities are built in the ELSE branch below
-  IF (TOPTS%CTYPE_GARDEN /= 'EXT' .AND. TOPTS%CTYPE_GARDEN /= 'EXT_NEU') THEN
+  IF (.NOT. LGARDEN_EXT) THEN
     CALL GARDEN_CBS(TOPTS%CTYPE_GARDEN, TPARAMS%XPROXY_PHU_GDN, TPARAMS%XBLD_HEIGHT(icell:icell)/2, &
                     TSTATE%XT_CANYON(icell:icell), TSTATE%XQ_CANYON(icell:icell), DMT%XWIND_CANYON(1:1), TPARAMS%XZ0_GD, &
 !* z0/z0h ratio of the garden: the scalar (thermal) coefficient of the diagnostic
@@ -1035,16 +1040,14 @@ IF (TOPTS%LGARDEN) THEN
   DMT%XABS_SW_GARDEN(:) = (1.-ZALB_GD(:)) * ZREC_SW_GD
   DMT%XABS_LW_GARDEN(:) = ZEMIS_GD(:) * ZREC_LW_GD(:) - XSTEFAN * ZEMIS_GD(:) * ZTSRAD_GD(:)**4
   ZEMIT_LW_GD(:) = XSTEFAN * ZTSRAD_GD(:)**4 + (1 - ZEMIS_GD(:)) / ZEMIS_GD(:) * DMT%XABS_LW_GARDEN(:)
-  ZQV_GD(:) = 0.
 !* exchange coefficients of the garden: computed and returned by the garden model
 !* itself (GARDEN_CBS / GARDEN of src_proxi_SVAT, section 8.2 above) and handed
 !* over here directly through the argument list of the call. They are exported in
 !* the PCD_GARDEN_CAN / PCH_GARDEN_CAN columns and returned to the caller (and to
-!* a coupled host as teb_tch_gd/teb_tcm_gd). For the EXTERNAL garden the proxy is
-!* not called at all and these arrays keep the values URBAN_DRAG computed in its
-!* OGARDEN_EXT branch (as in COSMO-TEB)
+!* a coupled host as teb_tch_gd/teb_tcm_gd). For an external garden URBAN_DRAG
+!* computes the coefficients later, using the state supplied here.
   !
-  IF (TOPTS%CTYPE_GARDEN == 'EXT' .OR. TOPTS%CTYPE_GARDEN == 'EXT_NEU') THEN
+  IF (LGARDEN_EXT) THEN
     ZH_GD(:) = EXT%XH_GD(:)
     ZLE_GD(:) = EXT%XLE_GD(:)
     ZEVAP_GD(:) = EXT%XEVAP_GD(:)

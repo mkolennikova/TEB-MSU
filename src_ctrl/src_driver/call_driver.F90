@@ -87,6 +87,7 @@ SUBROUTINE CALL_DRIVER (ntstep, icell, iblock, dt, IYEAR, IMONTH, IDAY, IHOUR, I
 !        the calm threshold before the canyon profile and surface exchange.
 !        Use the reported roof-level wind in both DEF and Wang.
 !        Recover town humidity using the wind that normalizes PCH_TWN.
+!        Leave the host runoff unchanged when the garden is disabled.
 ! ---------------------------------------------------------------
 ! Modules
 ! ---------------------------------------------------------------
@@ -1138,7 +1139,7 @@ ZGARDEN_O_GRND = ZGARDEN / (ZROAD + ZGARDEN)
 IF (LGREENROOF_EXT) THEN
   ZRUNOFF_GR_EXT  = ZRUNOFF_GR_EXT / dt
 ENDIF
-IF (LGARDEN_EXT) THEN
+IF (LGARDEN .AND. LGARDEN_EXT) THEN
   ZRUNOFF_GD_EXT    = ZRUNOFF_GD_EXT / dt
 ENDIF	
 !

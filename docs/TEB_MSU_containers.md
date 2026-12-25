@@ -1043,6 +1043,7 @@ logging while the data come from workspace slot 1.
 * Direction is **host → TEB**: an external garden/roof model computes these quantities (`PCD_GARDEN`/`PCD_GREENROOF` offline emulators), and TEB inserts them into the town budget. Garden `CH`/`CD` travel the other way (TEB → host) and remain flat `ZCH_GD`/`ZCD_GD` dummies (`PCH_GD`/`PCD_GD` in `TEB_GARDEN`).
 * `XTSRAD_*` is surface radiative temperature (host `teb_ts_*`), `XQV_*` surface specific humidity (host `teb_qs_*`).
 * The host supplies both runoff values (`XRUNOFF_GR`/`XRUNOFF_GD`) accumulated over the step in kg/m². `TEB_FILL_EXT` divides by `PDT`, the same `/dt` previously applied in `CALL_DRIVER`, so the container holds rates in kg/m²/s.
+* For each processed column with `TOPTS%LGARDEN=.FALSE.`, the host still supplies the required surface arguments. TEB skips external garden exchange and returns zero `teb_tcm_gd` and `teb_tch_gd`. The optional `teb_cd_garden_atm` and `teb_ch_garden_atm` return `XUNDEF`. These rules apply even when `CTYPE_GARDEN` selects an external scheme.
 
 
 ---

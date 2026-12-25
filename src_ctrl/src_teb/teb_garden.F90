@@ -71,6 +71,8 @@
 !!      11/2026 -- mvarentsov
 !!        Integrate the inherited Maria Tarasova trace-snowfall filter with
 !!        configurable controls and inactive-surface radiation guards.
+!!      12/2026 -- mvarentsov
+!!        Define the humidity passed to TEB even when the garden is off.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -424,7 +426,7 @@ REAL, DIMENSION(SIZE(PTA)) :: ZEMIT_LW_RF       ! LW flux emitted UPWARDS   by t
 !
 REAL, DIMENSION(SIZE(PTA)) :: ZRN_GD, ZDRAIN_GD, ZIRRIG_GD, ZGFLUX_GD
 REAL, DIMENSION(SIZE(PTA)) :: ZH_GD, ZLE_GD, ZEVAP_GD, ZTSRAD_GD, ZRUNOFF_GD
-REAL, DIMENSIOn(SIZE(PTA)) :: ZQV_GD
+REAL, DIMENSION(SIZE(PTA)) :: ZQV_GD  ! Garden surface specific humidity (kg/kg)
 REAL, DIMENSIOn(SIZE(PTA)) :: ZRN_GR, ZGFLUX_GR
 
 REAL, DIMENSIOn(SIZE(PTA)) :: ZH_GR, ZLE_GR, ZRUNOFF_GR
@@ -820,6 +822,8 @@ ZPEQ_B_COEF(:) = PQ_LOWCAN(:)
 !*      8.2    Call ISBA for green areas
 !              -------------------------
 !
+! Only an active external garden supplies surface humidity for exchange.
+ZQV_GD(:) = 0.
 IF (TOP%LGARDEN) THEN
 !
 !* the garden model of an INTERNAL garden is the diagnostic proxy called here.
@@ -852,7 +856,6 @@ IF (TOP%LGARDEN) THEN
   DMT%XABS_SW_GARDEN(:) = (1.-ZALB_GD(:)) * ZREC_SW_GD
   DMT%XABS_LW_GARDEN(:) = ZEMIS_GD(:) * ZREC_LW_GD(:) - XSTEFAN * ZEMIS_GD(:) * ZTSRAD_GD(:)**4 
   ZEMIT_LW_GD(:) = XSTEFAN * ZTSRAD_GD(:)**4 + (1 - ZEMIS_GD(:)) / ZEMIS_GD(:) * DMT%XABS_LW_GARDEN(:)
-  ZQV_GD(:) = 0.
 !* exchange coefficients of the garden: the garden model itself returns them (the
 !* proxy of this tree is the historical Bowen ratio model and returns zeros, it has
 !* no exchange coefficient of its own), while for the EXTERNAL garden the proxy is

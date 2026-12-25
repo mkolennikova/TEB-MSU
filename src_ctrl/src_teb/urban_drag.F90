@@ -83,6 +83,7 @@
 !!        temperature in the canyon convective-speed iteration.
 !!      12/2026 -- mvarentsov
 !!        Guard the wall transfer coefficient at zero canyon wind.
+!!        Compute garden exchange only for an enabled external garden.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
@@ -208,8 +209,8 @@ REAL, DIMENSION(:), INTENT(OUT)   :: PCH_TOP     ! drag coeifficient for heat
 REAL, DIMENSION(:), INTENT(OUT)   :: ILMO_ROAD  ! 1/length of Monin-Obukov
 REAL, DIMENSION(:), INTENT(OUT)   :: ILMO_ROOF  ! 1/length of Monin-Obukov
 REAL, DIMENSION(:), INTENT(OUT)   :: ILMO_TOP   ! 1/length of Monin-Obukov
-REAL, DIMENSION(:), INTENT(OUT)   :: PCD_TERRA
-REAL, DIMENSION(:), INTENT(OUT)   :: PCH_TERRA
+REAL, DIMENSION(:), INTENT(OUT)   :: PCD_TERRA  ! Garden/forcing momentum coefficient (-), XUNDEF without external garden
+REAL, DIMENSION(:), INTENT(OUT)   :: PCH_TERRA  ! Garden/forcing heat coefficient (-), XUNDEF without external garden
 
 !
 !*      0.2    declarations of local variables
@@ -315,6 +316,8 @@ PCD    (:) = XUNDEF
 PCDN   (:) = XUNDEF
 PAC_TOP(:) = XUNDEF
 PRI    (:) = XUNDEF
+PCD_TERRA(:) = XUNDEF
+PCH_TERRA(:) = XUNDEF
 !
 PUW_ROAD   (:) = XUNDEF
 PUW_ROOF   (:) = XUNDEF
@@ -613,8 +616,8 @@ DO JJ=1,SIZE(PTA)
 !
 
 
-!IF (TOP%LGARDEN) THEN
-  IF (OGARDEN_EXT) THEN
+  ! Keep the canyon coefficients supplied by TEB_GARDEN for a proxy or disabled garden.
+  IF (TOP%LGARDEN .AND. OGARDEN_EXT) THEN
    
     CALL URBAN_EXCH_COEF(TOP%CZ0H, urb_z0_o_z0h_gdn, PTS_GARDEN, PQS_GARDEN, PEXNS, PEXNA,  &
                          PT_LOWCAN, PQ_LOWCAN, PZ_LOWCAN, PZ_LOWCAN,              &

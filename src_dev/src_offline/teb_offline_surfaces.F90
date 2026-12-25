@@ -11,9 +11,11 @@
 !!        Use the same block properties and humidity as the internal proxies.
 !!        Drive the emulator with physical values for each active cell.
 !!        Use the input block and the matching TEB density for each cell.
+!!        Skip the garden emulator when the garden is disabled.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_SURFACES
 USE sfc_teb, ONLY: TEB_OPTIONS_t
+USE MODD_TEB_OPTION_n, ONLY: TEB_EXTERNAL_SURFACE
 USE TEB_OFFLINE_HOST, ONLY: TEB_BLOCK, active
 USE MODD_CSTS, ONLY: XSTEFAN
 USE MODI_GARDEN, ONLY: GARDEN_PCD
@@ -25,7 +27,7 @@ CONTAINS
 SUBROUTINE EXTERNAL_SURFACES(c,topts)
 TYPE(TEB_BLOCK),INTENT(INOUT)::c
 TYPE(TEB_OPTIONS_t),INTENT(IN)::topts
-IF(topts%CTYPE_GARDEN=='EXT' .OR. topts%CTYPE_GARDEN=='EXT_NEU') CALL PCD_GARDEN(c,topts)
+IF (TEB_EXTERNAL_SURFACE(topts%LGARDEN, topts%CTYPE_GARDEN)) CALL PCD_GARDEN(c,topts)
 IF(topts%LGREENROOF_EXT) CALL PCD_GREENROOF(c)
 END SUBROUTINE
 SUBROUTINE PCD_GARDEN(c,topts)

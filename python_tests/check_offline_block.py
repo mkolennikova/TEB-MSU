@@ -1269,6 +1269,41 @@ IF(ntstep==6 .AND. i==4) WRITE(*,*) 'MEMORY_PROBE_OK'
                         raise AssertionError(f'Unexpected road thermal roughness in {path}: {name}={row[name]}')
         self.record('named_and_numeric_z0h_rules', nvec=2, road_paths=2, road_z0h=[0.12 / 80., 0.1 / 80.])
 
+    def disabled_garden(self):
+        """A dormant garden selector must not change the host state or start an emulator."""
+        for profile in ('DEF', 'ROOF_EXT'):
+            cfg = dict(nvec=2, nsteps=4, profile=profile, model_log=True)
+            reference = self.run(**cfg)
+            for mode in ('EXT', 'EXT_NEU'):
+                run = self.run(**cfg, parameters={'teb_ctype_garden': repr(mode)})
+                self.comparisons += compare_reference(run, {1: reference, 2: reference})
+                # Include the surface inputs prepared by the emulator for the next step.
+                if (run.directory/'records.bin').read_bytes() != (reference.directory/'records.bin').read_bytes():
+                    raise AssertionError(f'Disabled {mode} changed the {profile} block inputs')
+                for name, expected in (('teb_tch_gd', 0.), ('teb_tcm_gd', 0.),
+                                       ('teb_cd_garden_atm', 1.e20), ('teb_ch_garden_atm', 1.e20)):
+                    field = run.field(name)
+                    if any(r.data[field] != expected for r in run.after):
+                        raise AssertionError(f'Disabled {mode} returned unexpected {name} in {profile}')
+                for cell in run.cells:
+                    emu = run.directory/f'TEB_emu_b1_c{cell}.csv'
+                    if emu.read_bytes() != (reference.directory/emu.name).read_bytes():
+                        raise AssertionError(f'Disabled {mode} changed the {profile} emulator CSV')
+                    with (run.directory/f'TEB_output_b1_c{cell}.csv').open(newline='') as stream:
+                        rows = list(csv.DictReader(stream, delimiter=';'))
+                    if len(rows) != cfg['nsteps']:
+                        raise AssertionError('Missing disabled garden diagnostics')
+                    for row in rows:
+                        for name in ('PAC_GARDEN', 'PCD_GARDEN_CAN', 'PCH_GARDEN_CAN', 'H_GARDEN', 'LE_GARDEN'):
+                            if float(row[name]) != 0.:
+                                raise AssertionError(f'Nonzero {name} for disabled {mode}')
+                        for name in ('PCDN_GARDEN_CAN', 'PRI_GARDEN_CAN', 'ZZ0H_GARDEN_CAN', 'PAC_GARDEN_ATM',
+                                     'PCD_GARDEN_ATM', 'PCH_GARDEN_ATM', 'PCDN_GARDEN_ATM',
+                                     'PRI_GARDEN_ATM', 'ZZ0H_GARDEN_ATM'):
+                            if float(row[name]) != 1.e20:
+                                raise AssertionError(f'Expected XUNDEF in {name} for disabled {mode}')
+        self.record('disabled_garden', nvec=2, modes=['EXT', 'EXT_NEU'], profiles=['DEF', 'ROOF_EXT'])
+
     def thermal_roughness(self):
         keys = ['teb_ctype_z0_o_z0h_' + s for s in ('rd', 'rf', 'town', 'gdn', 'grf')]
         cfg = dict(nvec=2, nsteps=4, profile='COMBINED_EXT', model_log=True)
@@ -2237,6 +2272,7 @@ def main():
         suite.fai_profiles()
         suite.town_length_rules()
         suite.surface_roughness()
+        suite.disabled_garden()
         suite.thermal_roughness()
         suite.uniform()
         suite.sensitivity()

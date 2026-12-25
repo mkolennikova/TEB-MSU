@@ -19,9 +19,11 @@
 !!        Use the main CSV cell selection for the two auxiliary streams.
 !!        Report original building inputs even after a restart.
 !!        Timestamp offline streams from the shared forcing clock.
+!!        Omit garden emulator fields when the garden is disabled.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_OUTPUT
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t
+USE MODD_TEB_OPTION_n, ONLY: TEB_EXTERNAL_SURFACE
 USE TEB_OFFLINE_HOST, ONLY: TEB_BLOCK, BLOCK_CONFIG, active
 USE TEB_CSV, ONLY: CSV_ADD, CSV_TIMESTAMP, CSV_MATERIAL_HEADER, WRITE_MATERIAL_PROFILE
 IMPLICIT NONE
@@ -115,7 +117,7 @@ DO j=1,c%nvec
   emu_ncol=0
   emu_hdr='time'
   emu_line=time_buf
-  IF(topts%CTYPE_GARDEN=='EXT' .OR. topts%CTYPE_GARDEN=='EXT_NEU') THEN
+  IF (TEB_EXTERNAL_SURFACE(topts%LGARDEN, topts%CTYPE_GARDEN)) THEN
     CALL CSV_ADD(emu_hdr,emu_line,emu_ncol,emu_names,'EMU_TAU',c%emu_tau(j))
     CALL CSV_ADD(emu_hdr,emu_line,emu_ncol,emu_names,'EMU_CD_EFF',c%emu_cd_eff(j))
     CALL CSV_ADD(emu_hdr,emu_line,emu_ncol,emu_names,'EMU_CH_EFF',c%emu_ch_eff(j))

@@ -50,12 +50,13 @@
 !!        emulator properties separately from block configuration.
 !!        Delegate parameter decoding and validation to TEB_PARAMS_IO.
 !!        Initialize surface proxies from the allocated forcing block.
+!!        Initialize external garden state only for an enabled garden.
 !-------------------------------------------------------------------------------
 MODULE TEB_OFFLINE_NAMELISTS
 USE TEB_OFFLINE_HOST, ONLY: BLOCK_CONFIG, TEB_BLOCK, allocate_block
 USE TEB_NAMELIST_IO, ONLY: NML_ASSIGNMENT, read_text, scan_group, line_of, read_offline_options
 USE sfc_teb, ONLY: TEB_OPTIONS_t, BEM_OPTIONS_t, TEB_LOG_OPTIONS_t, XUNDEF => teb_undef
-USE MODD_TEB_OPTION_n, ONLY: TEB_Z0H_RULE_t, XTEB_USE_EXT, TEB_DEFAULT_VEG_RATIO
+USE MODD_TEB_OPTION_n, ONLY: TEB_Z0H_RULE_t, XTEB_USE_EXT, TEB_DEFAULT_VEG_RATIO, TEB_EXTERNAL_SURFACE
 USE TEB_OPTIONS_IO, ONLY: TEB_OPTIONS_FROM_ITEMS
 USE TEB_PARAMS_IO, ONLY: TEB_SCAN_PARAMS, TEB_PARAMS_FROM_ITEMS
 USE MODE_THERMOS, ONLY: QSAT
@@ -141,7 +142,7 @@ c%teb_ts_gd=275.
 c%teb_ts_gr=275.
 c%teb_qs_gd=0.00380
 c%teb_qs_gr=0.00380
-IF(topts%CTYPE_GARDEN=='EXT' .OR. topts%CTYPE_GARDEN=='EXT_NEU') THEN
+IF (TEB_EXTERNAL_SURFACE(topts%LGARDEN, topts%CTYPE_GARDEN)) THEN
   c%teb_ts_gd=c%FORC_IN%XTA
   c%teb_qs_gd=c%TPARAMS%XPROXY_PHU_GDN*QSAT(c%teb_ts_gd,c%FORC_IN%XPS)
 END IF

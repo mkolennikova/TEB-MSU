@@ -47,6 +47,13 @@ humidity (`PAC_GARDEN` is nonzero), unlike the legacy proxy.
 
 The selected garden model is stored in `TOPTS%CTYPE_GARDEN`.
 The offline reader rejects unknown names before the calculation starts.
+The block switch `TOPTS%LGARDEN` controls activation independently of the
+scheme name. With the switch off, both exchange paths and the offline
+garden emulator are skipped. The local humidity `ZQV_GD` is initialized
+to zero and the missing surface temperature stays at `XUNDEF`. Neither
+value enters a garden stability calculation. See the
+[exchange diagnostics](../TEB_MSU_variables_description.md#33-surface-exchange-diagnostics)
+for the corresponding CSV values.
 
 **Surface properties**
 

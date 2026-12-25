@@ -101,12 +101,13 @@
 !!        Use explicit thermal rules for every exchange path.
 !!        Select DOE-2 exterior convection through a logical flag.
 !!        Guard the wall transfer coefficient at zero canyon wind.
+!!        Skip both exchange paths for a disabled external garden.
 !-------------------------------------------------------------------------------
 !
 !*       0.     DECLARATIONS
 !               ------------
 !
-USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_Z0H_RULE_t
+USE MODD_TEB_OPTION_n, ONLY : TEB_OPTIONS_t, TEB_Z0H_RULE_t, TEB_EXTERNAL_SURFACE
 USE MODD_TEB_n, ONLY : TEB_t
 USE MODD_BEM_n, ONLY : BEM_t
 !
@@ -736,8 +737,8 @@ DO JJ=1,SIZE(PTA)
 !
 
 
-!IF (TOPTS%LGARDEN) THEN
-!* garden exchange coefficients, canyon path and atmosphere path.
+!* Keep the canyon coefficients supplied by TEB_GARDEN for a proxy or
+!* disabled garden. The forcing-level diagnostics then remain at XUNDEF.
 !*
 !* 'EXT_NEU' - the garden of an external model with the NEUTRAL exchange
 !* coefficients of the internal diagnostic garden (src_proxi_SVAT/garden.F90):
@@ -757,47 +758,35 @@ DO JJ=1,SIZE(PTA)
 !* description of the garden coefficients used for the bookkeeping of a coupled
 !* model.
 !
-  IF (TOPTS%CTYPE_GARDEN == 'EXT_NEU') THEN
-    ! canyon path (low canyon level, the heights and the wind of the internal garden)
-    PCDN_GARDEN_CAN(:) = GARDEN_PCD_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:))
-    PCD_GARDEN_CAN (:) = PCDN_GARDEN_CAN(:)
-    PCH_GARDEN_CAN (:) = GARDEN_PCH_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD)
-    PAC_GARDEN_CAN (:) = GARDEN_CAH_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD, PU_LOWCAN(:))
-    ZZ0H_GARDEN_CAN(:) = PZ0_GARDEN_EXT(:) / MAX(PZ0_O_Z0H_GD, 1.)
-    ! atmosphere path (reference air of the forcing level)
-    PCDN_GARDEN_ATM(:) = GARDEN_PCD_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:))
-    PCD_GARDEN_ATM (:) = PCDN_GARDEN_ATM(:)
-    PCH_GARDEN_ATM (:) = GARDEN_PCH_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD)
-    PAC_GARDEN_ATM (:) = GARDEN_CAH_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD, PVMOD(:))
-    ZZ0H_GARDEN_ATM(:) = PZ0_GARDEN_EXT(:) / MAX(PZ0_O_Z0H_GD, 1.)
-    !
-  ELSEIF (TOPTS%CTYPE_GARDEN == 'EXT') THEN
-    !* garden/canyon exchange coefficients: computed only when the garden is
-    !* provided by an EXTERNAL model (TOPTS%CTYPE_GARDEN == 'EXT')
-    !* Use the resolved ratio for both exchange paths.
-    !
-    CALL URBAN_EXCH_COEF(TEB_Z0H_RULE_t('RATIO',PZ0_O_Z0H_GD), PTS_GARDEN, PQS_GARDEN, PEXNS, PEXNA,  &
-                         PT_LOWCAN, PQ_LOWCAN, PZ_LOWCAN, PZ_LOWCAN,              &
-                         PU_LOWCAN, PZ0_GARDEN_EXT, PRI_GARDEN_CAN, PCD_GARDEN_CAN, PCDN_GARDEN_CAN,         &
-                         PAC_GARDEN_CAN, ZRA_GARDEN_CAN, PCH_GARDEN_CAN, ZZ0H_GARDEN_CAN, ILMO_GARDEN, &
-                         HEXCH='MASC95')
-    !
-    !* garden/atmosphere (TERRA-type) exchange coefficients: diagnostic variables,
-    !* computed ONLY together with the garden/canyon coefficients above, i.e. when
-    !* the garden is provided by an EXTERNAL model (TOPTS%CTYPE_GARDEN = 'EXT'): only then
-    !* PTS_GARDEN and PQS_GARDEN describe a real garden surface state. With the
-    !* internal (proxy-SVAT) garden the surface state is a placeholder
-    !* (PTS_GARDEN = canyon air temperature from TEB_VEG_PROPERTIES, PQS_GARDEN = 0),
-    !* so the forcing-level coefficients would be meaningless; they keep their XUNDEF
-    !* initialisation in that case, as well as when no garden is modelled at all.
-    !
-    CALL URBAN_EXCH_COEF(TEB_Z0H_RULE_t('RATIO',PZ0_O_Z0H_GD), PTS_GARDEN, PQS_GARDEN, PEXNS, PEXNA,  &
-                         PTA, PQA, PZREF, PZREF,              &
-                         PVMOD, PZ0_GARDEN_EXT, PRI_GARDEN_ATM, PCD_GARDEN_ATM, PCDN_GARDEN_ATM,         &
-                         PAC_GARDEN_ATM, ZRA_GARDEN_ATM, PCH_GARDEN_ATM, ZZ0H_GARDEN_ATM, ZILMO_GARDEN_ATM, &
-                         HEXCH='MASC95')
-    !
-  ENDIF
+  IF (TEB_EXTERNAL_SURFACE(TOPTS%LGARDEN, TOPTS%CTYPE_GARDEN)) THEN
+    IF (TOPTS%CTYPE_GARDEN == 'EXT_NEU') THEN
+      ! canyon path (low canyon level, the heights and the wind of the internal garden)
+      PCDN_GARDEN_CAN(:) = GARDEN_PCD_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:))
+      PCD_GARDEN_CAN (:) = PCDN_GARDEN_CAN(:)
+      PCH_GARDEN_CAN (:) = GARDEN_PCH_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD)
+      PAC_GARDEN_CAN (:) = GARDEN_CAH_NEUTRAL    (PZ_LOWCAN(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD, PU_LOWCAN(:))
+      ZZ0H_GARDEN_CAN(:) = PZ0_GARDEN_EXT(:) / MAX(PZ0_O_Z0H_GD, 1.)
+      ! atmosphere path (reference air of the forcing level)
+      PCDN_GARDEN_ATM(:) = GARDEN_PCD_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:))
+      PCD_GARDEN_ATM (:) = PCDN_GARDEN_ATM(:)
+      PCH_GARDEN_ATM (:) = GARDEN_PCH_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD)
+      PAC_GARDEN_ATM (:) = GARDEN_CAH_NEUTRAL    (PUREF(:), PZ0_GARDEN_EXT(:), PZ0_O_Z0H_GD, PVMOD(:))
+      ZZ0H_GARDEN_ATM(:) = PZ0_GARDEN_EXT(:) / MAX(PZ0_O_Z0H_GD, 1.)
+    ELSE
+      ! Both MASC95 paths require a real surface temperature and humidity.
+      CALL URBAN_EXCH_COEF(TEB_Z0H_RULE_t('RATIO',PZ0_O_Z0H_GD), PTS_GARDEN, PQS_GARDEN, PEXNS, PEXNA,  &
+                           PT_LOWCAN, PQ_LOWCAN, PZ_LOWCAN, PZ_LOWCAN,              &
+                           PU_LOWCAN, PZ0_GARDEN_EXT, PRI_GARDEN_CAN, PCD_GARDEN_CAN, PCDN_GARDEN_CAN,         &
+                           PAC_GARDEN_CAN, ZRA_GARDEN_CAN, PCH_GARDEN_CAN, ZZ0H_GARDEN_CAN, ILMO_GARDEN, &
+                           HEXCH='MASC95')
+      ! Exchange with the forcing level is diagnostic only.
+      CALL URBAN_EXCH_COEF(TEB_Z0H_RULE_t('RATIO',PZ0_O_Z0H_GD), PTS_GARDEN, PQS_GARDEN, PEXNS, PEXNA,  &
+                           PTA, PQA, PZREF, PZREF,              &
+                           PVMOD, PZ0_GARDEN_EXT, PRI_GARDEN_ATM, PCD_GARDEN_ATM, PCDN_GARDEN_ATM,         &
+                           PAC_GARDEN_ATM, ZRA_GARDEN_ATM, PCH_GARDEN_ATM, ZZ0H_GARDEN_ATM, ZILMO_GARDEN_ATM, &
+                           HEXCH='MASC95')
+    END IF
+  END IF
 !
 !* greenroof exchange coefficients (single path: the greenroof is a roof
 !* surface and exchanges with the air of the forcing level only, no canyon

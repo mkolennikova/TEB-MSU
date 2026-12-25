@@ -32,6 +32,7 @@
 !!        Align common columns and include forcing wind speed in the CSV.
 !!        Obtain the integration step from the shared offline reader.
 !!        Check canyon azimuth and sensible heat release on input.
+!!        Skip the external garden emulator when the garden is disabled.
 !!------------------------------------------------------------------------------
 PROGRAM run_teb_offline
 
@@ -861,12 +862,14 @@ WRITE(*,'(A,F8.3,A,F6.3,A,F6.3,A)') ' TEB-MSU offline: greenroof z0/alb/emis = '
 !* ('EXT' and 'EXT_NEU' are equivalent in this tree: the dev tree only
 !* distinguishes them by the exchange coefficients it exports for diagnostics.)
 IF (teb_type_garden == 'EXT' .OR. teb_type_garden == 'EXT_NEU') THEN
-  teb_lgarden_ext = .TRUE.
-  WRITE(*,'(A,A,A)') ' TEB-MSU offline: external garden (teb_type_garden = ', &
-    TRIM(teb_type_garden), '), prescribed by the Bowen emulator'
-  IF (.NOT. teb_lgarden) WRITE(*,*) &
-    ' TEB-MSU offline: WARNING - teb_lgarden = .FALSE., the garden is OFF: '// &
-    'the external garden will not be used'
+  teb_lgarden_ext = teb_lgarden
+  IF (teb_lgarden_ext) THEN
+    WRITE(*,'(A,A,A)') ' TEB-MSU offline: external garden (teb_type_garden = ', &
+      TRIM(teb_type_garden), '), prescribed by the Bowen emulator'
+  ELSE
+    WRITE(*,*) ' TEB-MSU offline: WARNING - teb_lgarden = .FALSE., the garden is OFF: '// &
+      'the external garden will not be used'
+  END IF
 END IF
 IF (teb_type_greenroof == 'EXT' .OR. teb_type_greenroof == 'EXT_NEU') THEN
   teb_lgreenroof_ext = .TRUE.

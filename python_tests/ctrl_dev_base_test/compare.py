@@ -446,6 +446,11 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         cases["map_" + key] = (apply_model_overrides(params, {key: "-1."}), forcing, {
             "ctrl": f"&tebparams {key}:",
             "dev_bugs": (f"TEB_INTERFACE: {key}:", "TMAPS was not supplied", "block=1, cell=1")})
+    # The base case has a disabled garden and zero garden fraction.
+    dormant_gardens = ("EXT", "EXT_NEU")
+    for scheme in dormant_gardens:
+        inactive = apply_model_overrides(params, {"teb_ctype_garden": repr(scheme)})
+        cases["disabled_garden_" + scheme] = (inactive, forcing, None)
     # The control garden ratio is a parameter, the development rule an option.
     for name, value, expected in (
         ("garden_ratio_min", "1.", None),
@@ -687,6 +692,15 @@ def check_namelist_inputs(binaries: dict[str, Path], paths: dict, out: Path, env
         filename = "TEB_output_b1_c1.csv" if label == "dev_bugs" else "TEB_output.csv"
         inputs = out / "runs" / "namelist_inputs"
         reference = (inputs / "leap_day_without_final_newline" / label / filename).read_bytes()
+        for scheme in dormant_gardens:
+            directory = inputs / ("disabled_garden_" + scheme) / label
+            if not reference or (directory / filename).read_bytes() != reference:
+                raise RuntimeError(f"Disabled {scheme} changed the main CSV in {label}")
+            # The control CSV omits garden exchange coefficients and emulator fields.
+            if label == "ctrl":
+                log = (directory / "run.log").read_text(encoding="utf-8")
+                if "external garden (teb_type_garden =" in log:
+                    raise RuntimeError(f"Disabled {scheme} selected the control emulator")
         for name in equivalent_literals:
             if (inputs / name / label / filename).read_bytes() != reference:
                 raise RuntimeError(f"Equivalent literals changed the output for {name} in {label}")
